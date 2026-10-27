@@ -1,0 +1,11 @@
+# 사용자 데이터(설정·벡터 DB·노트 캐시·브라우저 저장소) — 절대 커밋하지 않는다
+data/
+logs/
+.venv/
+__pycache__/
+*.pyc
+*.bak
+*.tmp
+*.apk
+*.keystore
+*.jks

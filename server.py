@@ -1,0 +1,773 @@
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
+import json
+from pathlib import Path
+import threading
+import uuid
+from typing import List, Dict, Optional
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from pydantic import BaseModel
+from apscheduler.schedulers.background import BackgroundScheduler
+import uvicorn
+
+import chat_store
+import keystore
+import link_store
+import llm
+import prompts
+from config import AppSettings, SECRET_FIELDS, load_settings, save_settings, get_active_local_vault_dir
+from cloud_sync import CloudSyncManager, SyncedFileEvent
+from document_extractor import SUPPORTED_EXTENSIONS
+from rag_engine import HybridRAGEngine, provider_label
+
+BASE_DIR = Path(__file__).resolve().parent
+UI_HTML_PATH = BASE_DIR / "ui" / "index.html"
+
+sync_manager = CloudSyncManager()
+rag_engine = HybridRAGEngine()
+scheduler = BackgroundScheduler()
+sync_lock = threading.Lock()
+
+last_sync_summary = {
+    "upserted_files": 0,
+    "deleted_files": 0,
+    "indexed_chunks": 0,
+    "total_db_chunks": 0,
+    "note_count": 0,
+    "pending_files": 0,
+    "last_sync_time": "대기 중",
+    "last_error": None,
+}
+
+
+def scheduled_sync_job(force_full: bool = False):
+    global last_sync_summary
+    acquired = sync_lock.acquire(blocking=force_full)
+    if not acquired:
+        return
+    try:
+        if force_full:
+            rag_engine.reset_collection()
+        events = sync_manager.sync_now(force_full=force_full)
+        if events:
+            stats = rag_engine.apply_sync_events(events)
+            last_sync_summary.update(stats)
+        else:
+            last_sync_summary["total_db_chunks"] = rag_engine.get_chunk_count()
+        notes = sync_manager.list_local_notes()
+        last_sync_summary["note_count"] = len(notes)
+        last_sync_summary["pending_files"] = getattr(sync_manager, "pending_local_count", 0)
+        last_sync_summary["last_sync_time"] = sync_manager.state.get("last_sync_time", "방금 전")
+        last_sync_summary["last_error"] = sync_manager.last_error
+
+        if getattr(sync_manager, "pending_local_count", 0) > 0 and scheduler.running:
+            try:
+                scheduler.add_job(
+                    scheduled_sync_job,
+                    "date",
+                    run_date=datetime.now() + timedelta(seconds=2),
+                    id="progressive_batch_sync_job",
+                    replace_existing=True,
+                )
+            except Exception:
+                pass
+    except Exception as e:
+        last_sync_summary["last_error"] = str(e)
+    finally:
+        sync_lock.release()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    settings = load_settings()
+    scheduler.add_job(
+        scheduled_sync_job,
+        "date",
+        run_date=datetime.now() + timedelta(seconds=1),
+        id="initial_sync_job",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        scheduled_sync_job,
+        "interval",
+        seconds=max(15, settings.sync_interval_seconds),
+        id="cloud_sync_job",
+        replace_existing=True,
+    )
+    scheduler.start()
+    yield
+    scheduler.shutdown(wait=False)
+
+
+# CORS는 열지 않는다: 화면은 같은 주소(/)에서 뜨므로 필요 없고, 열어 두면 아무 웹사이트나
+# 이 PC의 127.0.0.1:8765로 노트를 읽어 갈 수 있다. (모바일 앱은 브라우저가 아니라 CORS와 상관없다)
+app = FastAPI(title="Hearth API", lifespan=lifespan)
+chat_stops: Dict[str, threading.Event] = {}   # 스트리밍 답변 id → 멈춤
+
+
+def _with_saved_secrets(s: AppSettings) -> AppSettings:
+    """화면이 보낸 설정에는 키가 비어 있다(키는 화면에 내려보내지 않으므로) → 저장된 키로 채운다.
+    화면에서 시험 삼아 새 키를 넣었으면 그 값을 그대로 쓴다(저장 전 연결 시험)."""
+    saved = load_settings()
+    for name in SECRET_FIELDS:
+        if not (getattr(s, name, "") or "").strip():
+            setattr(s, name, getattr(saved, name, ""))
+    return s
+
+
+class ChatRequest(BaseModel):
+    question: str
+    top_k: int = 4
+    mode: str = "rag"
+    tag_filter: Optional[str] = None
+    history: Optional[List[Dict[str, str]]] = None
+    chat_id: Optional[str] = None      # 이 대화에 질문·답을 저장한다(없으면 저장하지 않음)
+
+
+class SyncRequest(BaseModel):
+    force_full: bool = False
+
+
+class QuickNoteRequest(BaseModel):
+    file_name: str
+    content: str
+    previous_path: Optional[str] = None
+
+
+class DocumentAnalyzeRequest(BaseModel):
+    path: Optional[str] = None
+    rel_path: Optional[str] = None
+    mode: str = "summary"
+    custom_prompt: Optional[str] = ""
+    save_as_note: bool = False
+
+
+@app.get("/favicon.ico")
+def favicon():
+    return FileResponse(BASE_DIR / "hearth.ico", media_type="image/x-icon")
+
+
+@app.get("/hearth.svg")
+def app_icon_svg():
+    return FileResponse(BASE_DIR / "ui" / "hearth.svg", media_type="image/svg+xml",
+                        headers={"Cache-Control": "max-age=86400"})
+
+
+@app.get("/", response_class=HTMLResponse)
+def serve_ui():
+    if UI_HTML_PATH.exists():
+        return HTMLResponse(
+            content=UI_HTML_PATH.read_text(encoding="utf-8"),
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+        )
+    return HTMLResponse(content="<h1>UI file not found</h1>", status_code=404)
+
+
+@app.get("/api/status")
+def get_status():
+    settings = load_settings()
+    vault_dir = get_active_local_vault_dir(settings)
+    last_sync_summary["total_db_chunks"] = rag_engine.get_chunk_count()
+    last_sync_summary["last_error"] = sync_manager.last_error
+    return {
+        "sync": last_sync_summary,
+        "settings": settings.public_dump(),
+        "vault_path": str(vault_dir),
+        "ai_label": provider_label(settings),
+        "ai_local": llm.is_local(settings.llm_config()),
+        "keys": keystore.status(),
+        "keyring": keystore.available(),
+        "default_system_prompt": prompts.DEFAULT_RAG_SYSTEM,
+    }
+
+
+@app.post("/api/sync")
+def trigger_sync(req: Optional[SyncRequest] = None):
+    force_full = bool(req and req.force_full)
+    scheduled_sync_job(force_full=force_full)
+    return {"status": "ok", "sync": last_sync_summary}
+
+
+@app.get("/api/notes")
+def list_notes():
+    settings = load_settings()
+    notes = sync_manager.list_local_notes(settings)
+    last_sync_summary["note_count"] = len(notes)
+
+    tag_counts: Dict[str, int] = {}
+    nodes = []
+    edges = []
+    title_to_path: Dict[str, str] = {}
+
+    for n in notes:
+        rel_path = n["rel_path"]
+        stem = Path(n["file_name"]).stem
+        title_to_path[stem.lower()] = rel_path
+        title_to_path[n["title"].lower()] = rel_path
+        title_to_path[rel_path.lower()] = rel_path
+        title_to_path[n["file_name"].lower()] = rel_path       # [[보고서.pdf]]처럼 확장자까지 쓴 링크
+        if n.get("companion_of"):
+            continue   # 연결 메모는 그래프에 따로 그리지 않는다(링크·태그는 원본 문서에 합쳐져 있음)
+
+        for t in n.get("tags", []):
+            tag_counts[t] = tag_counts.get(t, 0) + 1
+
+        nodes.append(
+            {
+                "id": rel_path,
+                "label": n["title"],
+                "file_name": n["file_name"],
+                "ext": n.get("ext", ".md"),
+                "is_binary": n.get("is_binary", False),
+                "tags": n.get("tags", []),
+                "link_count": len(n.get("wikilinks", [])),
+            }
+        )
+
+    for n in notes:
+        if n.get("companion_of"):
+            continue
+        src = n["rel_path"]
+        for wl in n.get("wikilinks", []):
+            target_key = wl.strip().lower()
+            dst = title_to_path.get(target_key) or title_to_path.get(f"{target_key}.md")
+            if dst and dst != src:
+                edges.append({"source": src, "target": dst})
+
+    sorted_tags = [{"name": k, "count": v} for k, v in sorted(tag_counts.items(), key=lambda x: (-x[1], x[0]))]
+    return {
+        "notes": notes,
+        "tags": sorted_tags,
+        "graph": {"nodes": nodes, "edges": edges},
+        "vault_path": str(get_active_local_vault_dir(settings)),
+    }
+
+
+@app.get("/api/notes/detail")
+@app.get("/api/note-detail")
+def get_note_detail(path: str = Query(..., description="노트 상대 경로 또는 위키링크 제목")):
+    settings = load_settings()
+    try:
+        detail = sync_manager.get_note_detail(path, settings)
+    except FileNotFoundError:
+        # 위키링크 제목이나 파일명 스템으로 검색 폴백
+        notes = sync_manager.list_local_notes(settings)
+        q_lower = path.strip().lower()
+        if q_lower.endswith(".md"):
+            q_lower = q_lower[:-3]
+        matched_rel = None
+        for n in notes:
+            stem = Path(n["file_name"]).stem
+            if q_lower in (stem.lower(), n["title"].lower(), n["rel_path"].lower(), n["file_name"].lower()):
+                matched_rel = n["rel_path"]
+                break
+        if not matched_rel:
+            raise HTTPException(status_code=404, detail=f"노트를 찾을 수 없습니다: {path}")
+        detail = sync_manager.get_note_detail(matched_rel, settings)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    chunks = rag_engine.get_chunks_for_file(detail["file_id"])
+    if not chunks and detail.get("content"):
+        on_demand_ev = SyncedFileEvent(
+            file_id=detail["file_id"],
+            file_name=detail["file_name"],
+            action="upsert",
+            content=detail["content"],
+            provider="local_vault",
+            rel_path=detail["rel_path"],
+        )
+        rag_engine.apply_sync_events([on_demand_ev])
+        sync_manager.sync_single_local_file(detail["rel_path"], settings)
+        chunks = rag_engine.get_chunks_for_file(detail["file_id"])
+    detail["chunks"] = chunks
+    return detail
+
+
+@app.post("/api/notes")
+def create_or_update_note(req: QuickNoteRequest):
+    """UI나 모바일에서 즉시 Obsidian 마크다운 노트를 추가/수정(이름 변경 포함)하고 벡터 DB에 반영"""
+    try:
+        settings = load_settings()
+        # 새로 생긴 링크·태그를 '최근 만든 링크'에 남기려고 저장 전 내용을 읽어 둔다
+        old_content = ""
+        for p in (req.previous_path, req.file_name):
+            if not p:
+                continue
+            try:
+                old_content = sync_manager.get_note_detail(p, settings).get("content", "")
+                break
+            except (FileNotFoundError, ValueError):
+                continue
+        events = sync_manager.save_local_note(
+            req.file_name,
+            req.content,
+            settings,
+            previous_path=req.previous_path,
+        )
+        try:
+            link_store.log_note_save(events[-1].rel_path, old_content, req.content)
+        except Exception as e:
+            print(f"[Links] 링크 기록 실패(저장은 됨): {e}")
+        stats = rag_engine.apply_sync_events(events)
+        last_sync_summary.update(stats)
+        last_sync_summary["note_count"] = len(sync_manager.list_local_notes(settings))
+        last_sync_summary["last_sync_time"] = sync_manager.state.get("last_sync_time", "방금 전")
+        saved_ev = events[-1]
+        return {
+            "status": "saved",
+            "file_name": saved_ev.file_name,
+            "rel_path": saved_ev.rel_path,
+            "sync": last_sync_summary,
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/notes")
+def delete_note(path: str = Query(..., description="삭제할 노트 상대 경로")):
+    try:
+        settings = load_settings()
+        ev = sync_manager.delete_local_note(path, settings)
+        stats = rag_engine.apply_sync_events([ev])
+        last_sync_summary.update(stats)
+        last_sync_summary["note_count"] = len(sync_manager.list_local_notes(settings))
+        last_sync_summary["last_sync_time"] = sync_manager.state.get("last_sync_time", "방금 전")
+        return {"status": "deleted", "rel_path": ev.rel_path, "sync": last_sync_summary}
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+class AnnotateRequest(BaseModel):
+    path: str                       # 원본 문서 (PDF·HWP 등)
+    text: Optional[str] = None      # 고른 글
+    nth: Optional[int] = None       # 같은 글이 여러 번 나올 때 고른 것이 몇 번째인지(0부터)
+    target: Optional[str] = None    # 링크할 노트 → [[target]]
+    tag: Optional[str] = None       # 또는 태그 → #tag
+    remove_index: Optional[int] = None   # 지울 연결 번호
+
+
+@app.post("/api/notes/annotate")
+def annotate_note(req: AnnotateRequest):
+    """원본을 고칠 수 없는 문서의 글에 링크·태그를 건다 — 같은 폴더의 '파일 (연결).md'에 적는다"""
+    settings = load_settings()
+    items = sync_manager.read_annotations(req.path, settings)
+    if req.remove_index is not None:
+        if not 0 <= req.remove_index < len(items):
+            raise HTTPException(status_code=400, detail="지울 연결을 찾을 수 없습니다.")
+        items.pop(req.remove_index)
+    else:
+        text = " ".join((req.text or "").split())
+        tag = (req.tag or "").strip().lstrip("#")
+        target = (req.target or "").strip()
+        if not text or not (target or tag):
+            raise HTTPException(status_code=400, detail="고른 글과 링크(또는 태그)가 필요합니다.")
+        items = [it for it in items if not (it["text"] == text and it.get("nth") == req.nth and it["target"] == target and it["tag"] == tag)]
+        items.append({"text": text, "nth": req.nth, "target": target, "tag": tag})
+    try:
+        events = sync_manager.write_annotations(req.path, items, settings)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if req.remove_index is None:
+        link_store.log_items(req.path, [items[-1]])
+    if events:
+        last_sync_summary.update(rag_engine.apply_sync_events(events))
+    return {"ok": True, "annotations": items}
+
+
+@app.get("/api/links")
+def list_links():
+    """탐색기 🔗 링크 구역: 앱에서 만든 링크(최근 순) + 그 밖의 링크(문서별)"""
+    settings = load_settings()
+    notes = sync_manager.list_local_notes(settings)
+    return {"ok": True, **link_store.collect(notes, sync_manager, settings)}
+
+
+@app.get("/api/documents/formats")
+def get_supported_formats():
+    return {
+        "extensions": sorted(list(SUPPORTED_EXTENSIONS)),
+        "accept": ",".join(sorted(list(SUPPORTED_EXTENSIONS))),
+    }
+
+
+@app.post("/api/documents/upload")
+async def upload_document(
+    file: UploadFile = File(...),
+    subfolder: str = Form(""),
+    analyze_after_upload: bool = Form(False),
+):
+    """다양한 문서(md, txt, docx, hwp, hwpx, xlsx, xls, pdf, epub, mobi, pptx, csv 등)를 업로드하고 내용을 추출·인덱싱"""
+    try:
+        raw_bytes = await file.read()
+        orig_name = (file.filename or "uploaded_document.txt").strip()
+        clean_sub = subfolder.strip().strip("/\\")
+        if clean_sub:
+            rel_name = f"{clean_sub}/{orig_name}"
+        else:
+            rel_name = orig_name
+
+        settings = load_settings()
+        up_info = sync_manager.save_uploaded_document(rel_name, raw_bytes, settings)
+        saved_ev = up_info["event"]
+        stats = rag_engine.apply_sync_events([saved_ev])
+        last_sync_summary.update(stats)
+        last_sync_summary["note_count"] = len(sync_manager.list_local_notes(settings))
+        last_sync_summary["last_sync_time"] = sync_manager.state.get("last_sync_time", "방금 전")
+
+        extracted_preview = (saved_ev.content or "")[:600]
+        result = {
+            "status": "uploaded",
+            "file_name": saved_ev.file_name,
+            "rel_path": saved_ev.rel_path,
+            "ext": up_info.get("ext", ""),
+            "format": up_info.get("format", ""),
+            "is_editable": up_info.get("is_editable", False),
+            "is_binary": up_info.get("is_binary", True),
+            "extracted_length": len(saved_ev.content or ""),
+            "extracted_chars": up_info.get("extracted_chars", len(saved_ev.content or "")),
+            "extracted_preview": extracted_preview,
+            "sync": last_sync_summary,
+        }
+
+        if analyze_after_upload and saved_ev.content:
+            analysis = rag_engine.analyze_document(
+                file_name=saved_ev.file_name,
+                rel_path=saved_ev.rel_path,
+                content=saved_ev.content,
+                mode="summary",
+                settings=settings,
+            )
+            result["analysis"] = analysis
+
+        return result
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"문서 업로드 및 텍스트 추출 오류: {e}")
+
+
+@app.post("/api/documents/analyze")
+def analyze_document_endpoint(req: DocumentAnalyzeRequest):
+    """볼트 내 특정 문서(PDF, DOCX, HWP, XLSX, EPUB, MOBI, TXT, MD 등)의 추출 텍스트를 분석·정리하고 선택적으로 마크다운 노트로 저장"""
+    settings = load_settings()
+    target_path = (req.path or req.rel_path or "").strip()
+    if not target_path:
+        raise HTTPException(status_code=400, detail="분석할 문서 경로(path)가 필요합니다.")
+    try:
+        detail = sync_manager.get_note_detail(target_path, settings)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail=f"분석할 문서를 찾을 수 없습니다: {target_path}")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    analysis = rag_engine.analyze_document(
+        file_name=detail["file_name"],
+        rel_path=detail["rel_path"],
+        content=detail["content"],
+        mode=req.mode or "summary",
+        custom_prompt=req.custom_prompt or "",
+        settings=settings,
+    )
+
+    if req.save_as_note and analysis.get("analysis_markdown"):
+        note_path = analysis["suggested_note_path"]
+        events = sync_manager.save_local_note(
+            note_path,
+            analysis["analysis_markdown"],
+            settings,
+        )
+        stats = rag_engine.apply_sync_events(events)
+        last_sync_summary.update(stats)
+        last_sync_summary["note_count"] = len(sync_manager.list_local_notes(settings))
+        last_sync_summary["last_sync_time"] = sync_manager.state.get("last_sync_time", "방금 전")
+        analysis["saved_note_path"] = events[-1].rel_path
+        analysis["sync"] = last_sync_summary
+
+    return analysis
+
+
+@app.post("/api/chat")
+def chat_with_vault(req: ChatRequest):
+    return rag_engine.query(
+        req.question,
+        top_k=req.top_k,
+        history=req.history,
+        mode=req.mode,
+        tag_filter=req.tag_filter,
+    )
+
+
+class ChatStopRequest(BaseModel):
+    id: str
+
+
+@app.post("/api/chat/stream")
+def chat_stream(req: ChatRequest):
+    """답변을 받는 대로 한 줄씩(JSON) 보낸다: meta → chunk… → done. 첫 줄에 이 답변의 id(멈춤용)가 있다."""
+    qid = uuid.uuid4().hex[:10]
+    stop = chat_stops[qid] = threading.Event()
+
+    history = req.history
+    if req.chat_id and history is None:   # 이어 묻기 맥락: 저장된 대화에서 다시 조립
+        try:
+            history = [{"role": m["role"], "content": m["content"]}
+                       for m in chat_store.get_chat(req.chat_id).get("messages", [])]
+        except (FileNotFoundError, ValueError):
+            history = None
+
+    def lines():
+        yield json.dumps({"type": "id", "id": qid}) + "\n"
+        sources, parts = [], []
+        try:
+            for ev in rag_engine.stream_query(req.question, top_k=req.top_k, history=history,
+                                              mode=req.mode, tag_filter=req.tag_filter, stop=stop):
+                if ev["type"] == "meta":
+                    sources = ev.get("sources") or []
+                elif ev["type"] == "chunk":
+                    parts.append(ev["text"])
+                elif ev["type"] == "replace":
+                    parts = [ev["text"]]
+                yield json.dumps(ev, ensure_ascii=False) + "\n"
+        finally:
+            chat_stops.pop(qid, None)
+            # 멈추거나 창을 닫아 끊겨도 받은 데까지는 대화에 남긴다
+            if req.chat_id:
+                try:
+                    chat_store.append_messages(req.chat_id, [
+                        {"role": "user", "content": req.question, "mode": req.mode},
+                        {"role": "assistant", "content": "".join(parts) or "(답을 받지 못했습니다)",
+                         "mode": req.mode, "sources": sources},
+                    ])
+                except (FileNotFoundError, ValueError, OSError) as e:
+                    print(f"[Chat] 대화 저장 실패: {e}")
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/chat/stop")
+def chat_stop(req: ChatStopRequest):
+    ev = chat_stops.get(req.id)
+    if ev:
+        ev.set()
+    llm.wait_cancel()   # 붐빔으로 다시 연결을 기다리는 중이었다면 그것도 그만둔다
+    return {"ok": True}
+
+
+class ChatCreate(BaseModel):
+    title: str = ""
+
+
+class ChatUpdate(BaseModel):
+    title: Optional[str] = None
+    pinned: Optional[bool] = None
+
+
+class ChatAppend(BaseModel):
+    messages: List[Dict]
+
+
+@app.get("/api/chats")
+def chats_list():
+    return {"ok": True, "chats": chat_store.list_chats()}
+
+
+@app.post("/api/chats")
+def chats_create(req: ChatCreate):
+    return {"ok": True, "chat": chat_store.create_chat(req.title)}
+
+
+def _chat_or_404(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="대화를 찾을 수 없습니다.")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/chats/{chat_id}")
+def chats_get(chat_id: str):
+    return {"ok": True, "chat": _chat_or_404(chat_store.get_chat, chat_id)}
+
+
+@app.patch("/api/chats/{chat_id}")
+def chats_update(chat_id: str, req: ChatUpdate):
+    return {"ok": True, "chat": _chat_or_404(chat_store.update_chat, chat_id, req.title, req.pinned)}
+
+
+@app.delete("/api/chats/{chat_id}")
+def chats_delete(chat_id: str):
+    _chat_or_404(chat_store.delete_chat, chat_id)
+    return {"ok": True}
+
+
+@app.post("/api/chats/{chat_id}/messages")
+def chats_append(chat_id: str, req: ChatAppend):
+    """스트리밍이 아닌 결과(문서 분석 등)를 대화에 덧붙인다"""
+    return {"ok": True, "chat": _chat_or_404(chat_store.append_messages, chat_id, req.messages)}
+
+
+class UiState(BaseModel):
+    last_note_path: Optional[str] = None
+
+
+@app.post("/api/ui-state")
+def save_ui_state(req: UiState):
+    """화면 상태 한두 개만 저장(마지막으로 연 노트) — 설정 전체를 다시 보내지 않게"""
+    s = load_settings()
+    if req.last_note_path is not None and req.last_note_path != s.last_note_path:
+        s.last_note_path = req.last_note_path
+        save_settings(s)
+    return {"ok": True}
+
+
+@app.get("/api/ai/wait")
+def ai_wait():
+    """서버 붐빔(502·503·504·529)으로 다시 연결을 기다리는 요청들 — 화면이 주기적으로 물어 안내 + [취소]를 띄운다"""
+    return {"ok": True, "waits": llm.wait_state()}
+
+
+@app.post("/api/ai/wait-cancel")
+def ai_wait_cancel(key: Optional[str] = None):
+    llm.wait_cancel(key)
+    return {"ok": True}
+
+
+class KeyRequest(BaseModel):
+    name: str
+    value: str = ""
+
+
+@app.get("/api/keys")
+def get_keys():
+    return {"ok": True, "keys": keystore.status(), "keyring": keystore.available()}
+
+
+@app.post("/api/keys")
+def set_key(req: KeyRequest):
+    """API 키·토큰은 자격 증명 관리자에 저장한다(설정 파일에는 쓰지 않음). 빈 값이면 지운다."""
+    try:
+        if req.value.strip():
+            keystore.put(req.name, req.value)
+        else:
+            keystore.delete(req.name)
+    except keystore.KeyStoreError as e:
+        return {"ok": False, "error": str(e), "keys": keystore.status()}
+    s = load_settings()
+    return {"ok": True, "keys": keystore.status(), "ai_label": provider_label(s)}
+
+
+class ModelsRequest(BaseModel):
+    provider: Optional[str] = None
+    settings: Optional[AppSettings] = None
+
+
+@app.post("/api/models")
+def list_models(req: ModelsRequest):
+    s = _with_saved_secrets(req.settings) if req.settings else load_settings()
+    provider = req.provider or s.llm_config()["provider"]
+    return rag_engine.list_models(provider, s)
+
+
+@app.post("/api/settings")
+def update_settings(new_settings: AppSettings):
+    prev_settings = load_settings()
+    new_settings = _with_saved_secrets(new_settings)
+    # 키를 설정 화면에서 넣고 바로 저장했다면 자격 증명 관리자로 옮긴다(파일에는 쓰지 않음)
+    for name in SECRET_FIELDS:
+        v = (getattr(new_settings, name, "") or "").strip()
+        if v and v != getattr(prev_settings, name, ""):
+            try:
+                keystore.put(name, v)
+            except keystore.KeyStoreError:
+                pass
+    save_settings(new_settings)
+    if scheduler.running:
+        scheduler.reschedule_job(
+            "cloud_sync_job",
+            trigger="interval",
+            seconds=max(15, new_settings.sync_interval_seconds),
+        )
+
+    embed_changed = (
+        prev_settings.embedding_provider != new_settings.embedding_provider
+        or prev_settings.ollama_embed_model != new_settings.ollama_embed_model
+        or prev_settings.openai_embed_model != new_settings.openai_embed_model
+    )
+    vault_changed = (
+        prev_settings.local_vault_path != new_settings.local_vault_path
+        or prev_settings.sync_provider != new_settings.sync_provider
+    )
+    if embed_changed:
+        scheduled_sync_job(force_full=True)
+    elif vault_changed:
+        scheduled_sync_job(force_full=False)
+
+    return {
+        "status": "saved",
+        "reindexed": embed_changed,
+        "settings": new_settings.public_dump(),
+        "sync": last_sync_summary,
+        "vault_path": str(get_active_local_vault_dir(new_settings)),
+        "ai_label": provider_label(new_settings),
+        "keys": keystore.status(),
+    }
+
+
+@app.post("/api/test-source")
+def test_source_connection(test_settings: Optional[AppSettings] = None):
+    return sync_manager.test_source_connection(_with_saved_secrets(test_settings) if test_settings else load_settings())
+
+
+@app.post("/api/test-llm")
+def test_llm_connection(test_settings: Optional[AppSettings] = None):
+    return rag_engine.test_llm_connection(_with_saved_secrets(test_settings) if test_settings else load_settings())
+
+
+@app.post("/api/cloud-models")
+def list_cloud_models(test_settings: Optional[AppSettings] = None):
+    return rag_engine.list_cloud_models(_with_saved_secrets(test_settings) if test_settings else load_settings())
+
+
+@app.post("/api/browse-folder")
+def browse_local_folder():
+    """데스크톱 모드에서 로컬 Obsidian 볼트 폴더 선택 다이얼로그 표시"""
+    try:
+        import webview
+        if webview.windows:
+            result = webview.windows[0].create_file_dialog(webview.FOLDER_DIALOG)
+            if result and len(result) > 0:
+                selected = str(result[0])
+                return {"ok": True, "status": "ok", "path": selected}
+            return {"ok": False, "status": "cancelled", "cancelled": True, "message": "폴더 선택이 취소되었습니다."}
+    except Exception:
+        pass
+
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        folder = filedialog.askdirectory(title="Obsidian 로컬 볼트 폴더 선택")
+        root.destroy()
+        if folder:
+            selected = str(Path(folder).resolve())
+            return {"ok": True, "status": "ok", "path": selected}
+        return {"ok": False, "status": "cancelled", "cancelled": True, "message": "폴더 선택이 취소되었습니다."}
+    except Exception as e:
+        return {"ok": False, "status": "error", "cancelled": False, "message": f"폴더 선택 창을 열 수 없습니다: {e}"}
+
+
+def run_server_only():
+    """PC를 끄고 클라우드 서버(Oracle Cloud, NAS 등)에서 24시간 단독 실행할 때 사용하는 엔트리포인트"""
+    uvicorn.run(app, host="0.0.0.0", port=8765, log_level="info")
+
+
+if __name__ == "__main__":
+    run_server_only()

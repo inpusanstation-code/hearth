@@ -1,0 +1,211 @@
+import json
+from pathlib import Path
+from pydantic import BaseModel, ConfigDict
+
+import keystore
+import prompts
+
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
+LOGS_DIR = BASE_DIR / "logs"
+ERROR_LOG_FILE = LOGS_DIR / "error.log"
+APP_LOG_FILE = LOGS_DIR / "app.log"
+VAULT_CACHE_DIR = DATA_DIR / "vault_cache"
+CHROMA_DB_DIR = DATA_DIR / "chroma_db"
+SETTINGS_FILE = DATA_DIR / "settings.json"
+SYNC_STATE_FILE = DATA_DIR / "sync_state.json"
+DEFAULT_GDRIVE_CREDENTIALS = DATA_DIR / "gdrive_credentials.json"
+
+# 디렉토리 초기화
+for d in [DATA_DIR, LOGS_DIR, VAULT_CACHE_DIR, CHROMA_DB_DIR]:
+    d.mkdir(parents=True, exist_ok=True)
+
+# API 키·토큰: 설정 파일에는 쓰지 않고 자격 증명 관리자(keystore)에 둔다.
+# load_settings가 읽어 끼워 넣으므로 실행 중에는 settings.openai_api_key처럼 그대로 쓸 수 있다.
+SECRET_FIELDS = tuple(keystore.SECRETS)
+
+LLM_PROVIDERS = ("ollama", "gemini", "anthropic", "openrouter", "openai")
+
+
+class AppSettings(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    # LLM 공급자: ollama | gemini | anthropic | openrouter | openai(OpenAI 호환: OpenAI·Groq·LM Studio·자체 프록시 등)
+    llm_provider: str = "ollama"
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_urls: list = []                     # 저장한 다른 주소들 [{"name", "url"}] — 연결이 안 되면 차례로 시도
+    ollama_model: str = "llama3.1"
+    ollama_embed_model: str = "nomic-embed-text"
+
+    openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "gpt-4o-mini"
+    openai_embed_model: str = "text-embedding-3-small"
+
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    anthropic_api_key: str = ""
+    anthropic_model: str = "claude-sonnet-5-5"
+    openrouter_api_key: str = ""
+    openrouter_model: str = ""
+
+    # 임베딩 제공자: 'local'(내장, 별도 API 없이 즉시 작동), 'ollama', 'openai'
+    embedding_provider: str = "local"
+
+    # 동기화 소스 설정: 'local_vault', 'gdrive', 'onedrive', 'multi'
+    sync_provider: str = "local_vault"
+    sync_interval_seconds: int = 60
+
+    # RAG 검색 및 프롬프트 설정
+    top_k: int = 4
+    system_prompt: str = prompts.DEFAULT_RAG_SYSTEM
+
+    # 로컬 Obsidian 볼트 경로 (사용자 지정 가능, 기본값은 data/vault_cache)
+    local_vault_path: str = str(VAULT_CACHE_DIR)
+    create_sample_notes: bool = True
+
+    # Google Drive 설정
+    gdrive_folder_id: str = ""
+    gdrive_api_key: str = ""
+    gdrive_credentials_path: str = str(DEFAULT_GDRIVE_CREDENTIALS)
+
+    # OneDrive (MS Graph API) 설정
+    onedrive_client_id: str = ""
+    onedrive_tenant_id: str = "common"
+    onedrive_access_token: str = ""
+    onedrive_folder_path: str = "/ObsidianVault"
+
+    # 화면
+    ai_scroll: str = "follow"                  # AI가 답을 쓰는 동안: follow(끝을 따라감) | hold(첫 부분에 멈춰 둠)
+    font_scale: float = 1.0                    # 앱 전체 글자 크기 (Ctrl + = / - / 0)
+    note_start_mode: str = "last"              # 앱을 켤 때 노트 화면: last(마지막으로 연 노트) | none(열지 않음) | first(목록의 첫 노트)
+    last_note_path: str = ""                   # 사용자가 직접 연 마지막 노트 (자동으로 연 것은 기억하지 않음)
+
+    # 오른쪽 버튼 끌기 스크롤 (Code Tutor·Story Writer와 같은 방식)
+    drag_scroll: str = "follow"               # follow(마우스를 내리면 아래로) | grab(종이 잡아끌기) | off
+    drag_scroll_speed: float = 1.5            # 끈 거리의 몇 배를 스크롤할지 (1 / 1.5 / 2 / 3)
+
+    def public_dump(self) -> dict:
+        """화면·API로 내보낼 설정 — 키 값은 빼고 내보낸다(키 상태는 keystore.status())."""
+        return {k: v for k, v in self.model_dump().items() if k not in SECRET_FIELDS}
+
+    def llm_config(self) -> dict:
+        """llm.LLM에 넘길 설정 (스타터 키트 llm.py의 이름으로)"""
+        return {
+            "provider": self.llm_provider if self.llm_provider in LLM_PROVIDERS else "ollama",
+            "ollama_url": self.ollama_base_url,
+            "ollama_urls": self.ollama_urls or [],
+            "ollama_model": self.ollama_model,
+            "openai_url": self.openai_base_url,
+            "openai_model": self.openai_model,
+            "openai_key": self.openai_api_key,
+            "gemini_model": self.gemini_model,
+            "gemini_key": self.gemini_api_key,
+            "anthropic_model": self.anthropic_model,
+            "anthropic_key": self.anthropic_api_key,
+            "openrouter_model": self.openrouter_model,
+            "openrouter_key": self.openrouter_api_key,
+        }
+
+
+def get_active_local_vault_dir(settings: AppSettings | None = None) -> Path:
+    if settings is None:
+        settings = load_settings()
+    custom_path = (settings.local_vault_path or "").strip()
+    if custom_path:
+        p = Path(custom_path).expanduser()
+        if p.exists() and p.is_dir():
+            return p.resolve()
+        try:
+            p.mkdir(parents=True, exist_ok=True)
+            return p.resolve()
+        except Exception:
+            pass
+    VAULT_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    return VAULT_CACHE_DIR.resolve()
+
+
+def _fix_moved_paths(data: dict) -> bool:
+    """앱 폴더를 옮기면 data/ 안을 가리키던 절대 경로가 옛 폴더를 가리킨다 → 지금 폴더의 data/로 바로잡는다."""
+    changed = False
+    cred = data.get("gdrive_credentials_path") or ""
+    if cred and Path(cred).name == DEFAULT_GDRIVE_CREDENTIALS.name and not Path(cred).exists() \
+            and Path(cred).parent.name == "data" and Path(cred) != DEFAULT_GDRIVE_CREDENTIALS:
+        data["gdrive_credentials_path"] = str(DEFAULT_GDRIVE_CREDENTIALS)
+        changed = True
+    vault = data.get("local_vault_path") or ""
+    if vault and Path(vault).name == VAULT_CACHE_DIR.name and Path(vault).parent.name == "data" \
+            and not Path(vault).exists():
+        data["local_vault_path"] = str(VAULT_CACHE_DIR)
+        changed = True
+    return changed
+
+
+_OLD_GESTURE_KEYS = (
+    "mouse_gesture_enabled", "mouse_gesture_mode", "mouse_gesture_invert_direction", "mouse_pan_vertical_direction",
+    "mouse_pan_horizontal_direction", "mouse_gesture_scroll_speed", "mouse_gesture_threshold", "mouse_gesture_show_trail",
+    "gesture_left_action", "gesture_right_action", "gesture_up_action", "gesture_down_action",
+)
+
+
+def _migrate_drag_scroll(data: dict) -> bool:
+    """예전 우클릭 제스처 설정 → drag_scroll. 방향만 옮기고 배율은 다른 앱과 같은 1.5배로 시작한다
+    (예전 엔진은 여러 칸을 함께 움직여 같은 배율도 훨씬 세게 느껴졌다). 바뀌었으면 True"""
+    if not any(k in data for k in _OLD_GESTURE_KEYS):
+        return False
+    if "drag_scroll" not in data:
+        if data.get("mouse_gesture_enabled") is False or data.get("mouse_pan_vertical_direction") == "disabled":
+            data["drag_scroll"] = "off"
+        elif data.get("mouse_pan_vertical_direction") == "scroll":   # 예전 '반전' = 마우스 방향으로 스크롤
+            data["drag_scroll"] = "follow"
+        else:
+            data["drag_scroll"] = "grab"
+    for k in _OLD_GESTURE_KEYS:
+        data.pop(k, None)
+    return True
+
+
+def load_settings() -> AppSettings:
+    data = {}
+    if SETTINGS_FILE.exists():
+        try:
+            with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception as e:
+            print(f"[Config] 설정 로드 실패, 기본값 사용: {e}")
+            data = {}
+    rewrite = not SETTINGS_FILE.exists()
+    if data.get("sync_provider") == "local_mock":
+        data["sync_provider"] = "local_vault"
+    if data.get("embedding_provider") == "chromadb_default":
+        data["embedding_provider"] = "local"
+    rewrite |= _migrate_drag_scroll(data)
+    rewrite |= keystore.migrate_plain(data)   # 예전 판의 평문 키 → 자격 증명 관리자
+    rewrite |= _fix_moved_paths(data)
+    # keyring이 없어 옮기지 못한 키는 data에 남아 있다 → 그 값을 쓰고, 나머지는 자격 증명 관리자에서
+    keys = keystore.all_keys()
+    for name in SECRET_FIELDS:
+        if not data.get(name):
+            data[name] = keys.get(name, "")
+    try:
+        settings = AppSettings(**data)
+    except Exception as e:
+        print(f"[Config] 설정 형식 오류, 기본값 사용: {e}")
+        settings = AppSettings(**{k: keys.get(k, "") for k in SECRET_FIELDS})
+    if rewrite:
+        save_settings(settings)
+    return settings
+
+
+def save_settings(settings: AppSettings) -> None:
+    """키는 빼고 저장한다. 쓰다가 끊겨도 설정 파일이 깨지지 않게 임시 파일에 쓴 뒤 바꿔 끼운다."""
+    data = settings.model_dump()
+    for name in SECRET_FIELDS:
+        # 자격 증명 관리자(또는 환경변수)에 있는 값이면 빼고, 거기 넣지 못한 값(keyring 없음 등)만 남긴다 — 키를 잃지 않게
+        v = data.get(name)
+        if not v or v == keystore.get(name)[0]:
+            data.pop(name, None)
+    tmp = SETTINGS_FILE.with_suffix(".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    tmp.replace(SETTINGS_FILE)

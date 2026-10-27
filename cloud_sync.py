@@ -1,0 +1,997 @@
+import json
+import io
+import re
+import time
+from pathlib import Path
+from typing import List, Dict, Any, Optional
+from dataclasses import dataclass
+from datetime import datetime
+
+from config import DATA_DIR, VAULT_CACHE_DIR, SYNC_STATE_FILE, load_settings, get_active_local_vault_dir, AppSettings
+from obsidian_parser import ObsidianParser
+from document_extractor import (
+    configure_extraction_cache,
+    get_document_format_label,
+    has_cached_document_content,
+    is_editable_text_document,
+    is_supported_document,
+    peek_cached_document_content,
+    read_document_content,
+)
+
+
+IGNORED_DIRS = {".obsidian", ".git", ".trash", ".venv", "venv", "node_modules", "__pycache__"}
+
+
+@dataclass
+class SyncedFileEvent:
+    file_id: str
+    file_name: str
+    action: str  # 'upsert' 또는 'delete'
+    content: str = ""
+    provider: str = "local_vault"
+    rel_path: str = ""
+
+
+class CloudSyncManager:
+    """
+    로컬 Obsidian 볼트 폴더 / Google Drive API / OneDrive (MS Graph Delta API) 동기화 매니저.
+    - 사용자가 지정한 로컬 볼트 경로(local_vault_path) 또는 클라우드 드라이브에서 .md 파일을 증분 감지합니다.
+    - 마지막 동기화 토큰/타임스탬프를 sync_state.json에 기록합니다.
+    """
+    def __init__(self):
+        configure_extraction_cache(DATA_DIR / "extracted_cache")
+        self.parser = ObsidianParser()
+        self.state = self._load_state()
+        self.last_error: Optional[str] = None
+        self.pending_local_count: int = 0
+        self._note_meta_cache: Dict[str, Any] = {}
+        settings = load_settings()
+        if settings.create_sample_notes:
+            self._ensure_sample_obsidian_notes()
+
+    def _load_state(self) -> Dict[str, Any]:
+        if SYNC_STATE_FILE.exists():
+            try:
+                with open(SYNC_STATE_FILE, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+            except Exception:
+                pass
+        return {
+            "active_local_path": "",
+            "local_mtimes": {},
+            "gdrive_mtimes": {},
+            "gdrive_page_token": None,
+            "onedrive_delta_link": None,
+            "onedrive_mtimes": {},
+            "last_sync_time": None,
+            "last_error": None,
+        }
+
+    def _save_state(self):
+        self.state["last_sync_time"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        self.state["last_error"] = self.last_error
+        with open(SYNC_STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump(self.state, f, ensure_ascii=False, indent=2)
+
+    def _ensure_sample_obsidian_notes(self):
+        """최초 실행 시 테스트용 Obsidian 마크다운 노트를 data/vault_cache에 생성"""
+        sample1 = VAULT_CACHE_DIR / "AI_RAG_아키텍처_설계.md"
+        sample2 = VAULT_CACHE_DIR / "Obsidian_단축키_및_팁.md"
+        sample3 = VAULT_CACHE_DIR / "하이브리드_검색_및_벡터DB_가이드.md"
+
+        if not any(VAULT_CACHE_DIR.glob("*.md")):
+            sample1.write_text(
+                "---\n"
+                "title: 개인용 하이브리드 RAG 아키텍처\n"
+                "tags: [AI, RAG, Obsidian, Cloud]\n"
+                "---\n"
+                "# 프로젝트 개요\n"
+                "내 컴퓨터가 꺼져 있어도 Google Drive와 OneDrive의 Obsidian 노트를 실시간 동기화하여 답변하는 시스템이다.\n\n"
+                "## 핵심 구성 요소\n"
+                "1. **데스크톱 앱**: `pywebview`와 `FastAPI`를 결합하여 가볍게 구동한다.\n"
+                "2. **모바일 확장**: 향후 안드로이드 앱은 동일한 FastAPI 엔드포인트(`/api/chat`)를 호출한다.\n"
+                "3. **LLM 라우터**: 로컬 `Ollama` 모델과 클라우드 `OpenAI / Gemini API`를 실시간으로 전환한다.\n\n"
+                "관련 노트: [[Obsidian_단축키_및_팁]], [[하이브리드_검색_및_벡터DB_가이드]] #아키텍처 #개발노트\n",
+                encoding="utf-8",
+            )
+            sample2.write_text(
+                "---\n"
+                "title: Obsidian 활용 및 제텔카스텐 팁\n"
+                "tags: [Obsidian, 생산성, 노트정리]\n"
+                "---\n"
+                "# 제텔카스텐 메모법\n"
+                "하나의 노트에는 하나의 아이디어만 기록하고 `[[위키링크]]`를 통해 생각을 연결한다.\n\n"
+                "## 자주 쓰는 문법\n"
+                "- 내부 링크: `[[AI_RAG_아키텍처_설계]]`, `[[하이브리드_검색_및_벡터DB_가이드]]`\n"
+                "- 태그 달기: #지식관리 #제텔카스텐\n"
+                "- 메타데이터는 문서 최상단 YAML Frontmatter에 작성한다.\n",
+                encoding="utf-8",
+            )
+        if not sample3.exists() and sample1.exists() and sample2.exists():
+            sample3.write_text(
+                "---\n"
+                "title: 하이브리드 검색 및 벡터 DB 가이드\n"
+                "tags: [RAG, ChromaDB, 검색최적화, AI]\n"
+                "---\n"
+                "# 하이브리드 검색 원리\n"
+                "의미 기반의 **벡터 유사도 검색(Semantic Search)**과 정확한 용어를 잡아내는 **키워드 매칭(Lexical Search)**을 결합하여 한국어 고유명사 및 태그 검색 정확도를 높인다.\n\n"
+                "## 청킹(Chunking) 전략\n"
+                "- 마크다운 헤더(`#`, `##`, `###`) 계층 구조를 보존하여 문맥 손실을 최소화한다.\n"
+                "- 문서의 YAML Frontmatter 태그와 `[[AI_RAG_아키텍처_설계]]`, `[[Obsidian_단축키_및_팁]]` 같은 위키링크를 메타데이터로 함께 색인한다.\n\n"
+                "## LLM 오프라인 폴백\n"
+                "- 로컬 Ollama나 Cloud API가 연결되지 않은 상태에서도 검색된 핵심 문단과 출처를 즉시 요약해 보여준다.\n",
+                encoding="utf-8",
+            )
+        # 기존 기본 샘플 노트에 양방향 링크가 누락되어 있으면 보강
+        if sample1.exists():
+            s1_text = sample1.read_text(encoding="utf-8", errors="ignore")
+            if "[[Obsidian_단축키_및_팁]]" in s1_text and "[[하이브리드_검색_및_벡터DB_가이드]]" not in s1_text:
+                sample1.write_text(
+                    s1_text.replace(
+                        "[[Obsidian_단축키_및_팁]]",
+                        "[[Obsidian_단축키_및_팁]], [[하이브리드_검색_및_벡터DB_가이드]]",
+                    ),
+                    encoding="utf-8",
+                )
+        if sample2.exists():
+            s2_text = sample2.read_text(encoding="utf-8", errors="ignore")
+            if "[[AI_RAG_아키텍처_설계]]" in s2_text and "[[하이브리드_검색_및_벡터DB_가이드]]" not in s2_text:
+                sample2.write_text(
+                    s2_text.replace(
+                        "`[[AI_RAG_아키텍처_설계]]`",
+                        "`[[AI_RAG_아키텍처_설계]]`, `[[하이브리드_검색_및_벡터DB_가이드]]`",
+                    ),
+                    encoding="utf-8",
+                )
+
+    def _is_ignored(self, path: Path, root: Path) -> bool:
+        try:
+            rel_parts = path.relative_to(root).parts
+            return any(part in IGNORED_DIRS or part.startswith(".") for part in rel_parts[:-1])
+        except Exception:
+            return False
+
+    def _iter_supported_files(self, root: Path) -> List[Path]:
+        if not root.exists() or not root.is_dir():
+            return []
+        results: List[Path] = []
+        for p in root.rglob("*"):
+            if p.is_file() and is_supported_document(p) and not self._is_ignored(p, root):
+                results.append(p)
+        return results
+
+    def reset_sync_state(self):
+        self.state = {
+            "active_local_path": "",
+            "local_mtimes": {},
+            "gdrive_mtimes": {},
+            "gdrive_page_token": None,
+            "onedrive_delta_link": None,
+            "onedrive_mtimes": {},
+            "last_sync_time": None,
+            "last_error": None,
+        }
+        self.last_error = None
+        self._save_state()
+
+    def sync_now(self, force_full: bool = False) -> List[SyncedFileEvent]:
+        settings = load_settings()
+        provider = settings.sync_provider
+        if provider == "local_mock":
+            provider = "local_vault"
+
+        if force_full:
+            self.reset_sync_state()
+
+        self.last_error = None
+        events: List[SyncedFileEvent] = []
+
+        if provider == "local_vault":
+            events.extend(self._sync_local_vault(settings, force_full=force_full))
+        elif provider == "gdrive":
+            events.extend(self._sync_google_drive(settings, force_full=force_full))
+        elif provider == "onedrive":
+            events.extend(self._sync_onedrive(settings, force_full=force_full))
+        elif provider == "multi":
+            events.extend(self._sync_local_vault(settings, force_full=force_full))
+            if (settings.gdrive_folder_id or "").strip():
+                events.extend(self._sync_google_drive(settings, force_full=force_full))
+            if (settings.onedrive_access_token or "").strip():
+                events.extend(self._sync_onedrive(settings, force_full=force_full))
+
+        self._save_state()
+        return events
+
+    def _sync_local_vault(
+        self,
+        settings: Optional[AppSettings] = None,
+        force_full: bool = False,
+        max_batch_files: int = 10,
+    ) -> List[SyncedFileEvent]:
+        """지정된 로컬 볼트 폴더 내의 지원 문서(.md, .txt, .docx, .hwp, .xlsx, .pdf, .epub, .mobi 등) 생성/수정/삭제를 배치 단위로 증분 감지"""
+        if settings is None:
+            settings = load_settings()
+
+        vault_dir = get_active_local_vault_dir(settings)
+        vault_dir_str = str(vault_dir)
+        events: List[SyncedFileEvent] = []
+
+        prev_mtimes: Dict[str, float] = dict(self.state.get("local_mtimes", {}))
+        prev_vault_path = self.state.get("active_local_path", "")
+
+        # 볼트 경로가 변경되었으면 이전 볼트의 파일들을 삭제 이벤트로 처리
+        if prev_vault_path and prev_vault_path != vault_dir_str:
+            for old_id in list(prev_mtimes.keys()):
+                events.append(
+                    SyncedFileEvent(
+                        file_id=old_id,
+                        file_name=old_id.split("::")[-1],
+                        action="delete",
+                        provider="local_vault",
+                    )
+                )
+            prev_mtimes = {}
+
+        if force_full:
+            prev_mtimes = {}
+
+        if not vault_dir.exists():
+            self.last_error = f"로컬 볼트 폴더를 찾을 수 없습니다: {vault_dir_str}"
+            self.pending_local_count = 0
+            return events
+
+        all_disk_mtimes: Dict[str, float] = {}
+        updated_mtimes: Dict[str, float] = {}
+        pending_candidates = []
+
+        for doc_path in self._iter_supported_files(vault_dir):
+            rel_posix = doc_path.relative_to(vault_dir).as_posix()
+            rel_id = f"local::{rel_posix}"
+            stat = doc_path.stat()
+            mtime = stat.st_mtime
+            all_disk_mtimes[rel_id] = mtime
+
+            if rel_id in prev_mtimes and prev_mtimes[rel_id] >= mtime:
+                updated_mtimes[rel_id] = prev_mtimes[rel_id]
+            else:
+                ext = doc_path.suffix.lower()
+                is_cached = has_cached_document_content(doc_path)
+                if ext in {".md", ".markdown"}:
+                    prio = 0
+                elif is_cached:
+                    prio = 1
+                elif ext in {".txt", ".csv", ".tsv", ".json", ".yaml", ".yml", ".html", ".htm", ".docx", ".hwp", ".hwpx", ".xlsx", ".xlsm", ".xls", ".epub", ".mobi", ".azw", ".azw3", ".pptx"}:
+                    prio = 2
+                else:
+                    prio = 3
+                pending_candidates.append((prio, stat.st_size, doc_path, rel_posix, rel_id, mtime))
+
+        pending_candidates.sort(key=lambda item: (item[0], item[1]))
+        batch_items = pending_candidates[:max_batch_files]
+        self.pending_local_count = max(0, len(pending_candidates) - len(batch_items))
+
+        for _, _, doc_path, rel_posix, rel_id, mtime in batch_items:
+            content = read_document_content(doc_path)
+            events.append(
+                SyncedFileEvent(
+                    file_id=rel_id,
+                    file_name=doc_path.name,
+                    action="upsert",
+                    content=content,
+                    provider="local_vault",
+                    rel_path=rel_posix,
+                )
+            )
+            updated_mtimes[rel_id] = mtime
+            time.sleep(0.005)
+
+        # 삭제된 파일 감지
+        for old_id in list(prev_mtimes.keys()):
+            if old_id not in all_disk_mtimes:
+                events.append(
+                    SyncedFileEvent(
+                        file_id=old_id,
+                        file_name=old_id.split("::")[-1],
+                        action="delete",
+                        provider="local_vault",
+                    )
+                )
+
+        self.state["active_local_path"] = vault_dir_str
+        self.state["local_mtimes"] = updated_mtimes
+        return events
+
+    def sync_single_local_file(self, rel_path: str, settings: Optional[AppSettings] = None) -> Optional[SyncedFileEvent]:
+        """사용자가 열람하거나 분석을 요청한 개별 문서를 즉시 추출하고 증분 동기화 이벤트로 반환합니다."""
+        if settings is None:
+            settings = load_settings()
+        vault_dir = get_active_local_vault_dir(settings)
+        target = self._resolve_safe_note_path(rel_path, vault_dir)
+        if not target.exists() or not target.is_file():
+            return None
+        rel_posix = target.relative_to(vault_dir).as_posix()
+        rel_id = f"local::{rel_posix}"
+        mtime = target.stat().st_mtime
+        local_mtimes = self.state.setdefault("local_mtimes", {})
+        content = read_document_content(target)
+        if rel_id in local_mtimes and local_mtimes[rel_id] >= mtime:
+            return None
+        local_mtimes[rel_id] = mtime
+        self.state["active_local_path"] = str(vault_dir)
+        self._save_state()
+        return SyncedFileEvent(
+            file_id=rel_id,
+            file_name=target.name,
+            action="upsert",
+            content=content,
+            provider="local_vault",
+            rel_path=rel_posix,
+        )
+
+    def _build_gdrive_service(self, settings: AppSettings):
+        from googleapiclient.discovery import build
+
+        cred_path = Path(settings.gdrive_credentials_path)
+        if cred_path.exists():
+            cred_data = json.loads(cred_path.read_text(encoding="utf-8"))
+            cred_type = cred_data.get("type", "")
+            SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
+            if cred_type == "service_account":
+                from google.oauth2 import service_account
+                creds = service_account.Credentials.from_service_account_file(str(cred_path), scopes=SCOPES)
+                return build("drive", "v3", credentials=creds)
+            elif "refresh_token" in cred_data or cred_type == "authorized_user":
+                from google.oauth2.credentials import Credentials
+                creds = Credentials.from_authorized_user_file(str(cred_path), SCOPES)
+                return build("drive", "v3", credentials=creds)
+
+        if settings.gdrive_api_key.strip():
+            return build("drive", "v3", developerKey=settings.gdrive_api_key.strip())
+
+        return None
+
+    def _sync_google_drive(self, settings: AppSettings, force_full: bool = False) -> List[SyncedFileEvent]:
+        """
+        Google Drive API 기반 마크다운 증분 동기화.
+        서비스 계정 JSON, OAuth 자격증명 JSON, 또는 API Key(공유 폴더용)를 지원합니다.
+        """
+        events: List[SyncedFileEvent] = []
+        folder_id = (settings.gdrive_folder_id or "").strip()
+        if not folder_id:
+            self.last_error = "Google Drive 폴더 ID가 설정되지 않았습니다."
+            return events
+
+        try:
+            from googleapiclient.http import MediaIoBaseDownload
+
+            service = self._build_gdrive_service(settings)
+            if service is None:
+                self.last_error = "Google Drive 인증 정보(Credentials JSON 또는 API Key)가 없습니다."
+                return events
+
+            query = f"'{folder_id}' in parents and trashed = false"
+            results = service.files().list(
+                q=query,
+                fields="files(id, name, modifiedTime)",
+                pageSize=200,
+                supportsAllDrives=True,
+                includeItemsFromAllDrives=True,
+            ).execute()
+            files = results.get("files", [])
+
+            gdrive_mtimes: Dict[str, str] = {} if force_full else self.state.get("gdrive_mtimes", {})
+            new_gdrive_mtimes: Dict[str, str] = {}
+
+            for f in files:
+                if not is_supported_document(f["name"]):
+                    continue
+                fid = f"gdrive::{f['id']}"
+                mtime = f["modifiedTime"]
+                new_gdrive_mtimes[fid] = mtime
+
+                if force_full or gdrive_mtimes.get(fid) != mtime:
+                    request = service.files().get_media(fileId=f["id"])
+                    fh = io.BytesIO()
+                    downloader = MediaIoBaseDownload(fh, request)
+                    done = False
+                    while not done:
+                        _, done = downloader.next_chunk()
+                    raw_bytes = fh.getvalue()
+                    cache_file = VAULT_CACHE_DIR / f["name"]
+                    cache_file.write_bytes(raw_bytes)
+                    content = read_document_content(cache_file)
+                    events.append(
+                        SyncedFileEvent(
+                            file_id=fid,
+                            file_name=f["name"],
+                            action="upsert",
+                            content=content,
+                            provider="gdrive",
+                            rel_path=f["name"],
+                        )
+                    )
+
+            for old_fid in list(gdrive_mtimes.keys()):
+                if old_fid not in new_gdrive_mtimes:
+                    events.append(
+                        SyncedFileEvent(
+                            file_id=old_fid,
+                            file_name=old_fid.split("::")[-1],
+                            action="delete",
+                            provider="gdrive",
+                        )
+                    )
+
+            self.state["gdrive_mtimes"] = new_gdrive_mtimes
+        except Exception as e:
+            self.last_error = f"Google Drive 동기화 오류: {e}"
+            print(f"[GoogleDrive Sync Error] {e}")
+
+        return events
+
+    def _sync_onedrive(self, settings: AppSettings, force_full: bool = False) -> List[SyncedFileEvent]:
+        """
+        Microsoft Graph API (OneDrive Delta Query) 기반 마크다운 증분 동기화.
+        """
+        events: List[SyncedFileEvent] = []
+        token = (settings.onedrive_access_token or "").strip() or self.state.get("onedrive_access_token", "")
+        if not token:
+            self.last_error = "OneDrive Access Token이 설정되지 않았습니다."
+            return events
+
+        try:
+            import requests
+
+            headers = {"Authorization": f"Bearer {token}"}
+            folder_path = (settings.onedrive_folder_path or "/ObsidianVault").strip()
+            if not folder_path.startswith("/"):
+                folder_path = "/" + folder_path
+            folder_path = folder_path.rstrip("/")
+
+            delta_url = (
+                None if force_full else self.state.get("onedrive_delta_link")
+            ) or f"https://graph.microsoft.com/v1.0/me/drive/root:{folder_path}:/delta"
+
+            resp = requests.get(delta_url, headers=headers, timeout=15)
+            if resp.status_code != 200:
+                self.last_error = f"OneDrive API 응답 오류 ({resp.status_code}): {resp.text[:200]}"
+                return events
+
+            data = resp.json()
+            onedrive_mtimes: Dict[str, str] = {} if force_full else self.state.get("onedrive_mtimes", {})
+
+            for item in data.get("value", []):
+                name = item.get("name", "")
+                if not is_supported_document(name):
+                    continue
+                fid = f"onedrive::{item['id']}"
+                mtime = item.get("lastModifiedDateTime", "")
+
+                if "deleted" in item:
+                    onedrive_mtimes.pop(fid, None)
+                    events.append(
+                        SyncedFileEvent(file_id=fid, file_name=name, action="delete", provider="onedrive")
+                    )
+                elif "@microsoft.graph.downloadUrl" in item:
+                    if force_full or onedrive_mtimes.get(fid) != mtime:
+                        dl_resp = requests.get(item["@microsoft.graph.downloadUrl"], timeout=15)
+                        cache_file = VAULT_CACHE_DIR / name
+                        cache_file.write_bytes(dl_resp.content)
+                        content = read_document_content(cache_file)
+                        onedrive_mtimes[fid] = mtime
+                        events.append(
+                            SyncedFileEvent(
+                                file_id=fid,
+                                file_name=name,
+                                action="upsert",
+                                content=content,
+                                provider="onedrive",
+                                rel_path=name,
+                            )
+                        )
+
+            self.state["onedrive_mtimes"] = onedrive_mtimes
+            if "@odata.deltaLink" in data:
+                self.state["onedrive_delta_link"] = data["@odata.deltaLink"]
+        except Exception as e:
+            self.last_error = f"OneDrive 동기화 오류: {e}"
+            print(f"[OneDrive Sync Error] {e}")
+
+        return events
+
+    def _resolve_safe_note_path(self, rel_path: str, vault_dir: Path) -> Path:
+        clean_rel = (rel_path or "").strip().replace("\\", "/").lstrip("/")
+        if not clean_rel:
+            raise ValueError("노트 파일 경로가 비어 있습니다.")
+        if not is_supported_document(clean_rel):
+            clean_rel += ".md"
+        target = (vault_dir / clean_rel).resolve()
+        vault_resolved = vault_dir.resolve()
+        if vault_resolved not in target.parents and target != vault_resolved:
+            raise ValueError("유효하지 않은 노트 경로입니다.")
+        return target
+
+    def list_local_notes(self, settings: Optional[AppSettings] = None) -> List[Dict[str, Any]]:
+        """현재 활성화된 로컬 볼트의 지원 문서(.md, .txt, .docx, .hwp, .xlsx, .pdf, .epub, .mobi 등) 목록 및 메타데이터 반환"""
+        if settings is None:
+            settings = load_settings()
+        vault_dir = get_active_local_vault_dir(settings)
+        notes: List[Dict[str, Any]] = []
+        if not vault_dir.exists():
+            return notes
+
+        for doc_path in sorted(self._iter_supported_files(vault_dir), key=lambda p: p.stat().st_mtime, reverse=True):
+            rel_posix = doc_path.relative_to(vault_dir).as_posix()
+            stat = doc_path.stat()
+            mtime_ns = getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1e9))
+            fmt_label = get_document_format_label(doc_path)
+            editable = is_editable_text_document(doc_path)
+            ext = doc_path.suffix.lower()
+            is_cached = has_cached_document_content(doc_path)
+            cache_sig = (mtime_ns, stat.st_size, is_cached)
+            cached_meta_entry = self._note_meta_cache.get(rel_posix)
+
+            if cached_meta_entry and cached_meta_entry[0] == cache_sig:
+                meta = cached_meta_entry[1]
+            else:
+                try:
+                    cached_content = peek_cached_document_content(doc_path) if is_cached else None
+                    if cached_content is not None:
+                        meta = self.parser.extract_note_metadata(doc_path.name, cached_content)
+                    elif ext in {".md", ".markdown"} or (editable and stat.st_size <= 32768):
+                        raw_content = read_document_content(doc_path)
+                        meta = self.parser.extract_note_metadata(doc_path.name, raw_content)
+                    else:
+                        size_kb = max(0.1, stat.st_size / 1024.0)
+                        meta = {
+                            "title": doc_path.stem,
+                            "tags": [fmt_label.lower(), "문서추출"],
+                            "wikilinks": [],
+                            "frontmatter": {},
+                            "body_preview": f"[{fmt_label} 문서 · {size_kb:.1f} KB] 클릭 시 본문 자동 추출 및 분석",
+                        }
+                except Exception:
+                    meta = {
+                        "title": doc_path.stem,
+                        "tags": [fmt_label.lower()],
+                        "wikilinks": [],
+                        "frontmatter": {},
+                        "body_preview": "",
+                    }
+                self._note_meta_cache[rel_posix] = (cache_sig, meta)
+            notes.append(
+                {
+                    "file_id": f"local::{rel_posix}",
+                    "file_name": doc_path.name,
+                    "rel_path": rel_posix,
+                    "ext": ext,
+                    "title": meta["title"],
+                    "format": fmt_label,
+                    "is_editable": editable,
+                    "is_binary": not editable,
+                    "tags": meta["tags"],
+                    "wikilinks": meta["wikilinks"],
+                    "annotates": (meta.get("frontmatter") or {}).get("annotates", ""),
+                    "preview": meta["body_preview"],
+                    "size_bytes": stat.st_size,
+                    "modified_at": datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M"),
+                }
+            )
+        return _merge_companions(notes)
+
+    def get_note_detail(self, rel_path: str, settings: Optional[AppSettings] = None) -> Dict[str, Any]:
+        """단일 문서/노트의 전체 원문(또는 추출된 마크다운), 메타데이터, 백링크 조회"""
+        if settings is None:
+            settings = load_settings()
+        vault_dir = get_active_local_vault_dir(settings)
+        target = self._resolve_safe_note_path(rel_path, vault_dir)
+        all_notes = self.list_local_notes(settings)
+
+        if not target.exists() or not target.is_file():
+            # 파일 경로로 직접 찾지 못한 경우 제목(title)이나 파일명(stem)으로 폴백 검색
+            query_key = (rel_path or "").strip().replace("\\", "/").lstrip("/")
+            if query_key.lower().endswith(".md"):
+                query_key = query_key[:-3]
+            query_lower = query_key.lower()
+            matched_rel = None
+            for n in all_notes:
+                n_stem = Path(n["file_name"]).stem.lower()
+                n_title = (n.get("title") or "").strip().lower()
+                if query_lower in (n_stem, n_title, n["rel_path"].lower(), n["file_name"].lower()):
+                    matched_rel = n["rel_path"]
+                    break
+            if matched_rel:
+                target = self._resolve_safe_note_path(matched_rel, vault_dir)
+            if not target.exists() or not target.is_file():
+                raise FileNotFoundError(f"노트를 찾을 수 없습니다: {rel_path}")
+
+        rel_posix = target.relative_to(vault_dir).as_posix()
+        content = read_document_content(target)
+        meta = self.parser.extract_note_metadata(target.name, content)
+        stat = target.stat()
+
+        # 백링크 계산 (이 노트의 파일명이나 제목을 [[...]]로 참조하는 다른 노트들)
+        stem = target.stem
+        title = meta["title"]
+        rel_no_ext = rel_posix[: -len(target.suffix)] if target.suffix else rel_posix
+        candidate_keys = {k.lower() for k in (stem, title, target.name, rel_posix, rel_no_ext) if k}
+        backlinks = []
+        for n in all_notes:
+            # 연결 메모의 링크는 원본 문서에 합쳐져 있으므로(_merge_companions) 메모 자체는 건너뛴다
+            if n["rel_path"] == rel_posix or n.get("companion_of"):
+                continue
+            for wl in n.get("wikilinks", []):
+                wl_clean = wl.strip().lower()
+                if wl_clean in candidate_keys:
+                    backlinks.append(
+                        {
+                            "rel_path": n["rel_path"],
+                            "title": n["title"],
+                            "file_name": n["file_name"],
+                            "preview": n.get("preview", ""),
+                        }
+                    )
+                    break
+
+        editable = is_editable_text_document(target)
+        merged = next((n for n in all_notes if n["rel_path"] == rel_posix), None)
+        return {
+            "annotations": self.read_annotations(rel_posix, settings),
+            "companion_path": companion_rel_path(rel_posix),
+            "companion_of": (merged or {}).get("companion_of", ""),
+            "file_id": f"local::{rel_posix}",
+            "file_name": target.name,
+            "rel_path": rel_posix,
+            "ext": target.suffix.lower(),
+            "title": meta["title"],
+            "format": get_document_format_label(target),
+            "is_editable": editable,
+            "is_binary": not editable,
+            "tags": (merged or meta)["tags"],
+            "wikilinks": (merged or meta)["wikilinks"],
+            "frontmatter": meta["frontmatter"],
+            "backlinks": backlinks,
+            "content": content,
+            "size_bytes": stat.st_size,
+            "modified_at": datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+        }
+
+    # ---------- 연결 메모: 원본을 고칠 수 없는 문서(PDF·HWP·DOCX…)에 건 링크·태그 ----------
+    def read_annotations(self, rel_path: str, settings: Optional[AppSettings] = None) -> List[Dict[str, Any]]:
+        """'파일 (연결).md'의 '- 「고른 글」 → [[대상]]' / '→ #태그' 줄들"""
+        if settings is None:
+            settings = load_settings()
+        vault_dir = get_active_local_vault_dir(settings)
+        try:
+            p = self._resolve_safe_note_path(companion_rel_path(rel_path), vault_dir)
+        except ValueError:
+            return []
+        if not p.exists():
+            return []
+        out = []
+        for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = ANNOTATION_LINE.match(line.strip())
+            if m:
+                out.append({"text": m.group(1), "nth": int(m.group(2)) - 1 if m.group(2) else None,
+                            "target": m.group(3) or "", "tag": m.group(4) or ""})
+        return out
+
+    def write_annotations(self, rel_path: str, items: List[Dict[str, Any]],
+                          settings: Optional[AppSettings] = None) -> List["SyncedFileEvent"]:
+        """연결 목록을 메모 파일로 다시 쓴다(비면 메모를 지운다). 색인에 반영할 이벤트를 돌려준다"""
+        if settings is None:
+            settings = load_settings()
+        comp = companion_rel_path(rel_path)
+        if not items:
+            try:
+                return [self.delete_local_note(comp, settings)]
+            except FileNotFoundError:
+                return []
+        name = rel_path.rsplit("/", 1)[-1]
+        lines = [
+            "---",
+            f'title: "{name} 연결"',
+            f'annotates: "{rel_path}"',
+            "tags: [연결메모]",
+            "---",
+            f"원본 문서: [[{name}]]",
+            "",
+            "이 메모는 앱이 관리합니다. 원본 문서의 글에 건 링크·태그입니다(원본 파일은 고치지 않음).",
+            "",
+        ]
+        for it in items:
+            text = " ".join(str(it.get("text", "")).split()).replace("「", "").replace("」", "")
+            # 같은 글이 문서에 여러 번 나오면 고른 그 자리만 잇도록 몇 번째인지 적는다
+            where = f" ({it['nth'] + 1}번째)" if isinstance(it.get("nth"), int) and it["nth"] >= 0 else ""
+            if it.get("target"):
+                lines.append(f"- 「{text}」{where} → [[{it['target']}]]")
+            elif it.get("tag"):
+                lines.append(f"- 「{text}」{where} → #{it['tag']}")
+        return self.save_local_note(comp, "\n".join(lines) + "\n", settings)
+
+    def save_local_note(
+        self,
+        rel_path: str,
+        content: str,
+        settings: Optional[AppSettings] = None,
+        previous_path: Optional[str] = None,
+    ) -> List[SyncedFileEvent]:
+        """노트 생성/수정(및 파일명 변경) 후 즉시 벡터 인덱싱에 사용할 이벤트 목록 반환"""
+        if settings is None:
+            settings = load_settings()
+        vault_dir = get_active_local_vault_dir(settings)
+        events: List[SyncedFileEvent] = []
+
+        target = self._resolve_safe_note_path(rel_path, vault_dir)
+        # 바이너리 문서(.pdf, .docx, .hwp, .xlsx, .epub, .mobi 등)의 추출 텍스트를 편집해 저장할 때는
+        # 원본 바이너리 파일을 손상시키지 않고 마크다운(.md) 노트로 저장합니다.
+        if not is_editable_text_document(target):
+            target = target.with_suffix(".md")
+
+        new_rel_posix = target.relative_to(vault_dir).as_posix()
+
+        if previous_path and previous_path.strip():
+            try:
+                old_target = self._resolve_safe_note_path(previous_path, vault_dir)
+                old_rel_posix = old_target.relative_to(vault_dir).as_posix()
+                if (
+                    old_rel_posix != new_rel_posix
+                    and old_target.exists()
+                    and old_target.is_file()
+                    and is_editable_text_document(old_target)
+                ):
+                    old_id = f"local::{old_rel_posix}"
+                    old_name = old_target.name
+                    old_target.unlink()
+                    local_mtimes = self.state.get("local_mtimes", {})
+                    local_mtimes.pop(old_id, None)
+                    self.state["local_mtimes"] = local_mtimes
+                    events.append(
+                        SyncedFileEvent(
+                            file_id=old_id,
+                            file_name=old_name,
+                            action="delete",
+                            provider="local_vault",
+                            rel_path=old_rel_posix,
+                        )
+                    )
+            except Exception:
+                pass
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        extracted_content = read_document_content(target)
+
+        rel_id = f"local::{new_rel_posix}"
+        mtime = target.stat().st_mtime
+
+        local_mtimes = self.state.get("local_mtimes", {})
+        local_mtimes[rel_id] = mtime
+        self.state["local_mtimes"] = local_mtimes
+        self.state["active_local_path"] = str(vault_dir)
+        self._save_state()
+
+        events.append(
+            SyncedFileEvent(
+                file_id=rel_id,
+                file_name=target.name,
+                action="upsert",
+                content=extracted_content,
+                provider="local_vault",
+                rel_path=new_rel_posix,
+            )
+        )
+        return events
+
+    def save_uploaded_document(
+        self,
+        rel_path: str,
+        raw_bytes: bytes,
+        settings: Optional[AppSettings] = None,
+    ) -> Dict[str, Any]:
+        """다양한 문서 포맷(md, txt, docx, hwp, hwpx, xlsx, pdf, epub, mobi 등) 바이너리를 저장하고 텍스트를 추출합니다."""
+        if settings is None:
+            settings = load_settings()
+        vault_dir = get_active_local_vault_dir(settings)
+        target = self._resolve_safe_note_path(rel_path, vault_dir)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(raw_bytes)
+
+        new_rel_posix = target.relative_to(vault_dir).as_posix()
+        extracted_content = read_document_content(target)
+        meta = self.parser.extract_note_metadata(target.name, extracted_content)
+
+        rel_id = f"local::{new_rel_posix}"
+        mtime = target.stat().st_mtime
+
+        local_mtimes = self.state.get("local_mtimes", {})
+        local_mtimes[rel_id] = mtime
+        self.state["local_mtimes"] = local_mtimes
+        self.state["active_local_path"] = str(vault_dir)
+        self._save_state()
+
+        event = SyncedFileEvent(
+            file_id=rel_id,
+            file_name=target.name,
+            action="upsert",
+            content=extracted_content,
+            provider="local_vault",
+            rel_path=new_rel_posix,
+        )
+        editable = is_editable_text_document(target)
+        return {
+            "event": event,
+            "file_id": rel_id,
+            "file_name": target.name,
+            "rel_path": new_rel_posix,
+            "ext": target.suffix.lower(),
+            "title": meta["title"],
+            "format": get_document_format_label(target),
+            "is_editable": editable,
+            "is_binary": not editable,
+            "tags": meta["tags"],
+            "extracted_chars": len(extracted_content),
+            "preview": meta["body_preview"],
+        }
+
+    def delete_local_note(self, rel_path: str, settings: Optional[AppSettings] = None) -> SyncedFileEvent:
+        """노트 삭제 후 즉시 벡터 DB에서 제거할 이벤트 반환"""
+        if settings is None:
+            settings = load_settings()
+        vault_dir = get_active_local_vault_dir(settings)
+        target = self._resolve_safe_note_path(rel_path, vault_dir)
+        if not target.exists() or not target.is_file():
+            raise FileNotFoundError(f"삭제할 노트를 찾을 수 없습니다: {rel_path}")
+
+        rel_posix = target.relative_to(vault_dir).as_posix()
+        rel_id = f"local::{rel_posix}"
+        file_name = target.name
+        target.unlink()
+
+        local_mtimes = self.state.get("local_mtimes", {})
+        local_mtimes.pop(rel_id, None)
+        self.state["local_mtimes"] = local_mtimes
+        self._save_state()
+
+        return SyncedFileEvent(
+            file_id=rel_id,
+            file_name=file_name,
+            action="delete",
+            provider="local_vault",
+            rel_path=rel_posix,
+        )
+
+    def test_source_connection(self, settings: AppSettings) -> Dict[str, Any]:
+        """선택된 동기화 소스의 연결 가능 여부와 마크다운 파일 개수를 진단"""
+        provider = settings.sync_provider
+        if provider in ("local_vault", "local_mock"):
+            p = Path((settings.local_vault_path or "").strip() or str(VAULT_CACHE_DIR)).expanduser()
+            if not p.exists() or not p.is_dir():
+                return {
+                    "ok": False,
+                    "provider": "local_vault",
+                    "message": f"지정한 폴더가 존재하지 않습니다: {p}",
+                    "file_count": 0,
+                    "sample_files": [],
+                }
+            doc_files = [
+                f.relative_to(p).as_posix()
+                for f in self._iter_supported_files(p)
+            ]
+            return {
+                "ok": True,
+                "provider": "local_vault",
+                "message": f"로컬 볼트 연결 성공 ({len(doc_files)}개의 문서/노트 발견)",
+                "path": str(p.resolve()),
+                "file_count": len(doc_files),
+                "sample_files": doc_files[:10],
+            }
+
+        elif provider == "gdrive":
+            folder_id = (settings.gdrive_folder_id or "").strip()
+            if not folder_id:
+                return {"ok": False, "provider": "gdrive", "message": "Google Drive 폴더 ID를 입력해 주세요.", "file_count": 0}
+            try:
+                service = self._build_gdrive_service(settings)
+                if service is None:
+                    return {
+                        "ok": False,
+                        "provider": "gdrive",
+                        "message": "Google Drive 인증 정보(서비스 계정 JSON 또는 API Key)가 설정되지 않았습니다.",
+                        "file_count": 0,
+                    }
+                query = f"'{folder_id}' in parents and trashed = false"
+                res = service.files().list(
+                    q=query,
+                    fields="files(id, name)",
+                    pageSize=50,
+                    supportsAllDrives=True,
+                    includeItemsFromAllDrives=True,
+                ).execute()
+                files = [f["name"] for f in res.get("files", []) if is_supported_document(f["name"])]
+                return {
+                    "ok": True,
+                    "provider": "gdrive",
+                    "message": f"Google Drive 연결 성공 ({len(files)}개의 지원 문서 확인)",
+                    "file_count": len(files),
+                    "sample_files": files[:10],
+                }
+            except Exception as e:
+                return {"ok": False, "provider": "gdrive", "message": f"Google Drive 연결 실패: {e}", "file_count": 0}
+
+        elif provider == "onedrive":
+            token = (settings.onedrive_access_token or "").strip() or self.state.get("onedrive_access_token", "")
+            if not token:
+                return {"ok": False, "provider": "onedrive", "message": "OneDrive Access Token을 입력해 주세요.", "file_count": 0}
+            try:
+                import requests
+                folder_path = (settings.onedrive_folder_path or "/ObsidianVault").strip()
+                if not folder_path.startswith("/"):
+                    folder_path = "/" + folder_path
+                url = f"https://graph.microsoft.com/v1.0/me/drive/root:{folder_path.rstrip('/')}:"
+                auth_header = "Bearer " + token
+                resp = requests.get(url, headers={"Authorization": auth_header}, timeout=10)
+                if resp.status_code == 200:
+                    return {
+                        "ok": True,
+                        "provider": "onedrive",
+                        "message": f"OneDrive 폴더({folder_path}) 연결 성공",
+                        "file_count": resp.json().get("folder", {}).get("childCount", 0),
+                    }
+                return {
+                    "ok": False,
+                    "provider": "onedrive",
+                    "message": f"OneDrive 응답 오류 ({resp.status_code}): {resp.text[:150]}",
+                    "file_count": 0,
+                }
+            except Exception as e:
+                return {"ok": False, "provider": "onedrive", "message": f"OneDrive 연결 실패: {e}", "file_count": 0}
+
+        p = get_active_local_vault_dir(settings)
+        md_files = [
+            f.relative_to(p).as_posix()
+            for f in self._iter_supported_files(p)
+        ] if p.exists() else []
+        active_clouds = ["로컬 볼트"]
+        if (settings.gdrive_folder_id or "").strip():
+            active_clouds.append("Google Drive")
+        if (settings.onedrive_access_token or "").strip():
+            active_clouds.append("OneDrive")
+        return {
+            "ok": True,
+            "provider": provider,
+            "message": f"통합 동기화 활성화 ({' + '.join(active_clouds)}, 로컬 {len(md_files)}개 문서 확인)",
+            "path": str(p),
+            "file_count": len(md_files),
+            "sample_files": md_files[:10],
+        }
+
+
+# ---------- 연결 메모 도우미 ----------
+COMPANION_SUFFIX = " (연결).md"
+ANNOTATION_LINE = re.compile(r"^-\s*「(.+?)」(?:\s*\((\d+)번째\))?\s*→\s*(?:\[\[(.+?)\]\]|#(\S+))\s*$")
+
+
+def companion_rel_path(rel_path: str) -> str:
+    """'폴더/보고서.pdf' → '폴더/보고서.pdf (연결).md'"""
+    return f"{rel_path}{COMPANION_SUFFIX}"
+
+
+def _merge_companions(notes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """연결 메모의 링크·태그를 원본 문서 항목에 합친다 — 그래프·역방향 링크·태그 거르기에서 원본이 연결된 것으로 보이게.
+    메모 항목에는 companion_of를 달아 목록·그래프에서 숨길 수 있게 한다."""
+    by_rel = {n["rel_path"]: n for n in notes}
+    for n in notes:
+        src_rel = (n.get("annotates") or "").strip()
+        src = by_rel.get(src_rel)
+        if not src or src is n:
+            continue
+        n["companion_of"] = src_rel
+        self_keys = {src["file_name"].lower(), src_rel.lower(), Path(src["file_name"]).stem.lower()}
+        src["wikilinks"] = sorted(set(src.get("wikilinks", [])) | {w for w in n.get("wikilinks", []) if w.strip().lower() not in self_keys})
+        src["tags"] = sorted(set(src.get("tags", [])) | {t for t in n.get("tags", []) if t != "연결메모"})
+        src["has_companion"] = True
+    return notes

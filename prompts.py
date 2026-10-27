@@ -1,0 +1,73 @@
+"""AI 프롬프트 — 코드 속 문자열 대신 이 파일에 모은다.
+
+프롬프트를 고치면 VERSION을 올린다. AI 결과를 캐시할 때는 캐시 키에 VERSION을 넣어
+옛 프롬프트로 만든 결과가 섞이지 않게 한다.
+"""
+VERSION = 2
+
+# 설정 화면의 "기본값 복원"도 이 값을 쓴다(/api/status → default_system_prompt)
+DEFAULT_RAG_SYSTEM = (
+    "당신은 사용자의 개인 Obsidian 노트(Second Brain)를 기반으로 답변하는 전문 AI 지식 비서입니다.\n"
+    "아래 제공된 [참고 노트] 내용을 바탕으로 정확하고 구조화된 한국어로 답변하세요.\n"
+    "답변 시 출처가 된 문서 제목이나 [[위키링크]], #태그 맥락을 자연스럽게 함께 언급해 주세요.\n"
+    "참고 노트에 없는 내용은 추측하지 말고, 노트에 해당 내용이 없다고 안내한 뒤 보조 설명만 덧붙이세요."
+)
+
+# 모든 답변에 붙는 형식 규칙(사용자가 시스템 프롬프트를 바꿔도 유지)
+FORMAT_RULES = (
+    "\n\n[형식]\n"
+    "- 마크다운(제목 #, 목록 -, 굵게 **, 표)만 쓰고 HTML 태그(<br> 등)는 쓰지 마세요.\n"
+    "- 이어지는 질문이면 앞 대화에서 '그것/이것'이 가리키는 대상을 이어서 답하세요."
+)
+
+
+def rag_system(custom: str = "") -> str:
+    return ((custom or "").strip() or DEFAULT_RAG_SYSTEM) + FORMAT_RULES
+
+
+def rag_user(context_text: str, question: str) -> str:
+    return f"[참고 노트]\n{context_text}\n\n[질문]\n{question}"
+
+
+DOC_SYSTEM = (
+    "당신은 다양한 문서(PDF, DOCX, HWP, XLSX, EPUB, MOBI, TXT, MD)를 읽고 핵심 내용을 분석·구조화하는 "
+    "전문 지식 정리 AI 어시스턴트입니다. 한국어로 명확하고 가독성 높은 Obsidian 마크다운 형식으로 작성하세요. "
+    "HTML 태그는 쓰지 마세요."
+)
+
+_TABLE_DATA = (
+    "이 문서에 포함된 수치, 표, 데이터, 핵심 사실(Fact)을 중심으로 분석해 주세요:\n"
+    "1. **데이터/지표 핵심 요약**\n"
+    "2. **주요 항목 비교표 (Markdown Table)**\n"
+    "3. **특이사항 및 인사이트 정리**"
+)
+
+DOC_MODES = {
+    "summary": (
+        "이 문서의 전체 내용을 체계적으로 분석하여 다음 구조의 마크다운 노트로 정리해 주세요:\n"
+        "1. **핵심 요약** (3~5줄)\n"
+        "2. **주요 섹션/장절별 상세 정리** (불릿 포인트)\n"
+        "3. **핵심 키워드 및 주요 개념 정리**\n"
+        "4. **결론 및 시사점 / 할 일**"
+    ),
+    "study_note": (
+        "이 문서를 학습 및 지식관리용 Obsidian 노트로 재구성해 주세요:\n"
+        "1. **핵심 개념 정의 및 배경**\n"
+        "2. **중요 내용 구조화 정리** (하위 헤더 및 목록 활용)\n"
+        "3. **핵심 질문 & 답변 (Q&A 3~5개)**\n"
+        "4. **연관 주제 및 추천 #태그**"
+    ),
+    "table_data": _TABLE_DATA,
+    "data_table": _TABLE_DATA,
+}
+
+
+def doc_user(file_name, rel_path, fmt, title, body_len, section_count, instruction, sampled_body):
+    return (
+        f"### 분석 대상 문서 정보\n"
+        f"- 파일명: `{file_name}` (경로: `{rel_path}`, 포맷: `{fmt}`)\n"
+        f"- 문서 제목: {title}\n"
+        f"- 전체 길이: {body_len:,}자 ({section_count}개 섹션)\n\n"
+        f"### 요청 작업\n{instruction}\n\n"
+        f"### 문서 본문 내용\n{sampled_body}"
+    )
