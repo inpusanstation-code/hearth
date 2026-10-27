@@ -329,12 +329,13 @@ def create_or_update_note(req: QuickNoteRequest):
 def delete_note(path: str = Query(..., description="삭제할 노트 상대 경로")):
     try:
         settings = load_settings()
-        ev = sync_manager.delete_local_note(path, settings)
-        stats = rag_engine.apply_sync_events([ev])
+        events = sync_manager.delete_document(path, settings)   # 휴지통으로(연결 메모도 함께)
+        stats = rag_engine.apply_sync_events(events)
         last_sync_summary.update(stats)
         last_sync_summary["note_count"] = len(sync_manager.list_local_notes(settings))
         last_sync_summary["last_sync_time"] = sync_manager.state.get("last_sync_time", "방금 전")
-        return {"status": "deleted", "rel_path": ev.rel_path, "sync": last_sync_summary}
+        return {"status": "deleted", "rel_path": events[0].rel_path, "with_companion": len(events) > 1,
+                "to_trash": True, "sync": last_sync_summary}
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:

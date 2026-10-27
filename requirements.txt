@@ -1,6 +1,7 @@
 # UI 및 백엔드 서버 (데스크톱 & 모바일 확장 겸용)
 pywebview>=5.0
 keyring>=25
+send2trash>=1.8
 fastapi>=0.110.0
 uvicorn>=0.28.0
 pydantic>=2.6.0

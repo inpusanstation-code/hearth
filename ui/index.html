@@ -730,7 +730,7 @@
               <span>저장 및 색인 (Ctrl+S)</span>
             </button>
 
-            <button onclick="deleteCurrentNote()" id="deleteNoteBtn" class="btn-ghost hover:border-rose-500/50 hover:text-rose-400 px-2.5 py-1.5 rounded-lg text-xs font-semibold" title="노트 삭제">
+            <button onclick="deleteCurrentNote()" id="deleteNoteBtn" class="btn-ghost hover:border-rose-500/50 hover:text-rose-400 px-2.5 py-1.5 rounded-lg text-xs font-semibold" title="문서 삭제 — 휴지통으로 (Delete)">
               🗑️
             </button>
           </div>
@@ -1280,6 +1280,24 @@
     <button onclick="openGestureSettingsCard()" id="headerGestureBadgeBtn" class="status-item hidden xl:inline" title="오른쪽 버튼 끌기 설정">🖐️ <span id="headerGestureSummaryText">우클릭 끌기</span></button>
   </footer>
 
+  <!-- 확인 창 (앱 안) — Esc·바깥 클릭 = 취소, 처음 선택은 [취소] -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4"
+       onmousedown="if (event.target === this) { event.preventDefault(); closeConfirm(false); }">
+    <div class="w-full max-w-md rounded-xl border shadow-2xl p-5" style="background: var(--bg-elevated); border-color: var(--border-strong);">
+      <div class="flex items-start gap-3">
+        <div id="confirmIcon" class="text-2xl leading-none">🗑️</div>
+        <div class="flex-1 min-w-0">
+          <h3 id="confirmTitle" class="text-sm font-semibold mb-1.5">삭제할까요?</h3>
+          <div id="confirmBody" class="text-xs text-sec leading-relaxed break-words"></div>
+        </div>
+      </div>
+      <div class="mt-5 flex justify-end gap-2" onkeydown="confirmKey(event)">
+        <button id="confirmCancelBtn" onclick="closeConfirm(false)" class="btn-ghost px-4 py-1.5 rounded-md text-xs font-semibold">취소</button>
+        <button id="confirmOkBtn" onclick="closeConfirm(true)" class="px-4 py-1.5 rounded-md text-xs font-semibold text-white" style="background: var(--accent-rose);">삭제</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 우클릭 메뉴 (탐색기의 대화·질문) -->
   <div id="ctxMenu" class="float-pop hidden min-w-[190px] p-1 text-xs" oncontextmenu="event.preventDefault()"></div>
 
@@ -1346,7 +1364,7 @@
           <li><code>1</code>~<code>4</code> 화면 이동 · <code>/</code> 탐색기 검색 · <code>Ctrl+K</code> 질문 입력칸</li>
           <li><code>Ctrl+N</code> 새 대화 · <code>Ctrl+B</code> 탐색기 접기/펼치기</li>
           <li><code>Ctrl+P</code> 명령 팔레트 (모든 기능을 이름으로 찾아 실행) · <code>Ctrl+O</code> 노트 빠르게 열기</li>
-          <li><code>Ctrl+S</code> 노트 저장 · <code>Ctrl+=</code> / <code>Ctrl+-</code> / <code>Ctrl+0</code> 글자 크기</li>
+          <li><code>Delete</code> 열린 문서(그래프에선 고른 문서)를 휴지통으로 — 한 번 묻습니다 · <code>Ctrl+S</code> 노트 저장 · <code>Ctrl+=</code> / <code>Ctrl+-</code> / <code>Ctrl+0</code> 글자 크기</li>
           <li><code>Esc</code> 창 닫기 · 답변 멈춤 · 입력칸에서 빠져나오기 · <code>F1</code> 이 창 · <code>F2</code> 고른 대화 이름 바꾸기</li>
           <li>마우스 오른쪽 버튼을 누른 채 위아래로 끌면 커서 아래 칸이 스크롤됩니다(방향·배율은 설정 5번, 끌지 않고 누르면 원래 메뉴).</li>
         </ul>
@@ -1967,7 +1985,7 @@
         const fmt = getDocFormatBadge(n.ext || n.file_name);
         const enc = encodeURIComponent(n.rel_path);
         out.push(`
-          <div class="tree-row ${isSel ? 'active' : ''}" data-note="${escapeHtml(n.rel_path)}" onclick="openNoteByTitleOrPath(decodeURIComponent('${enc}'))" title="${escapeHtml(n.rel_path)}${n.preview ? '\n\n' + escapeHtml(n.preview.slice(0, 160)) : ''}">
+          <div class="tree-row ${isSel ? 'active' : ''}" data-note="${escapeHtml(n.rel_path)}" onclick="openNoteByTitleOrPath(decodeURIComponent('${enc}'))" oncontextmenu="noteRowMenu(event, decodeURIComponent('${enc}'))" title="${escapeHtml(n.rel_path)}${n.preview ? '\n\n' + escapeHtml(n.preview.slice(0, 160)) : ''}">
             <span class="tree-caret"></span>
             ${fmt.label === 'MD' ? '<span class="shrink-0 text-[11px]">📄</span>' : `<span class="fmt-dot ${fmt.cls}">${escapeHtml(fmt.label)}</span>`}
             <span class="flex-1 truncate">${escapeHtml(n.title)}</span>
@@ -2744,9 +2762,11 @@
     }
 
     // remember: 사용자가 직접 연 노트만 '마지막 노트'로 기억한다(자동으로 연 것은 제외)
+    let noteOpenSeq = 0;   // 노트 열기가 겹치면(예: 앱 시작 때 '마지막 노트'를 여는 중에 다른 노트를 누름) 가장 나중 것만 반영
     async function openNoteByTitleOrPath(pathOrTitle, switchTab = true, remember = true) {
       if (switchTab) switchMainTab('note', false);
       isLoadingNote = true;
+      const mySeq = ++noteOpenSeq;
 
       try {
         const res = await fetch(`/api/notes/detail?path=${encodeURIComponent(pathOrTitle)}`);
@@ -2759,6 +2779,7 @@
         }
 
         const detail = await res.json();
+        if (mySeq !== noteOpenSeq) return;   // 그사이 다른 노트를 열었다 — 이 결과는 버린다
         // 다른 노트를 열면 읽기 모드로 시작(같은 노트를 저장·다시 열 때와 뒤로/앞으로는 보던 모드 그대로)
         const switchedNote = !currentNoteDetail || currentNoteDetail.rel_path !== detail.rel_path;
         if (switchedNote && !isRestoringPageHistory && noteEditorMode !== 'preview') setNoteEditorMode('preview');
@@ -2979,27 +3000,75 @@
       }
     }
 
-    async function deleteCurrentNote() {
-      const targetPath = currentEditingOriginalPath || document.getElementById('noteFilePathInput').value.trim();
-      if (!targetPath) return;
-      if (!confirm(`정말 '${targetPath}' 노트를 볼트와 벡터 DB에서 삭제하시겠습니까?`)) return;
+    // ---------- 확인 창 ----------
+    let confirmResolve = null;
+    function appConfirm({ title, body, ok = '삭제', icon = '🗑️', danger = true }) {
+      document.getElementById('confirmTitle').innerText = title;
+      document.getElementById('confirmBody').innerHTML = body;
+      document.getElementById('confirmIcon').innerText = icon;
+      const okBtn = document.getElementById('confirmOkBtn');
+      okBtn.innerText = ok;
+      okBtn.style.background = danger ? 'var(--accent-rose)' : 'var(--accent-primary)';
+      document.getElementById('confirmModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('confirmCancelBtn').focus(), 0);   // 실수로 Enter를 눌러도 지워지지 않게 [취소]부터
+      return new Promise(res => { confirmResolve = res; });
+    }
+    function closeConfirm(result) {
+      document.getElementById('confirmModal').classList.add('hidden');
+      const r = confirmResolve;
+      confirmResolve = null;
+      if (r) r(result);
+    }
+    function confirmKey(e) {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {   // ← → 로 [취소]·[삭제] 오가기
+        e.preventDefault();
+        const c = document.getElementById('confirmCancelBtn'), o = document.getElementById('confirmOkBtn');
+        (document.activeElement === c ? o : c).focus();
+      }
+    }
+    const confirmOpen = () => !document.getElementById('confirmModal').classList.contains('hidden');
 
+    // ---------- 문서 삭제 (휴지통으로) ----------
+    async function deleteDocument(path) {
+      const n = allNotes.find(x => x.rel_path === path);
+      if (!n) { showToast('지울 문서를 찾지 못했습니다.', 'warn'); return; }
+      const hasMemo = allNotes.some(x => x.companion_of === path);
+      const ok = await appConfirm({
+        title: `'${n.title}' 문서를 삭제할까요?`,
+        body: `<div class="font-mono text-[11px] text-mut mb-2">${escapeHtml(path)}</div>
+               Windows <strong>휴지통</strong>으로 옮깁니다. 휴지통에서 되살릴 수 있습니다.
+               ${hasMemo ? '<br>이 문서에 건 <strong>연결 메모</strong>도 함께 옮깁니다.' : ''}
+               ${n.is_binary ? '<br><span class="text-amber-400">원본 ' + escapeHtml((n.format || n.ext || '').toString().toUpperCase()) + ' 파일이 볼트에서 사라집니다.</span>' : ''}`,
+      });
+      if (!ok) return;
       try {
-        const res = await fetch(`/api/notes?path=${encodeURIComponent(targetPath)}`, {
-          method: 'DELETE'
-        });
+        const res = await fetch(`/api/notes?path=${encodeURIComponent(path)}`, { method: 'DELETE' });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || '삭제 실패');
-
-        showToast(`🗑️ '${targetPath}' 노트가 삭제되었습니다.`, 'info');
-        currentNoteDetail = null;
-        currentEditingOriginalPath = null;
-        if (appSettings.last_note_path === targetPath) rememberLastNote('');
+        showToast(`🗑️ '${n.title}'을(를) 휴지통으로 옮겼습니다${data.with_companion ? ' (연결 메모 포함)' : ''}.`, 'info');
+        if (currentNoteDetail && currentNoteDetail.rel_path === path) { currentNoteDetail = null; currentEditingOriginalPath = null; showNoteEmpty(); }
+        if (selectedGraphNode && selectedGraphNode.id === path) closeGraphNodeCard();
+        if (appSettings.last_note_path === path) rememberLastNote('');
         await refreshStatusAndNotes(false);
-        showNoteEmpty();
       } catch (err) {
-        showToast(`삭제 실패: ${err.message || err}`, 'error');
+        showToast(`삭제하지 못했습니다: ${err.message || err}`, 'error');
       }
+    }
+
+    async function deleteCurrentNote() {
+      if (currentNoteDetail) return deleteDocument(currentNoteDetail.rel_path);
+      // 아직 저장하지 않은 새 노트: 파일이 없으니 버릴지만 묻는다
+      const ok = await appConfirm({ title: '작성 중인 새 노트를 버릴까요?', body: '아직 저장하지 않은 노트입니다. 버리면 쓴 내용이 사라집니다.', ok: '버리기' });
+      if (ok) showNoteEmpty();
+    }
+
+    function noteRowMenu(e, path) {
+      showCtxMenu(e, [
+        { icon: '📄', label: '열기', run: () => openNoteByTitleOrPath(path) },
+        { icon: '🕸️', label: '이 문서와 링크로 이어진 문서 그래프', run: () => showLinkSetGraph(path) },
+        '-',
+        { icon: '🗑', label: '삭제 (휴지통으로)', key: 'Del', danger: true, run: () => deleteDocument(path) },
+      ]);
     }
 
     function askAiAboutCurrentNote() {
@@ -4638,6 +4707,7 @@
       { name: '글자 크게', key: 'Ctrl+=', run: () => stepFontScale(0.1) },
       { name: '글자 작게', key: 'Ctrl+-', run: () => stepFontScale(-0.1) },
       { name: '지금 노트 저장', key: 'Ctrl+S', run: () => saveCurrentNote() },
+      { name: '지금 문서 삭제 (휴지통으로)', key: 'Del', run: () => currentNoteDetail ? deleteDocument(currentNoteDetail.rel_path) : showToast('먼저 문서를 여세요.', 'warn') },
       { name: '지금 노트 AI 분석·정리', run: () => analyzeCurrentDocument('summary', false) },
       { name: '사용법', key: 'F1', run: () => openHelp() },
     ];
@@ -5054,6 +5124,13 @@
       const typing = ['input', 'textarea', 'select'].includes(tag) || document.activeElement?.isContentEditable;
       if (e.key === 'F1') { e.preventDefault(); openHelp(); return; }
       if (e.key === 'F2' && !typing) { e.preventDefault(); renamePickedChat(); return; }
+      // Delete: 노트 화면이면 열린 문서, 그래프면 골라 둔(카드가 뜬) 문서를 지운다 — 글을 쓰는 중이거나 창이 떠 있으면 하지 않음
+      if (e.key === 'Delete' && !typing && !e.ctrlKey && !e.altKey && !confirmOpen()
+          && document.getElementById('paletteModal').classList.contains('hidden')) {
+        if (activeMainTab === 'graph' && selectedGraphNode && selectedGraphNode.kind === 'note') { e.preventDefault(); deleteDocument(selectedGraphNode.id); return; }
+        if (activeMainTab === 'note' && currentNoteDetail) { e.preventDefault(); deleteDocument(currentNoteDetail.rel_path); return; }
+      }
+      if (e.key === 'Escape' && confirmOpen()) { e.preventDefault(); closeConfirm(false); return; }
       if (e.key === 'Escape') {
         const pal = document.getElementById('paletteModal');
         if (pal && !pal.classList.contains('hidden')) { closePalette(); e.preventDefault(); return; }

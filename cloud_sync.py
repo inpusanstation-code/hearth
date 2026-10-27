@@ -849,7 +849,7 @@ class CloudSyncManager:
         rel_posix = target.relative_to(vault_dir).as_posix()
         rel_id = f"local::{rel_posix}"
         file_name = target.name
-        target.unlink()
+        _move_to_trash(target)   # 영구 삭제하지 않고 Windows 휴지통으로(되살릴 수 있게)
 
         local_mtimes = self.state.get("local_mtimes", {})
         local_mtimes.pop(rel_id, None)
@@ -863,6 +863,15 @@ class CloudSyncManager:
             provider="local_vault",
             rel_path=rel_posix,
         )
+
+    def delete_document(self, rel_path: str, settings: Optional[AppSettings] = None) -> List[SyncedFileEvent]:
+        """문서를 휴지통으로 — 그 문서에 건 연결 메모('파일 (연결).md')가 있으면 함께"""
+        events = [self.delete_local_note(rel_path, settings)]
+        try:
+            events.append(self.delete_local_note(companion_rel_path(events[0].rel_path), settings))
+        except FileNotFoundError:
+            pass
+        return events
 
     def test_source_connection(self, settings: AppSettings) -> Dict[str, Any]:
         """선택된 동기화 소스의 연결 가능 여부와 마크다운 파일 개수를 진단"""
@@ -995,3 +1004,15 @@ def _merge_companions(notes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         src["tags"] = sorted(set(src.get("tags", [])) | {t for t in n.get("tags", []) if t != "연결메모"})
         src["has_companion"] = True
     return notes
+
+
+def _move_to_trash(path: Path) -> None:
+    """휴지통으로 옮긴다. 옮기지 못하면 지우지 않고 오류를 낸다(원본을 되살릴 수 없게 지우는 일은 하지 않는다)"""
+    try:
+        from send2trash import send2trash
+    except ImportError:
+        raise ValueError("휴지통으로 옮기는 기능(send2trash)이 없어 지우지 않았습니다. run.bat으로 다시 실행하세요.") from None
+    try:
+        send2trash(str(path))
+    except Exception as e:
+        raise ValueError(f"휴지통으로 옮기지 못해 지우지 않았습니다: {e}") from None
