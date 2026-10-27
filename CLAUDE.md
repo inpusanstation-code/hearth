@@ -4,6 +4,9 @@
 아이콘을 고치면 SVG를 고친 뒤 PNG·ICO를 다시 만든다(resvg-py + Pillow, 앱 실행에는 필요 없음).
 **자격 증명 관리자 서비스 이름 `private-rag`와 pyproject 패키지 이름은 바꾸지 않는다** — 바꾸면 저장한 키를 다시 넣어야 하고 .venv를 새로 만든다.
 
+저장소: 비공개 https://github.com/inpusanstation-code/hearth (main). 작성자는 저장소 안에서만 `Dan <inpusanstation@gmail.com>`(다른 앱과 같음, PC에 전역 git 설정 없음).
+"올려" = 커밋(한국어 메시지) + 푸시. `data/`·`logs/`는 .gitignore — 키·볼트·대화가 올라가지 않는다.
+
 내 Obsidian 볼트·문서(PDF, HWP, DOCX, XLSX, EPUB 등)를 ChromaDB에 색인하고, 질문하면 관련 노트를 찾아 AI가 답하는 데스크톱 앱.
 상위 폴더 `CLAUDE.md`(새 앱 인수인계서)를 따르고, 이 문서가 그보다 우선한다.
 
