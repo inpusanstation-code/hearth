@@ -1,7 +1,7 @@
 [project]
 name = "private-obsidian-rag"
 version = "0.1.0"
-description = "Hearth - ask your notes (Obsidian-style vault + hybrid RAG, desktop & server)"
+description = "Hearth - ask your notes (note vault + hybrid RAG, desktop & server)"
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 dependencies = [

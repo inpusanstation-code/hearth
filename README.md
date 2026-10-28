@@ -2,9 +2,9 @@
 
 <img src="ui/hearth.png" width="96" alt="Hearth" />
 
-내 노트·문서(PDF, HWP, DOCX, XLSX…)에 묻는 AI. Obsidian식 볼트 + 하이브리드 RAG 데스크톱 앱 (uv 기반 포터블 프로젝트)
+내 노트·문서(PDF, HWP, DOCX, XLSX…)에 묻는 AI. 노트 볼트 + 하이브리드 RAG 데스크톱 앱 (uv 기반 포터블 프로젝트)
 
-Obsidian 마크다운(`.md`) 포맷에 최적화된 **클라우드 실시간 동기화 + 하이브리드 LLM(Ollama & Cloud API)** RAG 애플리케이션입니다.
+마크다운(`.md`) 노트(Obsidian 문법 [[위키링크]]·#태그 지원)에 최적화된 **클라우드 실시간 동기화 + 하이브리드 LLM(Ollama & Cloud API)** RAG 애플리케이션입니다.
 
 ## 🚀 다른 컴퓨터 어디서든 1분 만에 실행하기 (`uv` 활용)
 
@@ -31,7 +31,7 @@ Obsidian 마크다운(`.md`) 포맷에 최적화된 **클라우드 실시간 동
 ---
 
 ### 2. 내 컴퓨터를 꺼도 24시간 동기화 & 모바일(안드로이드) 연동 모드
-무료 클라우드 서버(Oracle Cloud 프리티어, Google Cloud Run, 개인 NAS 등)에 이 폴더를 올리고 아래처럼 **`--server-only` 옵션**으로 실행하면, 내 데스크톱 PC가 꺼져 있어도 24시간 Google Drive / OneDrive의 Obsidian 노트를 감지해 벡터 DB를 최신으로 유지합니다.
+무료 클라우드 서버(Oracle Cloud 프리티어, Google Cloud Run, 개인 NAS 등)에 이 폴더를 올리고 아래처럼 **`--server-only` 옵션**으로 실행하면, 내 데스크톱 PC가 꺼져 있어도 24시간 Google Drive / OneDrive의 노트를 감지해 벡터 DB를 최신으로 유지합니다.
 
 ```bash
 ./run.sh --server-only --host 0.0.0.0 --port 8765

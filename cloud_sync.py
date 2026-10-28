@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from config import DATA_DIR, VAULT_CACHE_DIR, SYNC_STATE_FILE, load_settings, get_active_local_vault_dir, AppSettings
-from obsidian_parser import ObsidianParser
+from note_parser import NoteParser
 from document_extractor import (
     configure_extraction_cache,
     get_document_format_label,
@@ -35,13 +35,13 @@ class SyncedFileEvent:
 
 class CloudSyncManager:
     """
-    로컬 Obsidian 볼트 폴더 / Google Drive API / OneDrive (MS Graph Delta API) 동기화 매니저.
+    로컬 볼트 폴더 / Google Drive API / OneDrive (MS Graph Delta API) 동기화 매니저.
     - 사용자가 지정한 로컬 볼트 경로(local_vault_path) 또는 클라우드 드라이브에서 .md 파일을 증분 감지합니다.
     - 마지막 동기화 토큰/타임스탬프를 sync_state.json에 기록합니다.
     """
     def __init__(self):
         configure_extraction_cache(DATA_DIR / "extracted_cache")
-        self.parser = ObsidianParser()
+        self.parser = NoteParser()
         self.state = self._load_state()
         self.last_error: Optional[str] = None
         self.pending_local_count: int = 0
@@ -49,7 +49,7 @@ class CloudSyncManager:
         self._note_meta_cache: Dict[str, Any] = {}
         settings = load_settings()
         if settings.create_sample_notes:
-            self._ensure_sample_obsidian_notes()
+            self._ensure_sample_notes()
 
     def _load_state(self) -> Dict[str, Any]:
         if SYNC_STATE_FILE.exists():
@@ -77,31 +77,39 @@ class CloudSyncManager:
         with open(SYNC_STATE_FILE, "w", encoding="utf-8") as f:
             json.dump(self.state, f, ensure_ascii=False, indent=2)
 
-    def _ensure_sample_obsidian_notes(self):
-        """최초 실행 시 테스트용 Obsidian 마크다운 노트를 data/vault_cache에 생성"""
+    def _ensure_sample_notes(self):
+        """최초 실행 시 시험용 예시 노트를 data/vault_cache에 만든다"""
         sample1 = VAULT_CACHE_DIR / "AI_RAG_아키텍처_설계.md"
-        sample2 = VAULT_CACHE_DIR / "Obsidian_단축키_및_팁.md"
+        sample2 = VAULT_CACHE_DIR / "Hearth_단축키_및_팁.md"
         sample3 = VAULT_CACHE_DIR / "하이브리드_검색_및_벡터DB_가이드.md"
+        # 예전 판의 예시 노트(Obsidian_단축키_및_팁.md)는 새 이름으로 옮기고 예시 노트들의 링크·글도 바꾼다(2026-10-28)
+        old2 = VAULT_CACHE_DIR / "Obsidian_단축키_및_팁.md"
+        if old2.exists() and not sample2.exists():
+            old2.replace(sample2)
+            for f in (sample1, sample2, sample3):
+                if f.exists():
+                    t = f.read_text(encoding="utf-8", errors="ignore")
+                    f.write_text(t.replace("Obsidian_단축키_및_팁", "Hearth_단축키_및_팁").replace("Obsidian", "Hearth"), encoding="utf-8")
 
         if not any(VAULT_CACHE_DIR.glob("*.md")):
             sample1.write_text(
                 "---\n"
                 "title: 개인용 하이브리드 RAG 아키텍처\n"
-                "tags: [AI, RAG, Obsidian, Cloud]\n"
+                "tags: [AI, RAG, Hearth, Cloud]\n"
                 "---\n"
                 "# 프로젝트 개요\n"
-                "내 컴퓨터가 꺼져 있어도 Google Drive와 OneDrive의 Obsidian 노트를 실시간 동기화하여 답변하는 시스템이다.\n\n"
+                "내 컴퓨터가 꺼져 있어도 Google Drive와 OneDrive의 Hearth 노트를 실시간 동기화하여 답변하는 시스템이다.\n\n"
                 "## 핵심 구성 요소\n"
                 "1. **데스크톱 앱**: `pywebview`와 `FastAPI`를 결합하여 가볍게 구동한다.\n"
                 "2. **모바일 확장**: 향후 안드로이드 앱은 동일한 FastAPI 엔드포인트(`/api/chat`)를 호출한다.\n"
                 "3. **LLM 라우터**: 로컬 `Ollama` 모델과 클라우드 `OpenAI / Gemini API`를 실시간으로 전환한다.\n\n"
-                "관련 노트: [[Obsidian_단축키_및_팁]], [[하이브리드_검색_및_벡터DB_가이드]] #아키텍처 #개발노트\n",
+                "관련 노트: [[Hearth_단축키_및_팁]], [[하이브리드_검색_및_벡터DB_가이드]] #아키텍처 #개발노트\n",
                 encoding="utf-8",
             )
             sample2.write_text(
                 "---\n"
-                "title: Obsidian 활용 및 제텔카스텐 팁\n"
-                "tags: [Obsidian, 생산성, 노트정리]\n"
+                "title: Hearth 활용 및 제텔카스텐 팁\n"
+                "tags: [Hearth, 생산성, 노트정리]\n"
                 "---\n"
                 "# 제텔카스텐 메모법\n"
                 "하나의 노트에는 하나의 아이디어만 기록하고 `[[위키링크]]`를 통해 생각을 연결한다.\n\n"
@@ -121,7 +129,7 @@ class CloudSyncManager:
                 "의미 기반의 **벡터 유사도 검색(Semantic Search)**과 정확한 용어를 잡아내는 **키워드 매칭(Lexical Search)**을 결합하여 한국어 고유명사 및 태그 검색 정확도를 높인다.\n\n"
                 "## 청킹(Chunking) 전략\n"
                 "- 마크다운 헤더(`#`, `##`, `###`) 계층 구조를 보존하여 문맥 손실을 최소화한다.\n"
-                "- 문서의 YAML Frontmatter 태그와 `[[AI_RAG_아키텍처_설계]]`, `[[Obsidian_단축키_및_팁]]` 같은 위키링크를 메타데이터로 함께 색인한다.\n\n"
+                "- 문서의 YAML Frontmatter 태그와 `[[AI_RAG_아키텍처_설계]]`, `[[Hearth_단축키_및_팁]]` 같은 위키링크를 메타데이터로 함께 색인한다.\n\n"
                 "## LLM 오프라인 폴백\n"
                 "- 로컬 Ollama나 Cloud API가 연결되지 않은 상태에서도 검색된 핵심 문단과 출처를 즉시 요약해 보여준다.\n",
                 encoding="utf-8",
@@ -129,11 +137,11 @@ class CloudSyncManager:
         # 기존 기본 샘플 노트에 양방향 링크가 누락되어 있으면 보강
         if sample1.exists():
             s1_text = sample1.read_text(encoding="utf-8", errors="ignore")
-            if "[[Obsidian_단축키_및_팁]]" in s1_text and "[[하이브리드_검색_및_벡터DB_가이드]]" not in s1_text:
+            if "[[Hearth_단축키_및_팁]]" in s1_text and "[[하이브리드_검색_및_벡터DB_가이드]]" not in s1_text:
                 sample1.write_text(
                     s1_text.replace(
-                        "[[Obsidian_단축키_및_팁]]",
-                        "[[Obsidian_단축키_및_팁]], [[하이브리드_검색_및_벡터DB_가이드]]",
+                        "[[Hearth_단축키_및_팁]]",
+                        "[[Hearth_단축키_및_팁]], [[하이브리드_검색_및_벡터DB_가이드]]",
                     ),
                     encoding="utf-8",
                 )
@@ -448,7 +456,7 @@ class CloudSyncManager:
             import requests
 
             headers = {"Authorization": f"Bearer {token}"}
-            folder_path = (settings.onedrive_folder_path or "/ObsidianVault").strip()
+            folder_path = (settings.onedrive_folder_path or "/HearthVault").strip()
             if not folder_path.startswith("/"):
                 folder_path = "/" + folder_path
             folder_path = folder_path.rstrip("/")
@@ -939,7 +947,7 @@ class CloudSyncManager:
                 return {"ok": False, "provider": "onedrive", "message": "OneDrive Access Token을 입력해 주세요.", "file_count": 0}
             try:
                 import requests
-                folder_path = (settings.onedrive_folder_path or "/ObsidianVault").strip()
+                folder_path = (settings.onedrive_folder_path or "/HearthVault").strip()
                 if not folder_path.startswith("/"):
                     folder_path = "/" + folder_path
                 url = f"https://graph.microsoft.com/v1.0/me/drive/root:{folder_path.rstrip('/')}:"

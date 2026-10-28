@@ -6,15 +6,15 @@ from typing import List, Dict, Any
 
 
 @dataclass
-class ObsidianChunk:
+class NoteChunk:
     chunk_id: str
     text: str
     metadata: Dict[str, Any]
 
 
-class ObsidianParser:
+class NoteParser:
     """
-    Obsidian 마크다운 전용 파서
+    노트(마크다운) 파서 — Obsidian 문법([[위키링크]]·#태그·머리말)을 그대로 읽는다
     - YAML Frontmatter 추출 (tags, aliases, date 등)
     - 본문 내 #태그 및 [[위키링크]] 추출
     - 마크다운 헤더(#, ##, ###) 기준 문맥 보존 분할
@@ -61,7 +61,7 @@ class ObsidianParser:
         raw_content: str,
         source_provider: str = "local_vault",
         rel_path: str = "",
-    ) -> List[ObsidianChunk]:
+    ) -> List[NoteChunk]:
         info = self.extract_note_metadata(file_name, raw_content)
         _, body = self._extract_frontmatter(raw_content)
         all_tags = info["tags"]
@@ -78,7 +78,7 @@ class ObsidianParser:
         }
 
         sections = self._split_by_headers(body)
-        chunks: List[ObsidianChunk] = []
+        chunks: List[NoteChunk] = []
 
         for idx, (header_path, section_text) in enumerate(sections):
             sub_texts = self._split_large_text(section_text)
@@ -97,7 +97,7 @@ class ObsidianParser:
                 if all_tags:
                     enriched_text = f"[태그: {', '.join(all_tags)}]\n" + enriched_text
 
-                chunks.append(ObsidianChunk(chunk_id=chunk_id, text=enriched_text, metadata=meta))
+                chunks.append(NoteChunk(chunk_id=chunk_id, text=enriched_text, metadata=meta))
 
         if not chunks and raw_content.strip():
             chunk_id = f"{file_id}::sec0_part0"
@@ -107,7 +107,7 @@ class ObsidianParser:
             enriched_text = f"[문서: {meta['title']}]\n{raw_content.strip()}"
             if all_tags:
                 enriched_text = f"[태그: {', '.join(all_tags)}]\n" + enriched_text
-            chunks.append(ObsidianChunk(chunk_id=chunk_id, text=enriched_text, metadata=meta))
+            chunks.append(NoteChunk(chunk_id=chunk_id, text=enriched_text, metadata=meta))
 
         return chunks
 

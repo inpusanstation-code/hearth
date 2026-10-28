@@ -11,7 +11,7 @@ import llm
 import model_setup
 import prompts
 from config import CHROMA_DB_DIR, AppSettings, load_settings, save_settings
-from obsidian_parser import ObsidianParser
+from note_parser import NoteParser
 from cloud_sync import SyncedFileEvent
 
 
@@ -62,7 +62,7 @@ class HybridRAGEngine:
         self._lock = threading.RLock()
         self._cached_chunk_count: int = 0
         self._paths: Optional[Dict[str, int]] = None   # rel_path → 청크 수 (폴더·파일 이름 검색용, 색인이 바뀌면 비움)
-        self.parser = ObsidianParser()
+        self.parser = NoteParser()
         self.chroma_client = chromadb.PersistentClient(path=str(CHROMA_DB_DIR))
         self.collection = self._get_or_create_collection()
         try:
@@ -153,6 +153,35 @@ class HybridRAGEngine:
         keep = [rp for h, rp in scored if h >= max(1, best - 1)]
         keep.sort(key=lambda rp: (-sum(1 for alts in terms if any(t in _path_haystack(rp) for t in alts)), rp))
         return keep[:limit]
+
+    def similar_documents(self, rel_path: str, k: int = 15) -> List[Dict[str, Any]]:
+        """이 문서와 내용이 비슷한 문서들 — 이 문서 조각들의 벡터 평균으로 찾는다(그래프 '이 문서 위주로 보기').
+        이 볼트는 [[위키링크]]가 적어 링크만으로는 이웃이 거의 없다."""
+        import numpy as np
+        with self._lock:
+            try:
+                got = self.collection.get(where={"rel_path": rel_path}, include=["embeddings"])
+                embs = got.get("embeddings")
+                if embs is None or len(embs) == 0:
+                    return []
+                v = np.mean(np.array(embs, dtype=np.float32), axis=0)
+                v /= (np.linalg.norm(v) or 1.0)
+                res = self.collection.query(query_embeddings=[v.tolist()], n_results=min(120, max(1, self.collection.count())),
+                                            include=["metadatas", "distances"])
+            except Exception as e:
+                print(f"[RAG] 비슷한 문서 찾기 실패: {e}")
+                return []
+        settings = load_settings()
+        best: Dict[str, Dict[str, Any]] = {}
+        for m, d in zip(res.get("metadatas", [[]])[0], res.get("distances", [[]])[0]):
+            rp = (m or {}).get("rel_path")
+            if not rp or rp == rel_path:
+                continue
+            sim = _calibrate(1.0 - float(d or 0.0), settings)
+            if rp not in best or sim > best[rp]["sim"]:
+                best[rp] = {"rel_path": rp, "title": m.get("title") or rp, "sim": sim}
+        out = sorted(best.values(), key=lambda x: -x["sim"])[:k]
+        return [{"rel_path": x["rel_path"], "title": x["title"], "score": round(x["sim"] * 100, 1)} for x in out]
 
     def get_chunks_for_file(self, file_id: str) -> List[Dict[str, Any]]:
         with self._lock:
@@ -672,7 +701,7 @@ class HybridRAGEngine:
         lines = [
             f"### 💡 노트 기반 핵심 요약 답변 (`{question}`)",
             "",
-            "현재 연결된 Obsidian 볼트에서 질문과 가장 관련성이 높은 노트 내용을 분석하여 정리했습니다.",
+            "현재 연결된 Hearth 볼트에서 질문과 가장 관련성이 높은 노트 내용을 분석하여 정리했습니다.",
             "",
         ]
         seen_links = set()
@@ -933,15 +962,20 @@ class HybridRAGEngine:
         provider = settings.llm_config()["provider"]
         models = self.list_models(provider, settings).get("models", [])
         bot = make_llm(settings)
+        saved = provider_label(load_settings())   # 위쪽 표시는 저장한 설정 — 시험한 값과 다르면 화면에 알린다
         try:
-            reply = bot.chat("Reply with exactly: OK", "ping", max_tokens=20, temperature=0, timeout=40)
+            # 한도를 넉넉히: 먼저 생각하는 모델(gemini-3.x-pro 등)은 20토큰을 생각에 다 써서 빈 답이 왔다("응답 확인 ()")
+            reply = bot.chat("Reply with exactly: OK", "ping", max_tokens=600, temperature=0, timeout=60)
         except llm.LLMError as e:
-            return {"ok": False, "provider": provider, "message": str(e), "models": models,
-                    "recommended_model": models[0] if models else ""}
+            return {"ok": False, "provider": provider, "message": f"연결 안 됨 — {e}", "models": models,
+                    "recommended_model": models[0] if models else "", "saved_label": saved}
+        reply = reply.strip()
+        said = f'답: "{reply[:30]}"' if reply else "답이 비어 있었습니다(연결은 됨)"
         suffix = f" · 쓸 수 있는 모델 {len(models)}개" if models else ""
         return {"ok": True, "provider": provider, "connected_model": bot.label,
-                "message": f"{bot.label} 응답 확인 ({reply.strip()[:30]}){suffix}", "models": models,
-                "recommended_model": models[0] if models else ""}
+                "message": f"연결됨 — {bot.label} · {said}{suffix}", "models": models,
+                "recommended_model": models[0] if models else "",
+                "saved_label": saved, "unsaved": bot.label != saved}
 
     def list_models(self, provider: str, settings: AppSettings) -> Dict[str, Any]:
         """공급자별 모델 목록. 키·주소는 넘겨받은 설정(시험 중인 화면 값 또는 저장된 값)에서 읽는다."""

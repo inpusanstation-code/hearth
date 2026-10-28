@@ -550,10 +550,40 @@ def _ollama_base(url):
     return re.sub(r"^(https?://)localhost(?=[:/]|$)", r"\g<1>127.0.0.1", url)
 
 
-GEMINI_SKIP = ("embedding", "image", "tts", "live", "audio", "veo", "imagen", "computer-use", "robotics", "aqa")
+# 글로 대화하는 모델이 아닌 것(받아쓰기·그림·음성·에이전트 등) — 목록에서 뺀다
+GEMINI_SKIP = ("embedding", "image", "tts", "live", "audio", "veo", "imagen", "computer-use", "robotics", "aqa",
+               "transcribe", "banana", "omni", "customtools", "antigravity", "deep-research", "lyria")
+_GEMINI_OK = {}         # (키 끝 8자, 모델) → (쓸 수 있나, 확인 시각)
+_GEMINI_OK_TTL = 6 * 3600
 
 
-def gemini_models(key):
+def _gemini_sort_key(i):
+    """새 판 먼저(3.8 → 2.5), 같은 판에선 flash → flash-lite → pro, 미리보기는 뒤, '…-latest' 별칭은 맨 뒤"""
+    m = re.search(r"gemini-(\d+(?:\.\d+)?)", i)
+    ver = float(m.group(1)) if m else -1.0
+    family = 1 if "lite" in i else 0 if "flash" in i else 2 if "pro" in i else 3
+    return (-ver, family, "preview" in i, i)
+
+
+def _gemini_usable(key, model):
+    """아주 짧게 한 번 물어 실제로 답하는지 본다. 목록에는 있어도 은퇴했거나(404 no longer available)
+    다른 API만 받는 모델(400)이 섞여 있다. 붐빔·한도(429·5xx)는 모델 탓이 아니므로 쓸 수 있는 것으로 둔다"""
+    ck = (key[-8:], model)
+    hit = _GEMINI_OK.get(ck)
+    if hit and time.time() - hit[1] < _GEMINI_OK_TTL:
+        return hit[0]
+    try:
+        r = requests.post(GEMINI_URL + "/chat/completions", headers={"Authorization": f"Bearer {key}"}, timeout=20,
+                          json={"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 5})
+        ok = r.status_code == 200 or r.status_code == 429 or r.status_code >= 500
+    except requests.RequestException:
+        return True   # 연결 문제는 모델 탓이 아니다(기록하지 않음)
+    _GEMINI_OK[ck] = (ok, time.time())
+    return ok
+
+
+def gemini_models(key, check=True):
+    """이 키로 쓸 수 있는 Gemini 대화 모델(새 판 먼저). check면 하나씩 짧게 물어 답하는 것만 남긴다(결과는 6시간 기억)"""
     if not key:
         return []
     try:
@@ -562,9 +592,13 @@ def gemini_models(key):
         ids = [m["id"].removeprefix("models/") for m in r.json().get("data", [])]
     except (requests.RequestException, ValueError, KeyError):
         return []
-    ids = [i for i in ids if "gemini" in i and not any(s in i for s in GEMINI_SKIP)]
-    # flash 계열을 위로
-    return sorted(set(ids), key=lambda i: ("flash" not in i, "lite" in i, i))
+    ids = sorted({i for i in ids if i.startswith("gemini") and not any(s in i for s in GEMINI_SKIP)}, key=_gemini_sort_key)
+    if check:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(8) as ex:
+            ok = list(ex.map(lambda m: _gemini_usable(key, m), ids))
+        ids = [m for m, good in zip(ids, ok) if good]
+    return ids
 
 
 def ollama_models(url):

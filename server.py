@@ -348,7 +348,7 @@ def get_note_detail(path: str = Query(..., description="노트 상대 경로 또
 
 @app.post("/api/notes")
 def create_or_update_note(req: QuickNoteRequest):
-    """UI나 모바일에서 즉시 Obsidian 마크다운 노트를 추가/수정(이름 변경 포함)하고 벡터 DB에 반영"""
+    """UI나 모바일에서 즉시 마크다운 노트를 추가/수정(이름 변경 포함)하고 벡터 DB에 반영"""
     try:
         settings = load_settings()
         # 새로 생긴 링크·태그를 '최근 만든 링크'에 남기려고 저장 전 내용을 읽어 둔다
@@ -410,6 +410,12 @@ class AnnotateRequest(BaseModel):
     target: Optional[str] = None    # 링크할 노트 → [[target]]
     tag: Optional[str] = None       # 또는 태그 → #tag
     remove_index: Optional[int] = None   # 지울 연결 번호
+
+
+@app.get("/api/notes/similar")
+def similar_notes(path: str = Query(...), k: int = Query(15, ge=1, le=50)):
+    """그래프 '이 문서 위주로 보기': 내용이 비슷한 문서들(색인된 벡터로)"""
+    return {"ok": True, "results": rag_engine.similar_documents(path, k)}
 
 
 @app.post("/api/notes/annotate")
@@ -826,7 +832,7 @@ def list_cloud_models(test_settings: Optional[AppSettings] = None):
 
 @app.post("/api/browse-folder")
 def browse_local_folder():
-    """데스크톱 모드에서 로컬 Obsidian 볼트 폴더 선택 다이얼로그 표시"""
+    """데스크톱 모드에서 로컬 볼트 폴더 선택 다이얼로그 표시"""
     try:
         import webview
         if webview.windows:
@@ -844,7 +850,7 @@ def browse_local_folder():
         root = tk.Tk()
         root.withdraw()
         root.attributes("-topmost", True)
-        folder = filedialog.askdirectory(title="Obsidian 로컬 볼트 폴더 선택")
+        folder = filedialog.askdirectory(title="Hearth 볼트 폴더 선택")
         root.destroy()
         if folder:
             selected = str(Path(folder).resolve())

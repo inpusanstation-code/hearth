@@ -65,7 +65,7 @@ class AppSettings(BaseModel):
     top_k: int = 4
     system_prompt: str = prompts.DEFAULT_RAG_SYSTEM
 
-    # 로컬 Obsidian 볼트 경로 (사용자 지정 가능, 기본값은 data/vault_cache)
+    # 로컬 볼트 경로 (사용자 지정 가능, 기본값은 data/vault_cache)
     local_vault_path: str = str(VAULT_CACHE_DIR)
     create_sample_notes: bool = True
 
@@ -78,10 +78,11 @@ class AppSettings(BaseModel):
     onedrive_client_id: str = ""
     onedrive_tenant_id: str = "common"
     onedrive_access_token: str = ""
-    onedrive_folder_path: str = "/ObsidianVault"
+    onedrive_folder_path: str = "/HearthVault"
 
     # 화면
     ai_scroll: str = "follow"                  # AI가 답을 쓰는 동안: follow(끝을 따라감) | hold(첫 부분에 멈춰 둠)
+    button_labels: bool = True                 # 버튼에 이름 표시(끄면 아이콘만)
     font_scale: float = 1.0                    # 앱 전체 글자 크기 (Ctrl + = / - / 0)
     note_start_mode: str = "last"              # 앱을 켤 때 노트 화면: last(마지막으로 연 노트) | none(열지 않음) | first(목록의 첫 노트)
     last_note_path: str = ""                   # 사용자가 직접 연 마지막 노트 (자동으로 연 것은 기억하지 않음)
@@ -184,6 +185,9 @@ def load_settings() -> AppSettings:
         data["sync_provider"] = "local_vault"
     if data.get("embedding_provider") == "chromadb_default":
         data["embedding_provider"] = "local"
+    if data.get("system_prompt") in prompts.OLD_RAG_SYSTEMS:   # 손대지 않은 예전 기본 프롬프트 → 새 기본(이름 Hearth)
+        data["system_prompt"] = prompts.DEFAULT_RAG_SYSTEM
+        rewrite = True
     rewrite |= _migrate_drag_scroll(data)
     rewrite |= keystore.migrate_plain(data)   # 예전 판의 평문 키 → 자격 증명 관리자
     rewrite |= _fix_moved_paths(data)

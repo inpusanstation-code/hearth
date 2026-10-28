@@ -143,12 +143,22 @@
       position: relative; top: 1px;
     }
 
-    /* 왼쪽 리본 */
+    /* 왼쪽 리본 — 아이콘 아래 이름(설정 '버튼 모양'에서 아이콘만으로 바꿀 수 있다) */
     .ribbon-btn {
-      width: 30px; height: 30px; border-radius: 6px;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 0.9rem; color: var(--text-muted); transition: background 0.12s, color 0.12s;
+      width: 52px; min-height: 30px; padding: 4px 0 3px; border-radius: 6px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+      font-size: 0.9rem; line-height: 1.1; color: var(--text-muted); transition: background 0.12s, color 0.12s;
     }
+    .ribbon-btn .btn-label { font-size: 0.594rem; letter-spacing: -0.02em; white-space: nowrap; }
+    #ribbon { width: 60px; }
+    .btn-label-inline { margin-left: 4px; }
+    body.icons-only #ribbon { width: 44px; }
+    body.icons-only .ribbon-btn { width: 30px; height: 30px; padding: 0; }
+    body.icons-only .btn-label { display: none; }
+    /* 설정 카드: 두 단으로 흘려 쌓는다 — 예전엔 두 카드씩 한 줄이라 짧은 카드 아래가 텅 비었다.
+       한 단 최소 폭이 rem이라 글자를 키우거나 창이 좁으면 저절로 한 단이 된다 */
+    .settings-flow { columns: 2 27rem; column-gap: 1.5rem; }
+    .settings-flow > * { break-inside: avoid; margin-bottom: 1.5rem; }
     .ribbon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
     .ribbon-btn.active { color: var(--accent-primary); background: var(--accent-soft); }
     .status-item { padding: 0 0.5rem; white-space: nowrap; }
@@ -376,6 +386,10 @@
       cursor: pointer; border: 1px solid transparent;
     }
     .tree-row:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .model-picker { background: var(--bg-elevated); border-color: var(--border-strong); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
+    .model-pick-row { padding: 5px 12px; font-family: ui-monospace, Consolas, monospace; font-size: 0.75rem; cursor: pointer; white-space: nowrap; display: flex; gap: 8px; }
+    .model-pick-row:hover, .model-pick-row.hi { background: var(--accent-soft); }
+    .model-pick-row.cur { color: var(--accent-primary); font-weight: 600; }
     .tree-row.active { background: var(--accent-soft); color: var(--text-primary); border-color: var(--border-accent); }
     .tree-row.picked:not(.active) { border-color: var(--border-strong); }   /* F2로 이름을 바꿀 대화 */
     .tree-row .row-acts { display: none; gap: 0.1rem; flex-shrink: 0; }
@@ -436,23 +450,23 @@
   <div class="flex-1 flex overflow-hidden min-w-0">
 
     <!-- ===================== 왼쪽 리본 (Obsidian처럼 늘 보이는 아이콘 띠) ===================== -->
-    <nav id="ribbon" class="w-11 shrink-0 flex flex-col items-center py-2 gap-1 border-r" style="background: var(--bg-ribbon); border-color: var(--border-subtle);">
+    <nav id="ribbon" class="shrink-0 flex flex-col items-center py-2 gap-1 border-r" style="background: var(--bg-ribbon); border-color: var(--border-subtle);">
       <button onclick="newChat()" class="w-8 h-8 mb-1 rounded-lg overflow-hidden hover:opacity-90" title="Hearth — 첫 화면 (새 대화)"><img src="/hearth.svg" alt="Hearth" class="w-8 h-8" /></button>
-      <button onclick="toggleSidebar()" class="ribbon-btn" id="ribbonSidebarBtn" title="탐색기 접기/펼치기 (Ctrl+B)">◧</button>
+      <button onclick="toggleSidebar()" class="ribbon-btn" id="ribbonSidebarBtn" title="탐색기 접기/펼치기 (Ctrl+B)"><span>◧</span><span class="btn-label">탐색기</span></button>
       <div class="w-5 border-t my-1" style="border-color: var(--border-subtle);"></div>
-      <button onclick="switchMainTab('chat')" class="ribbon-btn" data-ribbon="chat" title="AI 대화 (1)">💬</button>
-      <button onclick="switchMainTab('note')" class="ribbon-btn" data-ribbon="note" title="노트 (2)">📝</button>
-      <button onclick="switchMainTab('graph')" class="ribbon-btn" data-ribbon="graph" title="지식 그래프 (3)">🕸️</button>
-      <button onclick="openPalette('notes')" class="ribbon-btn" title="노트 빠르게 열기 (Ctrl+O)">🔎</button>
-      <button onclick="openPalette('commands')" class="ribbon-btn" title="명령 팔레트 (Ctrl+P)">⌘</button>
-      <button onclick="newChat()" class="ribbon-btn" title="새 대화 (Ctrl+N)">＋</button>
+      <button onclick="switchMainTab('chat')" class="ribbon-btn" data-ribbon="chat" title="AI 대화 (1)"><span>💬</span><span class="btn-label">대화</span></button>
+      <button onclick="switchMainTab('note')" class="ribbon-btn" data-ribbon="note" title="노트 (2)"><span>📝</span><span class="btn-label">노트</span></button>
+      <button onclick="switchMainTab('graph')" class="ribbon-btn" data-ribbon="graph" title="지식 그래프 (3)"><span>🕸️</span><span class="btn-label">그래프</span></button>
+      <button onclick="openPalette('notes')" class="ribbon-btn" title="노트 빠르게 열기 (Ctrl+O)"><span>🔎</span><span class="btn-label">노트 찾기</span></button>
+      <button onclick="openPalette('commands')" class="ribbon-btn" title="명령 팔레트 (Ctrl+P)"><span>⌘</span><span class="btn-label">명령</span></button>
+      <button onclick="newChat()" class="ribbon-btn" title="새 대화 (Ctrl+N)"><span>＋</span><span class="btn-label">새 대화</span></button>
       <div class="flex-1"></div>
       <button onclick="triggerSync(false)" id="syncBtn" class="ribbon-btn" title="동기화 — 바뀐 노트만 다시 색인">
-        <span id="syncIcon">🔄</span><span id="syncText" class="hidden">동기화</span>
+        <span id="syncIcon">🔄</span><span class="btn-label">동기화</span><span id="syncText" class="hidden">동기화</span>
       </button>
-      <button onclick="toggleTheme()" id="themeToggleBtn" class="ribbon-btn" title="어둡게 / 밝게">🌙</button>
-      <button onclick="openHelp()" class="ribbon-btn font-bold" title="사용법 (F1)">?</button>
-      <button onclick="switchMainTab('settings')" class="ribbon-btn" data-ribbon="settings" title="설정 (4)">⚙️</button>
+      <button onclick="toggleTheme()" id="themeToggleBtn" class="ribbon-btn" title="어둡게 / 밝게"><span id="themeIcon">🌙</span><span class="btn-label">테마</span></button>
+      <button onclick="openHelp()" class="ribbon-btn" title="사용법 (F1)"><span class="font-bold">?</span><span class="btn-label">사용법</span></button>
+      <button onclick="switchMainTab('settings')" class="ribbon-btn" data-ribbon="settings" title="설정 (4)"><span>⚙️</span><span class="btn-label">설정</span></button>
     </nav>
 
     <!-- ===================== 좌측 사이드바: 접이식 탐색기 (대화 · 노트 · 태그) ===================== -->
@@ -463,9 +477,9 @@
           <button onclick="newChat()" class="btn-primary flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1" title="새 대화 (Ctrl+N)">
             <span>＋</span><span>새 대화</span>
           </button>
-          <button onclick="openNewNoteEditor()" class="btn-ghost px-2.5 py-1.5 rounded-lg text-xs font-medium" title="새 노트">📝</button>
+          <button onclick="openNewNoteEditor()" class="btn-ghost px-2.5 py-1.5 rounded-lg text-xs font-medium" title="새 노트">📝<span class="btn-label btn-label-inline">새 노트</span></button>
           <label for="mdFileUpload" title="문서 가져오기 (.md, .txt, .docx, .hwp, .hwpx, .xlsx, .pdf, .epub, .mobi, .pptx, .csv)" class="btn-ghost px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer">
-            📤
+            📤<span class="btn-label btn-label-inline">가져오기</span>
             <input id="mdFileUpload" type="file" accept=".md,.markdown,.txt,.csv,.tsv,.json,.yaml,.yml,.html,.htm,.rtf,.docx,.hwp,.hwpx,.xlsx,.xlsm,.xls,.pdf,.epub,.mobi,.azw,.azw3,.pptx" multiple class="hidden" onchange="handleMarkdownUpload(event)" />
           </label>
           <button onclick="toggleSidebar(false)" class="btn-ghost px-2 py-1.5 rounded-lg text-xs" title="사이드바 접기 (Ctrl+B)">«</button>
@@ -492,7 +506,7 @@
             <span class="tree-caret">▸</span>
             <span class="flex-1">💬 대화</span>
             <span id="chatCountBadge" class="side-count">0</span>
-            <button onclick="event.stopPropagation(); newChat()" class="side-head-btn" title="새 대화">＋</button>
+            <button onclick="event.stopPropagation(); newChat()" class="side-head-btn" title="새 대화">＋<span class="btn-label btn-label-inline">새 대화</span></button>
           </div>
           <div class="side-body" id="sidebarChatList"></div>
         </section>
@@ -503,7 +517,7 @@
             <span class="tree-caret">▸</span>
             <span class="flex-1">🔗 링크</span>
             <span id="linkCountBadge" class="side-count">0</span>
-            <button onclick="event.stopPropagation(); loadLinkList()" class="side-head-btn" title="새로 고침">⟳</button>
+            <button onclick="event.stopPropagation(); loadLinkList()" class="side-head-btn" title="새로 고침">⟳<span class="btn-label btn-label-inline">새로 고침</span></button>
           </div>
           <div class="side-body" id="sidebarLinkList"></div>
         </section>
@@ -512,9 +526,9 @@
         <section class="side-sec" data-sec="notes">
           <div class="side-head" onclick="toggleSideSection('notes')">
             <span class="tree-caret">▸</span>
-            <span class="flex-1 truncate">📂 노트 <span id="sidebarSyncBadge" class="text-[10px] font-mono text-mut normal-case font-normal">local</span></span>
+            <span class="flex-1 truncate">📂 노트 <span id="sidebarSyncBadge" class="text-[0.625rem] font-mono text-mut normal-case font-normal">local</span></span>
             <span id="noteCountBadge" class="side-count">0</span>
-            <button onclick="event.stopPropagation(); collapseAllFolders()" class="side-head-btn" title="폴더 모두 접기">⊟</button>
+            <button onclick="event.stopPropagation(); collapseAllFolders()" class="side-head-btn" title="폴더 모두 접기">⊟<span class="btn-label btn-label-inline">모두 접기</span></button>
           </div>
           <div class="side-body" id="sidebarNoteList">
             <div class="text-xs text-sec p-4 text-center">노트를 불러오는 중...</div>
@@ -531,14 +545,14 @@
           </div>
           <div class="side-body">
             <div id="sidebarTagList" class="flex flex-wrap gap-1 px-3 py-1.5 max-h-48 overflow-y-auto">
-              <span class="text-[11px] text-mut">태그 없음</span>
+              <span class="text-[0.6875rem] text-mut">태그 없음</span>
             </div>
           </div>
         </section>
       </div>
 
       <!-- 하단: 재색인 -->
-      <div class="px-3 py-2 border-t border-[var(--border-subtle)] text-[11px] flex items-center justify-between">
+      <div class="px-3 py-2 border-t border-[var(--border-subtle)] text-[0.6875rem] flex items-center justify-between">
         <span class="text-mut">[[위키링크]]를 누르면 그 노트로</span>
         <button onclick="triggerSync(true)" class="text-teal-400 hover:underline font-medium" title="벡터 DB 전체 재색인">⚡ 전체 재색인</button>
       </div>
@@ -548,8 +562,8 @@
     <!-- 탭 줄: 뒤로/앞으로 · 열린 화면 탭 · 지금 AI -->
     <div class="h-9 shrink-0 flex items-stretch gap-2 px-2 border-b" style="background: var(--bg-sidebar); border-color: var(--border-subtle);">
       <div class="flex items-center gap-0.5">
-        <button onclick="navigatePageHistory(-1)" id="navBackBtn" disabled title="뒤로" class="ribbon-btn !w-6 !h-6 text-[11px] disabled:opacity-30 disabled:cursor-not-allowed">←</button>
-        <button onclick="navigatePageHistory(1)" id="navForwardBtn" disabled title="앞으로" class="ribbon-btn !w-6 !h-6 text-[11px] disabled:opacity-30 disabled:cursor-not-allowed">→</button>
+        <button onclick="navigatePageHistory(-1)" id="navBackBtn" disabled title="뒤로" class="ribbon-btn !w-6 !h-6 text-[0.6875rem] disabled:opacity-30 disabled:cursor-not-allowed">←</button>
+        <button onclick="navigatePageHistory(1)" id="navForwardBtn" disabled title="앞으로" class="ribbon-btn !w-6 !h-6 text-[0.6875rem] disabled:opacity-30 disabled:cursor-not-allowed">→</button>
       </div>
       <nav class="tab-strip flex-1 min-w-0 overflow-hidden">
         <button onclick="switchMainTab('chat')" id="tabBtn-chat" class="nav-tab active"><span>💬</span><span>AI 대화</span></button>
@@ -558,7 +572,7 @@
         <button onclick="switchMainTab('settings')" id="tabBtn-settings" class="nav-tab"><span>⚙️</span><span>설정</span></button>
       </nav>
       <div class="flex items-center gap-2 min-w-0">
-        <button type="button" onclick="openAiSettings()" title="지금 연결된 AI — 누르면 AI 설정이 열립니다" class="text-[11px] px-2 py-0.5 rounded-md font-medium text-sec hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] whitespace-nowrap truncate max-w-[260px] transition" id="headerLlmBadge">AI 확인 중...</button>
+        <button type="button" onclick="openAiSettings()" title="지금 연결된 AI — 누르면 AI 설정이 열립니다" class="text-[0.6875rem] px-2 py-0.5 rounded-md font-medium text-sec hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] whitespace-nowrap truncate max-w-[260px] transition" id="headerLlmBadge">AI 확인 중...</button>
       </div>
     </div>
 
@@ -627,7 +641,7 @@
 
                 <!-- 추천 질문 칩 -->
                 <div class="mt-4">
-                  <div class="text-[11px] font-semibold text-sec uppercase tracking-wider mb-2">💡 클릭하여 바로 질문해보세요</div>
+                  <div class="text-[0.6875rem] font-semibold text-sec uppercase tracking-wider mb-2">💡 클릭하여 바로 질문해보세요</div>
                   <div class="flex flex-wrap gap-2">
                     <button onclick="askSampleQuestion('이 프로젝트의 핵심 구성 요소와 아키텍처 특징을 정리해줘')" class="btn-ghost px-3 py-1.5 rounded-xl text-xs text-left hover:border-violet-500/50">
                       🚀 프로젝트 핵심 구성 요소와 아키텍처 특징은?
@@ -653,7 +667,7 @@
                 id="questionInput"
                 rows="1"
                 onkeydown="handleChatInputKeydown(event)"
-                placeholder="Obsidian 노트에 대해 질문하거나 검색어를 입력하세요... (Enter 전송, Shift+Enter 줄바꿈)"
+                placeholder="Hearth 노트에 대해 질문하거나 검색어를 입력하세요... (Enter 전송, Shift+Enter 줄바꿈)"
                 class="w-full app-input rounded-xl px-4 py-3 text-sm resize-none leading-relaxed max-h-36"
               ></textarea>
             </div>
@@ -696,7 +710,7 @@
               placeholder="파일명 또는 폴더/파일명.md (예: ideas/새로운_노트.md)"
               class="flex-1 max-w-md app-input rounded-lg px-3 py-1.5 text-xs font-mono"
             />
-            <span id="noteDirtyIndicator" class="hidden text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
+            <span id="noteDirtyIndicator" class="hidden text-[0.6875rem] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
               수정됨
             </span>
           </div>
@@ -731,14 +745,14 @@
             </button>
 
             <button onclick="deleteCurrentNote()" id="deleteNoteBtn" class="btn-ghost hover:border-rose-500/50 hover:text-rose-400 px-2.5 py-1.5 rounded-lg text-xs font-semibold" title="문서 삭제 — 휴지통으로 (Delete)">
-              🗑️
+              🗑️<span class="btn-label btn-label-inline">삭제</span>
             </button>
           </div>
         </div>
 
         <!-- 노트 메타데이터 바 & 문서 분석 도구 모음 -->
         <div id="noteMetaBar" class="app-elevated border-b px-5 py-2 flex flex-wrap items-center gap-3 text-xs shrink-0">
-          <label for="noteFilePathInput" id="noteFormatBadge" class="px-2 py-0.5 rounded font-mono text-[10px] font-bold bg-violet-500/20 text-violet-300 border border-violet-500/30 cursor-pointer">MD</label>
+          <label for="noteFilePathInput" id="noteFormatBadge" class="px-2 py-0.5 rounded font-mono text-[0.625rem] font-bold bg-violet-500/20 text-violet-300 border border-violet-500/30 cursor-pointer">MD</label>
           <div class="flex items-center gap-1.5">
             <label class="text-sec font-medium">태그:</label>
             <div id="noteMetaTags" class="flex flex-wrap gap-1">
@@ -753,22 +767,22 @@
             </div>
           </div>
           <div class="flex items-center gap-1.5 ml-auto">
-            <button onclick="analyzeCurrentDocument('summary', false)" class="px-2 py-0.5 rounded bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 text-[11px] font-medium transition">
+            <button onclick="analyzeCurrentDocument('summary', false)" class="px-2 py-0.5 rounded bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 text-[0.6875rem] font-medium transition">
               📑 핵심요약
             </button>
-            <button onclick="analyzeCurrentDocument('study_note', false)" class="px-2 py-0.5 rounded bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 text-[11px] font-medium transition">
+            <button onclick="analyzeCurrentDocument('study_note', false)" class="px-2 py-0.5 rounded bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 text-[0.6875rem] font-medium transition">
               🧠 학습노트화
             </button>
-            <button onclick="analyzeCurrentDocument('table_data', false)" class="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-[11px] font-medium transition">
+            <button onclick="analyzeCurrentDocument('table_data', false)" class="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-[0.6875rem] font-medium transition">
               📋 표·데이터분석
             </button>
-            <button onclick="analyzeCurrentDocument('summary', true)" class="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[11px] font-medium transition" title="분석 및 정리된 결과를 새로운 .md 마크다운 노트로 볼트에 즉시 저장합니다">
+            <button onclick="analyzeCurrentDocument('summary', true)" class="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[0.6875rem] font-medium transition" title="분석 및 정리된 결과를 새로운 .md 마크다운 노트로 볼트에 즉시 저장합니다">
               ✨ 정리본 .md 저장
             </button>
-            <span class="text-mut font-mono text-[11px] ml-2" id="noteMetaModified">-</span>
+            <span class="text-mut font-mono text-[0.6875rem] ml-2" id="noteMetaModified">-</span>
           </div>
         </div>
-        <div id="binaryDocNoticeBar" class="hidden bg-amber-500/10 border-b border-amber-500/30 px-5 py-1.5 text-[11px] text-amber-300 flex items-center justify-between shrink-0">
+        <div id="binaryDocNoticeBar" class="hidden bg-amber-500/10 border-b border-amber-500/30 px-5 py-1.5 text-[0.6875rem] text-amber-300 flex items-center justify-between shrink-0">
           <span id="binaryDocNoticeText">📦 문서 파일에서 자동 추출된 텍스트 및 표 내용입니다. 편집 후 저장하면 원본 문서는 유지되고 마크다운(.md) 노트로 저장됩니다.</span>
           <button onclick="analyzeCurrentDocument('summary', true)" class="underline font-semibold hover:text-white ml-3 shrink-0">이 문서를 분석해 .md 노트로 정리 저장 →</button>
         </div>
@@ -777,7 +791,7 @@
         <div class="flex-1 flex overflow-hidden min-w-0">
           <!-- 마크다운 텍스트 에디터 패인 -->
           <div id="noteRawPane" class="hidden flex-1 min-w-0 flex flex-col border-r border-[var(--border-subtle)] overflow-hidden">
-            <div class="px-4 py-1.5 border-b border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-sec app-surface">
+            <div class="px-4 py-1.5 border-b border-[var(--border-subtle)] flex items-center justify-between text-[0.6875rem] text-sec app-surface">
               <label for="noteContentTextarea" class="truncate cursor-pointer">✏️ 마크다운 편집기 (YAML Frontmatter, #태그, [[위키링크]] 지원)</label>
               <div class="flex items-center gap-2 shrink-0">
                 <button onclick="linkFromEditor()" class="hover:text-violet-400 font-mono" title="고른 글을 다른 노트로 잇는 링크로 (Ctrl+L) — 안 고르면 링크를 넣습니다. [[를 쳐도 됩니다">🔗 링크</button>
@@ -797,7 +811,7 @@
 
           <!-- 마크다운 라이브 렌더링 프리뷰 패인 -->
           <div id="notePreviewPane" class="flex-1 min-w-0 flex flex-col overflow-hidden">
-            <div class="px-4 py-1.5 border-b border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-sec app-surface">
+            <div class="px-4 py-1.5 border-b border-[var(--border-subtle)] flex items-center justify-between text-[0.6875rem] text-sec app-surface">
               <label class="truncate">👁️ 실시간 프리뷰 (위키링크 클릭 시 해당 노트로 즉시 이동)</label>
               <span id="noteCharCount" class="font-mono shrink-0">0자</span>
             </div>
@@ -810,9 +824,9 @@
             <div id="noteAnnotationsBox" class="hidden p-4 border-b border-[var(--border-subtle)]">
               <div class="flex items-center justify-between mb-2">
                 <h3 class="text-xs font-bold uppercase tracking-wider text-violet-400">🔗 이 문서에 건 연결</h3>
-                <span id="annotationCountBadge" class="text-[11px] font-mono text-mut">0</span>
+                <span id="annotationCountBadge" class="text-[0.6875rem] font-mono text-mut">0</span>
               </div>
-              <p class="text-[11px] text-sec mb-2">원본 파일은 그대로 두고 '파일 (연결).md' 메모에 적습니다. 글을 골라 🔗 링크 / # 태그로 더하세요.</p>
+              <p class="text-[0.6875rem] text-sec mb-2">원본 파일은 그대로 두고 '파일 (연결).md' 메모에 적습니다. 글을 골라 🔗 링크 / # 태그로 더하세요.</p>
               <div id="noteAnnotationsList" class="space-y-1"></div>
             </div>
 
@@ -822,9 +836,9 @@
                 <h3 class="text-xs font-bold uppercase tracking-wider text-violet-400 flex items-center gap-1.5">
                   <span>🔗 역방향 링크 (Backlinks)</span>
                 </h3>
-                <span id="backlinkCountBadge" class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300">0</span>
+                <span id="backlinkCountBadge" class="text-[0.6875rem] font-mono px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300">0</span>
               </div>
-              <p class="text-[11px] text-sec mb-2.5">현재 노트를 <code class="text-violet-400">[[위키링크]]</code>로 참조하고 있는 다른 노트들입니다.</p>
+              <p class="text-[0.6875rem] text-sec mb-2.5">현재 노트를 <code class="text-violet-400">[[위키링크]]</code>로 참조하고 있는 다른 노트들입니다.</p>
               <div id="noteBacklinksList" class="space-y-1.5">
                 <div class="text-xs text-mut py-2">연결된 역방향 링크가 없습니다.</div>
               </div>
@@ -836,9 +850,9 @@
                 <h3 class="text-xs font-bold uppercase tracking-wider text-teal-400 flex items-center gap-1.5">
                   <span>🧩 벡터 DB 색인 청크</span>
                 </h3>
-                <span id="noteChunkCountBadge" class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-300">0</span>
+                <span id="noteChunkCountBadge" class="text-[0.6875rem] font-mono px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-300">0</span>
               </div>
-              <p class="text-[11px] text-sec mb-2.5">헤더 계층(<code class="text-teal-400">#</code>~<code class="text-teal-400">######</code>) 단위로 분할되어 ChromaDB에 저장된 청크입니다.</p>
+              <p class="text-[0.6875rem] text-sec mb-2.5">헤더 계층(<code class="text-teal-400">#</code>~<code class="text-teal-400">######</code>) 단위로 분할되어 ChromaDB에 저장된 청크입니다.</p>
               <div id="noteChunksList" class="space-y-2">
                 <div class="text-xs text-mut py-2">색인된 청크 정보가 없습니다.</div>
               </div>
@@ -888,7 +902,7 @@
           <canvas id="knowledgeGraphCanvas" class="w-full h-full block cursor-grab"></canvas>
 
           <!-- 색 범례(폴더) -->
-          <div id="graphLegend" class="absolute left-3 bottom-3 text-[11px] space-y-0.5 pointer-events-none"></div>
+          <div id="graphLegend" class="absolute left-3 bottom-3 text-[0.6875rem] space-y-0.5 pointer-events-none"></div>
 
           <!-- 검색 결과 목록 (검색 결과 모드) -->
           <div id="graphResultPanel" class="hidden absolute top-3 right-3 w-72 max-h-[70%] overflow-y-auto rounded-lg border shadow-xl text-xs" style="background: var(--bg-elevated); border-color: var(--border-subtle);">
@@ -912,7 +926,7 @@
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <h3 id="graphCardTitle" class="text-sm font-semibold truncate">노트 제목</h3>
-                <p id="graphCardPath" class="text-[11px] font-mono text-mut truncate"></p>
+                <p id="graphCardPath" class="text-[0.6875rem] font-mono text-mut truncate"></p>
               </div>
               <button onclick="closeGraphNodeCard()" class="text-mut hover:text-[var(--text-primary)] text-xs" title="닫기 (Esc)">✕</button>
             </div>
@@ -920,7 +934,7 @@
             <div class="mt-3 flex items-center gap-2">
               <button id="graphCardOpenBtn" onclick="openSelectedGraphNote()" class="btn-primary flex-1 py-1.5 rounded-md text-xs font-semibold">노트 열기</button>
               <button onclick="askSelectedGraphNote()" class="btn-ghost px-3 py-1.5 rounded-md text-xs">AI에게 질문</button>
-              <button onclick="graphFromSelected()" class="btn-ghost px-3 py-1.5 rounded-md text-xs" title="이 노트 제목으로 관련 노트 그래프">🕸️</button>
+              <button onclick="graphFromSelected()" class="btn-ghost px-3 py-1.5 rounded-md text-xs" title="이 노트 제목으로 관련 노트 그래프">🕸️<span class="btn-label btn-label-inline">관련 그래프</span></button>
             </div>
           </div>
         </div>
@@ -930,26 +944,24 @@
       <!-- [VIEW 4] ⚙️ 환경설정 & 연결 진단 (로컬 볼트 브라우저, 클라우드, LLM, 임베딩) -->
       <!-- ======================================================================= -->
       <section id="view-settings" class="view-scroll hidden flex-1 overflow-y-auto p-6">
-        <div class="max-w-4xl mx-auto space-y-6 pb-12">
+        <div class="max-w-6xl mx-auto space-y-6 pb-12">
           <!-- 상단 헤더 & 저장 버튼 -->
           <div class="flex flex-wrap items-center justify-between gap-4 app-surface border rounded-2xl p-5">
             <div>
-              <h2 class="text-base font-bold">⚙️ 하이브리드 RAG 환경설정 & 연결 진단</h2>
-              <p class="text-xs text-sec mt-0.5">
-                로컬 Obsidian 볼트 폴더, Google Drive / OneDrive 동기화, 로컬 Ollama 및 Cloud API(OpenAI·Gemini·Groq)를 설정하고 연결을 즉시 테스트합니다.
-              </p>
+              <h2 class="text-base font-bold">⚙️ 설정</h2>
+              <p class="text-xs text-sec mt-0.5">볼트 폴더 · AI 연결 · 검색 · 화면. 화면 설정은 바꾸면 바로 보이고, 저장해야 다음에도 유지됩니다.</p>
             </div>
             <button onclick="saveAllSettings()" id="saveSettingsBtn" class="btn-primary px-5 py-2.5 rounded-xl text-xs font-bold shadow-lg">
               💾 모든 설정 저장 및 적용
             </button>
           </div>
 
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <!-- 카드 1: Obsidian 볼트 소스 & 폴더 연동 -->
+          <div class="settings-flow">
+            <!-- 카드 1: 볼트 소스 & 폴더 연동 -->
             <div class="app-surface border rounded-2xl p-5 space-y-4">
               <div class="flex items-center justify-between">
                 <h3 class="text-sm font-bold text-violet-400 flex items-center gap-2">
-                  <span>📂 1. Obsidian 볼트 소스 & 동기화</span>
+                  <span>📂 1. Hearth 볼트 소스 & 동기화</span>
                 </h3>
                 <button onclick="testSourceConnection()" id="testSourceBtn" class="btn-ghost px-3 py-1 rounded-lg text-xs font-semibold text-teal-400 border-teal-500/30">
                   🔌 소스 연결 테스트
@@ -959,7 +971,7 @@
               <div>
                 <label class="block text-xs font-medium text-sec mb-1">동기화 소스 방식</label>
                 <select id="set_sync_provider" class="w-full app-input rounded-xl px-3 py-2 text-xs">
-                  <option value="local_vault">로컬 Obsidian 볼트 폴더 직접 연결 (권장 · 실시간 감시)</option>
+                  <option value="local_vault">로컬 볼트 폴더 직접 연결 (권장 · 실시간 감시)</option>
                   <option value="gdrive">Google Drive API (클라우드 볼트 폴더 ID)</option>
                   <option value="onedrive">OneDrive (Microsoft Graph Delta API)</option>
                   <option value="multi">통합 멀티 동기화 (Local Vault + Google Drive + OneDrive)</option>
@@ -967,12 +979,12 @@
               </div>
 
               <div>
-                <label class="block text-xs font-medium text-sec mb-1">로컬 Obsidian 볼트 경로 (비워두면 기본 <code class="text-violet-400">data/vault_cache</code> 사용)</label>
+                <label class="block text-xs font-medium text-sec mb-1">로컬 볼트 경로 (비워두면 기본 <code class="text-violet-400">data/vault_cache</code> 사용)</label>
                 <div class="flex gap-2">
                   <input
                     id="set_local_vault_path"
                     type="text"
-                    placeholder="예: C:\Users\내계정\Documents\ObsidianVault"
+                    placeholder="예: C:\Users\내계정\Documents\HearthVault"
                     class="flex-1 app-input rounded-xl px-3 py-2 text-xs font-mono"
                   />
                   <button onclick="browseLocalVaultFolder()" type="button" class="btn-ghost px-3 py-2 rounded-xl text-xs font-semibold shrink-0">
@@ -995,7 +1007,7 @@
               <div class="grid grid-cols-2 gap-3">
                 <div>
                   <label class="block text-xs text-sec mb-1">OneDrive 볼트 경로</label>
-                  <input id="set_onedrive_folder_path" type="text" placeholder="/ObsidianVault" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+                  <input id="set_onedrive_folder_path" type="text" placeholder="/HearthVault" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
                 </div>
                 <div>
                   <label class="block text-xs text-sec mb-1">자동 동기화 주기 (초)</label>
@@ -1032,82 +1044,78 @@
                   <option value="openrouter">OpenRouter (키 하나로 여러 회사 모델 · 무료 모델 있음)</option>
                   <option value="openai">OpenAI 호환 주소 (OpenAI · Groq · LM Studio · 직접 띄운 서버)</option>
                 </select>
-                <p class="text-[11px] text-mut mt-1">API 키는 Windows 자격 증명 관리자에 저장되고 설정 파일에는 남지 않습니다.</p>
+                <p class="text-[0.6875rem] text-mut mt-1">API 키는 Windows 자격 증명 관리자에 저장되고 설정 파일에는 남지 않습니다.</p>
               </div>
 
               <!-- Gemini / Claude / OpenRouter (키 + 모델) -->
               <div data-provider="gemini" class="provider-box hidden p-3.5 rounded-xl app-elevated border space-y-2.5">
-                <div class="text-xs font-semibold">✨ Google Gemini <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-[11px] text-violet-400 underline font-normal ml-1">키 발급</a></div>
+                <div class="text-xs font-semibold">✨ Google Gemini <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-[0.6875rem] text-violet-400 underline font-normal ml-1">키 발급</a></div>
                 <div class="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label class="block text-[11px] text-sec mb-1">API 키 <span id="keyState_gemini_api_key" class="text-teal-400"></span></label>
+                    <label class="block text-[0.6875rem] text-sec mb-1">API 키 <span id="keyState_gemini_api_key" class="text-teal-400"></span></label>
                     <input id="key_gemini_api_key" type="password" autocomplete="off" placeholder="AIza..." class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
                   </div>
                   <div>
-                    <label class="block text-[11px] text-sec mb-1">모델</label>
-                    <input id="set_gemini_model" list="modelList_gemini" type="text" placeholder="gemini-2.5-flash" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
-                    <datalist id="modelList_gemini"></datalist>
+                    <label class="block text-[0.6875rem] text-sec mb-1">모델</label>
+                    <input id="set_gemini_model" data-model-picker="gemini" autocomplete="off" type="text" placeholder="gemini-2.5-flash" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
                   </div>
                 </div>
-                <button type="button" onclick="loadProviderModels('gemini')" class="text-[10px] px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 hover:bg-sky-500/30 border border-sky-500/30 font-semibold">🔍 모델 목록 불러오기</button>
+                <div class="flex items-center gap-2 flex-wrap"><button type="button" onclick="loadProviderModels('gemini')" class="text-[0.625rem] px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 hover:bg-sky-500/30 border border-sky-500/30 font-semibold">🔍 모델 목록 불러오기</button><span id="modelStatus_gemini" class="text-[0.625rem] text-sec"></span></div>
               </div>
 
               <div data-provider="anthropic" class="provider-box hidden p-3.5 rounded-xl app-elevated border space-y-2.5">
-                <div class="text-xs font-semibold">🧡 Anthropic Claude <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener" class="text-[11px] text-violet-400 underline font-normal ml-1">키 발급</a></div>
+                <div class="text-xs font-semibold">🧡 Anthropic Claude <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener" class="text-[0.6875rem] text-violet-400 underline font-normal ml-1">키 발급</a></div>
                 <div class="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label class="block text-[11px] text-sec mb-1">API 키 <span id="keyState_anthropic_api_key" class="text-teal-400"></span></label>
+                    <label class="block text-[0.6875rem] text-sec mb-1">API 키 <span id="keyState_anthropic_api_key" class="text-teal-400"></span></label>
                     <input id="key_anthropic_api_key" type="password" autocomplete="off" placeholder="sk-ant-..." class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
                   </div>
                   <div>
-                    <label class="block text-[11px] text-sec mb-1">모델</label>
-                    <input id="set_anthropic_model" list="modelList_anthropic" type="text" placeholder="claude-sonnet-5-5" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
-                    <datalist id="modelList_anthropic"></datalist>
+                    <label class="block text-[0.6875rem] text-sec mb-1">모델</label>
+                    <input id="set_anthropic_model" data-model-picker="anthropic" autocomplete="off" type="text" placeholder="claude-sonnet-5-5" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
                   </div>
                 </div>
-                <button type="button" onclick="loadProviderModels('anthropic')" class="text-[10px] px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 hover:bg-sky-500/30 border border-sky-500/30 font-semibold">🔍 모델 목록</button>
+                <div class="flex items-center gap-2 flex-wrap"><button type="button" onclick="loadProviderModels('anthropic')" class="text-[0.625rem] px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 hover:bg-sky-500/30 border border-sky-500/30 font-semibold">🔍 모델 목록</button><span id="modelStatus_anthropic" class="text-[0.625rem] text-sec"></span></div>
               </div>
 
               <div data-provider="openrouter" class="provider-box hidden p-3.5 rounded-xl app-elevated border space-y-2.5">
-                <div class="text-xs font-semibold">🔀 OpenRouter <a href="https://openrouter.ai/keys" target="_blank" rel="noopener" class="text-[11px] text-violet-400 underline font-normal ml-1">키 발급</a></div>
+                <div class="text-xs font-semibold">🔀 OpenRouter <a href="https://openrouter.ai/keys" target="_blank" rel="noopener" class="text-[0.6875rem] text-violet-400 underline font-normal ml-1">키 발급</a></div>
                 <div class="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label class="block text-[11px] text-sec mb-1">API 키 <span id="keyState_openrouter_api_key" class="text-teal-400"></span></label>
+                    <label class="block text-[0.6875rem] text-sec mb-1">API 키 <span id="keyState_openrouter_api_key" class="text-teal-400"></span></label>
                     <input id="key_openrouter_api_key" type="password" autocomplete="off" placeholder="sk-or-..." class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
                   </div>
                   <div>
-                    <label class="block text-[11px] text-sec mb-1">모델 (<code>:free</code>는 무료)</label>
-                    <input id="set_openrouter_model" list="modelList_openrouter" type="text" placeholder="목록에서 고르세요" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
-                    <datalist id="modelList_openrouter"></datalist>
+                    <label class="block text-[0.6875rem] text-sec mb-1">모델 (<code>:free</code>는 무료)</label>
+                    <input id="set_openrouter_model" data-model-picker="openrouter" autocomplete="off" type="text" placeholder="목록에서 고르세요" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
                   </div>
                 </div>
-                <button type="button" onclick="loadProviderModels('openrouter')" class="text-[10px] px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 hover:bg-sky-500/30 border border-sky-500/30 font-semibold">🔍 모델 목록 불러오기 (무료 먼저)</button>
+                <div class="flex items-center gap-2 flex-wrap"><button type="button" onclick="loadProviderModels('openrouter')" class="text-[0.625rem] px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 hover:bg-sky-500/30 border border-sky-500/30 font-semibold">🔍 모델 목록 불러오기 (무료 먼저)</button><span id="modelStatus_openrouter" class="text-[0.625rem] text-sec"></span></div>
               </div>
 
               <!-- 로컬 Ollama 설정 -->
               <div data-provider="ollama" class="provider-box p-3.5 rounded-xl app-elevated border space-y-3">
                 <div class="text-xs font-semibold flex items-center justify-between">
                   <span>🦙 로컬 Ollama 설정</span>
-                  <span class="text-[11px] text-sec font-mono">기본 포트: 11434</span>
+                  <span class="text-[0.6875rem] text-sec font-mono">기본 포트: 11434</span>
                 </div>
                 <div class="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label class="block text-[11px] text-sec mb-1">Ollama 서버 URL</label>
+                    <label class="block text-[0.6875rem] text-sec mb-1">Ollama 서버 URL</label>
                     <input id="set_ollama_base_url" type="text" placeholder="http://localhost:11434" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
                   </div>
                   <div>
-                    <label class="block text-[11px] text-sec mb-1">생성 모델명</label>
-                    <input id="set_ollama_model" list="modelList_ollama" type="text" placeholder="llama3.1 / gemma2 / qwen2.5" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
-                    <datalist id="modelList_ollama"></datalist>
+                    <label class="block text-[0.6875rem] text-sec mb-1">생성 모델명</label>
+                    <input id="set_ollama_model" data-model-picker="ollama" autocomplete="off" type="text" placeholder="llama3.1 / gemma2 / qwen2.5" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
                   </div>
                 </div>
                 <div>
-                  <label class="block text-[11px] text-sec mb-1">다른 주소 (연결이 안 되면 차례로 시도 · 한 줄에 하나, 예: 집 Wi-Fi ↔ Tailscale)</label>
+                  <label class="block text-[0.6875rem] text-sec mb-1">다른 주소 (연결이 안 되면 차례로 시도 · 한 줄에 하나, 예: 집 Wi-Fi ↔ Tailscale)</label>
                   <textarea id="ollamaAltUrls" rows="2" placeholder="http://100.x.x.x:11434" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono resize-none"></textarea>
                 </div>
-                <button type="button" onclick="loadProviderModels('ollama')" class="text-[10px] px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 hover:bg-sky-500/30 border border-sky-500/30 font-semibold">🔍 설치된 모델 불러오기</button>
+                <div class="flex items-center gap-2 flex-wrap"><button type="button" onclick="loadProviderModels('ollama')" class="text-[0.625rem] px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 hover:bg-sky-500/30 border border-sky-500/30 font-semibold">🔍 설치된 모델 불러오기</button><span id="modelStatus_ollama" class="text-[0.625rem] text-sec"></span></div>
                 <div id="ollamaDetectedModels" class="hidden pt-1">
-                  <span class="text-[11px] text-sec block mb-1">감지된 설치 모델 (클릭 시 선택):</span>
+                  <span class="text-[0.6875rem] text-sec block mb-1">감지된 설치 모델 (클릭 시 선택):</span>
                   <div id="ollamaModelPills" class="flex flex-wrap gap-1"></div>
                 </div>
               </div>
@@ -1117,88 +1125,40 @@
                 <div class="flex items-center justify-between flex-wrap gap-1.5">
                   <span class="text-xs font-semibold">☁️ OpenAI 호환 주소</span>
                   <div class="flex items-center gap-1 flex-wrap">
-                    <button type="button" onclick="applyCloudPreset('openai')" class="text-[10px] px-2 py-0.5 rounded bg-violet-500/15 text-violet-300 hover:bg-violet-500/30">OpenAI</button>
-                    <button type="button" onclick="applyCloudPreset('gemini')" class="text-[10px] px-2 py-0.5 rounded bg-teal-500/15 text-teal-300 hover:bg-teal-500/30">Gemini</button>
-                    <button type="button" onclick="applyCloudPreset('groq')" class="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 hover:bg-amber-500/30">Groq</button>
-                    <button type="button" id="fetchCloudModelsBtn" onclick="fetchCloudModels(true)" class="text-[10px] px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 hover:bg-sky-500/30 border border-sky-500/30 font-semibold">
+                    <button type="button" onclick="applyCloudPreset('openai')" class="text-[0.625rem] px-2 py-0.5 rounded bg-violet-500/15 text-violet-300 hover:bg-violet-500/30">OpenAI</button>
+                    <button type="button" onclick="applyCloudPreset('gemini')" class="text-[0.625rem] px-2 py-0.5 rounded bg-teal-500/15 text-teal-300 hover:bg-teal-500/30">Gemini</button>
+                    <button type="button" onclick="applyCloudPreset('groq')" class="text-[0.625rem] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 hover:bg-amber-500/30">Groq</button>
+                    <button type="button" id="fetchCloudModelsBtn" onclick="fetchCloudModels(true)" class="text-[0.625rem] px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 hover:bg-sky-500/30 border border-sky-500/30 font-semibold">
                       🔍 모델 목록 불러오기
                     </button>
                   </div>
                 </div>
                 <div>
-                  <label class="block text-[11px] text-sec mb-1">API Base URL</label>
+                  <label class="block text-[0.6875rem] text-sec mb-1">API Base URL</label>
                   <input id="set_openai_base_url" type="text" placeholder="https://api.openai.com/v1" oninput="scheduleCloudModelsFetch()" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
                 </div>
                 <div class="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label class="block text-[11px] text-sec mb-1">API 키 <span id="keyState_openai_api_key" class="text-teal-400"></span></label>
+                    <label class="block text-[0.6875rem] text-sec mb-1">API 키 <span id="keyState_openai_api_key" class="text-teal-400"></span></label>
                     <input id="key_openai_api_key" type="password" autocomplete="off" placeholder="sk-... (내 PC 서버는 비워 둬도 됨)" oninput="scheduleCloudModelsFetch()" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
                   </div>
                   <div>
-                    <label class="block text-[11px] text-sec mb-1">선택된 모델명</label>
-                    <input id="set_openai_model" type="text" placeholder="gpt-4o-mini / gemini-2.5-flash" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+                    <label class="block text-[0.6875rem] text-sec mb-1">모델 <span id="modelStatus_openai" class="text-mut"></span></label>
+                    <input id="set_openai_model" data-model-picker="openai" autocomplete="off" type="text" placeholder="누르면 쓸 수 있는 모델 목록" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
                   </div>
                 </div>
 
-                <!-- 감지된 Cloud API 사용 가능 모델 목록 -->
-                <div id="cloudDetectedModels" class="hidden pt-2 border-t border-slate-700/50 space-y-2">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-[11px] text-teal-300 font-semibold flex items-center gap-1">
-                      <span>✨ 사용 가능한 모델</span>
-                      <span id="cloudModelCountBadge" class="text-[10px] px-1.5 py-0.2 rounded-full bg-teal-500/20 text-teal-300 font-mono">0</span>
-                    </span>
-                    <span class="text-[10px] text-sec">클릭 또는 드롭다운 선택 시 즉시 연결 테스트</span>
-                  </div>
-                  <div>
-                    <select id="cloudModelSelect" onchange="if(this.value) selectCloudModel(this.value, true)" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono">
-                      <option value="">-- 전체 사용 가능 모델 목록에서 선택 --</option>
-                    </select>
-                  </div>
-                  <div>
-                    <span class="text-[10px] text-sec block mb-1">추천 모델 빠른 선택 (클릭):</span>
-                    <div id="cloudModelPills" class="flex flex-wrap gap-1 max-h-28 overflow-y-auto pr-1"></div>
-                  </div>
-                </div>
               </div>
 
               <!-- LLM 진단 결과창 -->
               <div id="llmTestResult" class="hidden rounded-xl p-3 text-xs border"></div>
 
-              <div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
-                <div>
-                  <label for="set_ai_scroll" class="block text-[11px] text-sec mb-1">AI가 답을 쓰는 동안 화면</label>
-                  <select id="set_ai_scroll" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs">
-                    <option value="follow">끝을 따라 내려가기</option>
-                    <option value="hold">첫 부분에 멈춰 두기</option>
-                  </select>
-                </div>
-                <div>
-                  <label for="set_font_scale" class="block text-[11px] text-sec mb-1">글자 크기 (Ctrl + = / - / 0)</label>
-                  <select id="set_font_scale" onchange="applyFontScale(parseFloat(this.value))" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs">
-                    <option value="0.9">작게</option>
-                    <option value="1">보통</option>
-                    <option value="1.1">조금 크게</option>
-                    <option value="1.2">크게</option>
-                    <option value="1.35">아주 크게</option>
-                  </select>
-                </div>
-                <div class="col-span-2">
-                  <label for="set_note_start_mode" class="block text-[11px] text-sec mb-1">앱을 켤 때 노트 화면</label>
-                  <select id="set_note_start_mode" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs">
-                    <option value="last">마지막으로 연 노트를 다시 열기</option>
-                    <option value="none">아무 노트도 열지 않기</option>
-                    <option value="first">노트 목록의 첫 노트 열기</option>
-                  </select>
-                </div>
-              </div>
             </div>
-          </div>
 
-          <!-- 카드 3: 임베딩 엔진 & 시스템 프롬프트 -->
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- 카드 3: 임베딩·찾기 -->
             <div class="app-surface border rounded-2xl p-5 space-y-4">
               <div class="flex items-center justify-between">
-                <h3 class="text-sm font-bold text-teal-400">🧬 3. 한국어/다국어 임베딩 엔진</h3>
+                <h3 class="text-sm font-bold text-teal-400">🧬 3. 검색 (임베딩·찾기 보강)</h3>
                 <button onclick="triggerSync(true)" class="btn-ghost px-3 py-1 rounded-lg text-xs font-semibold text-amber-400">
                   ⚡ 볼트 전체 재색인
                 </button>
@@ -1242,7 +1202,7 @@
                   </select>
                 </div>
               </div>
-              <p class="text-[11px] text-sec leading-relaxed">질문 다시 쓰기: "그건 왜?" 같은 이어 묻는 질문을 앞 대화를 넣은 질문으로 바꿔 찾습니다. 순위 다시 매기기: 찾은 조각 중 질문에 쓸모 있는 것만 AI가 골라 답에 씁니다(자동 = Ollama·LM Studio처럼 이 PC에서 도는 모델이면 느려서 끔). 둘 다 답을 쓰기 전에 AI를 한 번씩 더 부르고(보통 1~3초), AI가 응답하지 않으면 건너뜁니다. 한국어 임베딩: multilingual-e5-small.</p>
+              <p class="text-[0.6875rem] text-sec leading-relaxed">질문 다시 쓰기: "그건 왜?" 같은 이어 묻는 질문을 앞 대화를 넣은 질문으로 바꿔 찾습니다. 순위 다시 매기기: 찾은 조각 중 질문에 쓸모 있는 것만 AI가 골라 답에 씁니다(자동 = Ollama·LM Studio처럼 이 PC에서 도는 모델이면 느려서 끔). 둘 다 답을 쓰기 전에 AI를 한 번씩 더 부르고(보통 1~3초), AI가 응답하지 않으면 건너뜁니다. 한국어 임베딩: multilingual-e5-small.</p>
             </div>
 
             <div class="app-surface border rounded-2xl p-5 space-y-3">
@@ -1257,29 +1217,58 @@
                 placeholder="AI가 노트를 바탕으로 답변할 때 따를 지침을 입력하세요..."
               ></textarea>
             </div>
-          </div>
 
-          <!-- 카드 5: 오른쪽 버튼 끌기 스크롤 (Code Tutor·Story Writer와 같은 방식) -->
-          <div id="gestureSettingsCard" class="app-surface border rounded-2xl p-5 space-y-3">
-            <h3 class="text-sm font-bold">🖐️ 5. 오른쪽 버튼 끌기 스크롤</h3>
-            <p class="text-[11px] text-sec">오른쪽 버튼을 누른 채 위아래로 움직이면 커서 아래 칸이 스크롤됩니다. 끌지 않고 누르면 원래 우클릭 메뉴가 뜹니다. 바꾸면 바로 적용·저장됩니다.</p>
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div class="md:col-span-2">
-                <label for="set_drag_scroll" class="block text-xs text-sec mb-1">방향</label>
-                <select id="set_drag_scroll" onchange="onDragScrollSettingChange()" class="w-full app-input rounded-lg px-3 py-2 text-xs">
-                  <option value="follow">마우스를 내리면 페이지 아래로</option>
-                  <option value="grab">마우스를 내리면 페이지 위로 (종이 잡아끌기)</option>
-                  <option value="off">사용 안 함</option>
-                </select>
-              </div>
+            <!-- 카드 5: 화면·조작 (예전엔 AI 카드 밑에 붙어 있었다) -->
+            <div id="gestureSettingsCard" class="app-surface border rounded-2xl p-5 space-y-3">
+              <h3 class="text-sm font-bold text-violet-400">🖥️ 5. 화면·조작</h3>
               <div>
-                <label for="set_drag_scroll_speed" class="block text-xs text-sec mb-1">배율</label>
-                <select id="set_drag_scroll_speed" onchange="onDragScrollSettingChange()" class="w-full app-input rounded-lg px-3 py-2 text-xs">
-                  <option value="1">1배</option>
-                  <option value="1.5">1.5배</option>
-                  <option value="2">2배</option>
-                  <option value="3">3배</option>
-                </select>
+                <label for="set_font_scale" class="flex items-center text-[0.6875rem] text-sec mb-1" title="어디서든 Ctrl + = / Ctrl + - 로 키우고 줄이고, Ctrl + 0 으로 100%">
+                  <span class="flex-1">앱 글자 크기 <span class="text-mut">· Ctrl + = / − / 0</span></span>
+                  <span id="fontScaleValue" class="font-mono text-[var(--text-primary)]">100%</span>
+                  <button type="button" onclick="applyFontScale(1)" class="ml-2 underline hover:text-[var(--text-primary)]" title="100%로">기본</button>
+                </label>
+                <input id="set_font_scale" type="range" min="0.8" max="1.6" step="0.05" value="1"
+                       oninput="applyFontScale(parseFloat(this.value))" class="w-full accent-[var(--accent-primary)] cursor-pointer" />
+              </div>
+              <div class="grid grid-cols-2 gap-x-3 gap-y-3">
+                <div>
+                  <label for="set_button_labels" class="block text-[0.6875rem] text-sec mb-1">버튼 모양</label>
+                  <select id="set_button_labels" onchange="applyButtonLabels(this.value === 'true')" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs">
+                    <option value="true">아이콘 + 이름</option>
+                    <option value="false">아이콘만</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="set_ai_scroll" class="block text-[0.6875rem] text-sec mb-1">AI가 답을 쓰는 동안</label>
+                  <select id="set_ai_scroll" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs">
+                    <option value="follow">끝을 따라 내려가기</option>
+                    <option value="hold">첫 부분에 멈춰 두기</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="set_note_start_mode" class="block text-[0.6875rem] text-sec mb-1">앱을 켤 때 노트 화면</label>
+                  <select id="set_note_start_mode" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs">
+                    <option value="last">마지막으로 연 노트</option>
+                    <option value="none">열지 않기</option>
+                    <option value="first">목록의 첫 노트</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="set_drag_scroll" class="block text-[0.6875rem] text-sec mb-1" title="오른쪽 버튼을 누른 채 위아래로 움직이면 커서 아래 칸이 스크롤됩니다. 끌지 않고 누르면 원래 우클릭 메뉴. 바꾸면 바로 적용·저장됩니다.">🖐️ 오른쪽 버튼 끌기 스크롤</label>
+                  <div class="flex gap-1.5">
+                    <select id="set_drag_scroll" onchange="onDragScrollSettingChange()" class="flex-1 min-w-0 app-input rounded-lg px-2.5 py-1.5 text-xs" title="방향">
+                      <option value="follow">내리면 아래로</option>
+                      <option value="grab">내리면 위로 (잡아끌기)</option>
+                      <option value="off">사용 안 함</option>
+                    </select>
+                    <select id="set_drag_scroll_speed" onchange="onDragScrollSettingChange()" class="w-16 app-input rounded-lg px-1.5 py-1.5 text-xs" title="배율">
+                      <option value="1">1배</option>
+                      <option value="1.5">1.5배</option>
+                      <option value="2">2배</option>
+                      <option value="3">3배</option>
+                    </select>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1291,7 +1280,7 @@
   </div>
 
   <!-- ===================== 아래 상태 줄 (Obsidian처럼) ===================== -->
-  <footer class="h-6 shrink-0 flex items-center justify-end text-[11px] text-mut border-t px-2" style="background: var(--bg-sidebar); border-color: var(--border-subtle);">
+  <footer class="h-6 shrink-0 flex items-center justify-end text-[0.6875rem] text-mut border-t px-2" style="background: var(--bg-sidebar); border-color: var(--border-subtle);">
     <span id="headerVaultPath" class="status-item font-mono truncate min-w-0 max-w-[40%]" title="노트 폴더">볼트 경로 불러오는 중...</span>
     <span class="status-item">노트 <strong id="headerNoteCount" class="font-mono font-medium">0</strong></span>
     <span class="status-item">조각 <strong id="headerChunkCount" class="font-mono font-medium">0</strong></span>
@@ -1338,7 +1327,7 @@
       <input id="paletteInput" autocomplete="off" oninput="renderPalette()" onkeydown="paletteKey(event)"
              class="w-full px-4 py-3 text-sm bg-transparent border-b outline-none" style="border-color: var(--border-subtle); color: var(--text-primary);" />
       <div id="paletteList" class="overflow-y-auto p-1.5"></div>
-      <div id="paletteHint" class="px-3 py-1.5 text-[11px] text-mut border-t" style="border-color: var(--border-subtle);">↑↓ 고르기 · Enter 실행 · Esc 닫기</div>
+      <div id="paletteHint" class="px-3 py-1.5 text-[0.6875rem] text-mut border-t" style="border-color: var(--border-subtle);">↑↓ 고르기 · Enter 실행 · Esc 닫기</div>
     </div>
   </div>
 
@@ -1351,12 +1340,12 @@
       </div>
       <div class="md-prose text-sm">
         <h3>무엇을 하는 앱인가</h3>
-        <p>내 Obsidian 노트·문서(PDF, HWP, DOCX, XLSX 등)를 색인해 두고, 질문하면 관련 노트를 찾아 AI가 그 내용으로 답합니다.</p>
+        <p>내 노트·문서(PDF, HWP, DOCX, XLSX 등)를 색인해 두고, 질문하면 관련 노트를 찾아 AI가 그 내용으로 답합니다.</p>
         <h3>왼쪽 탐색기</h3>
         <ul>
           <li><strong>💬 대화</strong> — 대화마다 저장됩니다. 대화 줄을 누르면 질문들이 접히고 펴집니다. 질문을 누르면 그 대화의 그 자리가 열립니다. 이름 바꾸기는 대화 줄을 누른 뒤 <code>F2</code> 또는 우클릭 메뉴. <strong>우클릭</strong>: 대화 → 열기·대화 그래프·이름·고정·삭제 / 질문 → <em>이 질문의 그래프</em>·이동·복사·다시 묻기.</li>
           <li><strong>🔗 링크</strong> — 볼트의 링크를 모아 봅니다. 앱에서 만든 링크·태그는 <em>최근 만든 링크</em>에 시각과 함께 위에(노트는 저장할 때 기록), 나머지는 문서별로 접어 둡니다. 누르면 그 자리로, 우클릭으로 대상 열기·원문에서 고치기·지우기(링크 표시만 풀고 글은 남김).</li>
-          <li><strong>📂 노트</strong> — 폴더 트리. 폴더를 눌러 펼치고 접습니다. ⊟는 모두 접기.</li>
+          <li><strong>📂 노트</strong> — 폴더 트리. 앱을 켜면 모두 접힌 채로 시작합니다. 폴더를 눌러 펼치고 접습니다. ⊟는 모두 접기. 노트 안의 <code>[[노트 이름]]</code>(위키링크)을 누르면 그 노트로 가고, 오른쪽 <em>역방향 링크</em>에 나를 링크한 노트가 보입니다.</li>
           <li><strong>🏷️ 태그</strong> — 누르면 노트 목록과 질문 범위가 그 태그로 좁혀집니다.</li>
           <li>구역 이름을 누르면 접히고, 맨 위 검색은 대화·질문·노트를 함께 찾습니다. 맨 왼쪽 띠의 <code>◧</code>(Ctrl+B)로 탐색기 전체를 접습니다.</li>
         </ul>
@@ -1371,8 +1360,8 @@
         <ul>
           <li><strong>AI 대화 & 검색</strong> — 질문하면 답이 쓰이는 대로 보입니다. 답을 받는 중에는 [질문하기]가 [⏹ 멈춤]이 됩니다. <em>즉시 검색</em>은 AI 없이 관련 노트만 찾습니다.</li>
           <li><strong>노트 스튜디오</strong> — 노트는 <em>읽기 모드</em>로 열립니다. 고치려면 <em>마크다운 원본</em>이나 <em>분할 편집</em>으로 바꾸고 Ctrl+S로 저장. <em>AI 분석·정리</em>로 문서를 요약해 새 노트로 저장할 수 있습니다.</li>
-          <li><strong>지식 그래프</strong> — <em>전체</em>: 볼트 전체 지도(폴더로 묶기, 마우스를 올리면 이웃만 밝게). <em>검색 결과</em>: 질문을 가운데 두고 관련 노트만 — 가까울수록 관련이 큽니다. AI 답변의 [🕸️ 그래프]로도 열립니다. <em>태그·링크 모음</em>: 태그나 링크를 우클릭 → "문서 그래프"로 그 태그가 달린 문서 / 그 링크로 이어진 문서만 따로. <em>대화</em>: 대화 하나를 가운데에, 질문들(Q1…)과 각 질문이 인용한 노트 — 여러 질문이 인용한 노트일수록 크고 선이 많습니다(질문 점을 누르면 그 질문으로). 점을 누르면 카드, 두 번 누르면 노트 열기, 휠로 확대.</li>
-          <li><strong>환경설정</strong> — 노트 폴더, AI 공급자·모델·키, 임베딩, 화면 설정.</li>
+          <li><strong>지식 그래프</strong> — <em>전체</em>: 볼트 전체 지도(폴더로 묶기, 마우스를 올리면 이웃만 밝게). <em>검색 결과</em>: 질문을 가운데 두고 관련 노트만 — 가까울수록 관련이 큽니다. AI 답변의 [🕸️ 그래프]로도 열립니다. <em>태그·링크 모음</em>: 태그나 링크를 우클릭 → "문서 그래프"로 그 태그가 달린 문서 / 그 링크로 이어진 문서만 따로. <em>대화</em>: 대화 하나를 가운데에, 질문들(Q1…)과 각 질문이 인용한 노트 — 여러 질문이 인용한 노트일수록 크고 선이 많습니다(질문 점을 누르면 그 질문으로). 점을 누르면 카드, 두 번 누르면 노트 열기, 휠로 확대. <strong>점 우클릭</strong>: <em>이 문서 위주로 보기</em>(그 문서를 가운데에, 링크로 이어진 문서 + 내용이 비슷한 문서 + 같은 폴더 문서) · 폴더 점은 <em>이 폴더 문서만 보기</em>.</li>
+          <li><strong>환경설정</strong> — 노트 폴더, AI 공급자·모델·키(모델 칸을 누르면 그 키로 실제로 답하는 모델 목록), 임베딩, 화면 설정(버튼 모양: 아이콘 + 이름 / 아이콘만).</li>
         </ul>
         <h3>AI 연결</h3>
         <ul>
@@ -1427,25 +1416,33 @@
     let graphAnimFrame = null;
 
     const DEFAULT_SYSTEM_PROMPT =
-      "당신은 사용자의 개인 Obsidian 마크다운 볼트(지식 베이스)를 완벽히 이해하는 AI 지식 파트너입니다. " +
+      "당신은 사용자의 개인 Hearth 볼트(지식 베이스)를 완벽히 이해하는 AI 지식 파트너입니다. " +
       "제공된 노트 문맥(Context)과 [[위키링크]], #태그 맥락을 근거로 정확하고 구조화된 한국어로 답변하세요. " +
       "답변에는 참조한 노트의 출처([노트제목 > 섹션])를 자연스럽게 명시하고, 문맥에 없는 내용은 추측하지 말고 솔직히 안내하세요.";
 
     // =========================================================================
     // 1. 테마 & 토스트 유틸리티
     // =========================================================================
+    // 버튼 이름 보이기/숨기기 (설정 '버튼 모양'). 바꾸면 바로 보이고, 저장해야 다음에도 유지된다
+    function applyButtonLabels(on) {
+      document.body.classList.toggle('icons-only', !on);
+      try { localStorage.setItem('hearth_icons_only', on ? '0' : '1'); } catch (_) {}   // 켤 때 깜빡이지 않게 먼저 적용
+      if (activeMainTab === 'graph') setTimeout(() => { sizeGraphCanvas(); drawKnowledgeGraph(); }, 50);
+    }
+
     function initTheme() {
-      const saved = localStorage.getItem('obsidian_rag_theme') || 'dark';
+      try { if (localStorage.getItem('hearth_icons_only') === '1') document.body.classList.add('icons-only'); } catch (_) {}
+      const saved = localStorage.getItem('hearth_theme') || localStorage.getItem('obsidian_rag_theme') || 'dark';   // 예전 저장 이름도 읽는다
       document.documentElement.setAttribute('data-theme', saved);
-      document.getElementById('themeToggleBtn').innerText = saved === 'dark' ? '🌙' : '☀️';
+      document.getElementById('themeIcon').innerText = saved === 'dark' ? '🌙' : '☀️';
     }
 
     function toggleTheme() {
       const current = document.documentElement.getAttribute('data-theme') || 'dark';
       const next = current === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', next);
-      localStorage.setItem('obsidian_rag_theme', next);
-      document.getElementById('themeToggleBtn').innerText = next === 'dark' ? '🌙' : '☀️';
+      localStorage.setItem('hearth_theme', next);
+      document.getElementById('themeIcon').innerText = next === 'dark' ? '🌙' : '☀️';
       if (activeMainTab === 'graph') drawKnowledgeGraph();
     }
 
@@ -1506,7 +1503,7 @@
       body = body.replace(/```([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)```/g, (_, lang, code) => {
         const idx = codeBlocks.length;
         codeBlocks.push(
-          `<pre><div class="flex items-center justify-between text-[10px] text-slate-400 pb-1.5 mb-1.5 border-b border-slate-800"><span>${escapeHtml(lang || 'code')}</span></div><code>${escapeHtml(code.trimEnd())}</code></pre>`
+          `<pre><div class="flex items-center justify-between text-[0.625rem] text-slate-400 pb-1.5 mb-1.5 border-b border-slate-800"><span>${escapeHtml(lang || 'code')}</span></div><code>${escapeHtml(code.trimEnd())}</code></pre>`
         );
         return `@@CODEBLOCK_${idx}@@`;
       });
@@ -1754,6 +1751,8 @@
 
       if (tab === 'graph') {
         initGraphSimulation();
+      } else if (tab === 'settings') {
+        autoLoadModels();
       } else if (tab === 'note' && autoLoadFirstNote && !currentNoteDetail && !isLoadingNote) {
         openStartNote();
       }
@@ -1791,6 +1790,7 @@
         keyStatus = statusData.keys || {};
         serverDefaultSystemPrompt = statusData.default_system_prompt || '';
         if (!fontScaleApplied) { applyFontScale(parseFloat(appSettings.font_scale) || 1); fontScaleApplied = true; }
+        applyButtonLabels(appSettings.button_labels !== false);
 
         const embedBadge = document.getElementById('headerEmbedBadge');
         const embedLabelMap = {
@@ -1842,7 +1842,7 @@
       }
 
       if (!allTags.length) {
-        container.innerHTML = '<span class="text-[11px] text-mut">등록된 #태그 없음</span>';
+        container.innerHTML = '<span class="text-[0.6875rem] text-mut">등록된 #태그 없음</span>';
         return;
       }
 
@@ -1856,7 +1856,7 @@
             oncontextmenu="tagMenu(event, decodeURIComponent('${encoded}'))"
             class="tag-chip ${isActive ? 'active' : ''}"
           >
-            <label class="cursor-pointer">#${escapeHtml(t.name)} <span class="ml-1 opacity-75 font-mono text-[10px]">${t.count}</span></label>
+            <label class="cursor-pointer">#${escapeHtml(t.name)} <span class="ml-1 opacity-75 font-mono text-[0.625rem]">${t.count}</span></label>
           </button>
         `;
       }).join('');
@@ -2010,7 +2010,7 @@
         out.push(`
           <div class="tree-row ${isSel ? 'active' : ''}" data-note="${escapeHtml(n.rel_path)}" onclick="openNoteByTitleOrPath(decodeURIComponent('${enc}'))" oncontextmenu="noteRowMenu(event, decodeURIComponent('${enc}'))" title="${escapeHtml(n.rel_path)}${n.preview ? '\n\n' + escapeHtml(n.preview.slice(0, 160)) : ''}">
             <span class="tree-caret"></span>
-            ${fmt.label === 'MD' ? '<span class="shrink-0 text-[11px]">📄</span>' : `<span class="fmt-dot ${fmt.cls}">${escapeHtml(fmt.label)}</span>`}
+            ${fmt.label === 'MD' ? '<span class="shrink-0 text-[0.6875rem]">📄</span>' : `<span class="fmt-dot ${fmt.cls}">${escapeHtml(fmt.label)}</span>`}
             <span class="flex-1 truncate">${escapeHtml(n.title)}</span>
           </div>`);
       }
@@ -2095,11 +2095,11 @@
       return `
         <div class="tree-row !items-start flex-col !gap-0" onclick="revealLink('${list}', ${idx})" oncontextmenu="linkRowMenu(event, '${list}', ${idx})"
              title="${escapeHtml(it.source)}&#10;누르면 그 자리로 · 우클릭 메뉴">
-          <div class="flex items-center gap-1 w-full min-w-0 text-[12px]">
-            <span class="shrink-0 text-[11px]">${it.kind === 'link' ? '🔗' : '#'}</span>${quote}${dest}
+          <div class="flex items-center gap-1 w-full min-w-0 text-[0.75rem]">
+            <span class="shrink-0 text-[0.6875rem]">${it.kind === 'link' ? '🔗' : '#'}</span>${quote}${dest}
             ${it.ts ? `<span class="tree-meta ml-auto pl-1">${shortTime(it.ts)}</span>` : ''}
           </div>
-          ${showSource ? `<div class="text-[10px] text-mut truncate w-full pl-4">${escapeHtml(it.source_title)}</div>` : ''}
+          ${showSource ? `<div class="text-[0.625rem] text-mut truncate w-full pl-4">${escapeHtml(it.source_title)}</div>` : ''}
         </div>`;
     }
     function renderSidebarLinks() {
@@ -2111,11 +2111,11 @@
       document.getElementById('linkCountBadge').innerText = linkData.recent.length + linkData.others.length;
       const rows = [];
       if (recent.length) {
-        rows.push('<div class="px-3 pt-1 pb-0.5 text-[10px] font-semibold text-mut">최근 만든 링크</div>');
+        rows.push('<div class="px-3 pt-1 pb-0.5 text-[0.625rem] font-semibold text-mut">최근 만든 링크</div>');
         rows.push(...recent.map(([it, i]) => linkRowHtml(it, i, 'recent', true)));
       }
       if (others.length) {
-        rows.push(`<div class="px-3 pt-2 pb-0.5 text-[10px] font-semibold text-mut">${recent.length ? '그 밖의 링크' : '링크'} (문서별)</div>`);
+        rows.push(`<div class="px-3 pt-2 pb-0.5 text-[0.625rem] font-semibold text-mut">${recent.length ? '그 밖의 링크' : '링크'} (문서별)</div>`);
         const byDoc = new Map();
         for (const [it, i] of others) {
           if (!byDoc.has(it.source)) byDoc.set(it.source, []);
@@ -2126,7 +2126,7 @@
           const enc = encodeURIComponent(src);
           rows.push(`
             <div class="tree-row ${open ? 'open' : ''}" onclick="toggleLinkDoc(decodeURIComponent('${enc}'))" oncontextmenu="linkDocMenu(event, decodeURIComponent('${enc}'))" title="${escapeHtml(src)}">
-              <span class="tree-caret">▸</span><span class="shrink-0 text-[11px]">📄</span>
+              <span class="tree-caret">▸</span><span class="shrink-0 text-[0.6875rem]">📄</span>
               <span class="flex-1 truncate">${escapeHtml(items[0][0].source_title)}</span><span class="tree-meta">${items.length}</span>
             </div>`);
           if (open) rows.push(`<div class="tree-children">${items.map(([it, i]) => linkRowHtml(it, i, 'others', false)).join('')}</div>`);
@@ -2298,7 +2298,7 @@
             <div class="tree-row tree-q" onclick="pickedChatId = '${c.id}'; openChat('${c.id}', ${x.index})" oncontextmenu="questionRowMenu(event, '${c.id}', ${x.index})" title="${escapeHtml(x.text)} (우클릭: 이 질문의 그래프 등)">
               <span class="q-mark">${x.mode === 'search' ? '🔍' : 'Q'}</span>
               <span class="flex-1 truncate">${escapeHtml(x.text)}</span>
-            </div>`).join('') : '<div class="px-3 py-1 text-[11px] text-mut">아직 질문이 없습니다</div>'}</div>`);
+            </div>`).join('') : '<div class="px-3 py-1 text-[0.6875rem] text-mut">아직 질문이 없습니다</div>'}</div>`);
         }
       }
       if (!rows.length) {
@@ -2544,7 +2544,7 @@
         ragBtn.className = 'px-3 py-1 rounded-lg text-xs font-semibold transition bg-violet-600 text-white shadow';
         searchBtn.className = 'px-3 py-1 rounded-lg text-xs font-semibold transition text-sec hover:text-white';
         sendLabel.innerText = '질문하기';
-        input.placeholder = 'Obsidian 노트에 대해 질문하세요... (Enter 전송, Shift+Enter 줄바꿈)';
+        input.placeholder = 'Hearth 노트에 대해 질문하세요... (Enter 전송, Shift+Enter 줄바꿈)';
       } else {
         searchBtn.className = 'px-3 py-1 rounded-lg text-xs font-semibold transition bg-teal-600 text-white shadow';
         ragBtn.className = 'px-3 py-1 rounded-lg text-xs font-semibold transition text-sec hover:text-white';
@@ -2582,7 +2582,7 @@
         const encodedPath = encodeURIComponent(targetPath);
         // 점수는 서버가 0~100(%)으로 보낸다
         const scorePct = typeof s.score === 'number' ? `${Math.round(s.score)}%` : '';
-        const tagsList = (s.tags || '').split(',').filter(Boolean).map(t => `<span class="text-[10px] text-teal-400 font-mono">#${escapeHtml(t)}</span>`).join(' ');
+        const tagsList = (s.tags || '').split(',').filter(Boolean).map(t => `<span class="text-[0.625rem] text-teal-400 font-mono">#${escapeHtml(t)}</span>`).join(' ');
         return `
           <div
             onclick="openNoteByTitleOrPath(decodeURIComponent('${encodedPath}'))"
@@ -2592,14 +2592,14 @@
               <div class="flex items-center gap-1.5 truncate">
                 <span class="text-xs">📄</span>
                 <strong class="text-xs font-semibold group-hover:text-violet-400 transition truncate">${escapeHtml(s.title || s.file_name)}</strong>
-                <span class="text-[11px] text-violet-400 truncate">› ${escapeHtml(s.header_path || '본문')}</span>
+                <span class="text-[0.6875rem] text-violet-400 truncate">› ${escapeHtml(s.header_path || '본문')}</span>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
-                ${scorePct ? `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-400">관련도 ${scorePct}</span>` : ''}
-                <span class="text-[10px] text-sec">열기 →</span>
+                ${scorePct ? `<span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-400">관련도 ${scorePct}</span>` : ''}
+                <span class="text-[0.625rem] text-sec">열기 →</span>
               </div>
             </div>
-            ${s.snippet ? `<p class="text-[11px] text-sec line-clamp-2 mt-1">${escapeHtml(s.snippet)}</p>` : ''}
+            ${s.snippet ? `<p class="text-[0.6875rem] text-sec line-clamp-2 mt-1">${escapeHtml(s.snippet)}</p>` : ''}
             ${tagsList ? `<div class="mt-1 flex flex-wrap gap-1">${tagsList}</div>` : ''}
           </div>
         `;
@@ -2608,7 +2608,7 @@
         <div class="mt-4 pt-3.5 border-t border-[var(--border-subtle)]">
           <div class="text-xs font-bold text-sec mb-2 flex items-center justify-between">
             <span>📚 참고한 노트 (누르면 노트 스튜디오에서 열기)</span>
-            <span class="font-mono text-[11px] text-teal-400">${sources.length}개 조각</span>
+            <span class="font-mono text-[0.6875rem] text-teal-400">${sources.length}개 조각</span>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${cards}</div>
         </div>
@@ -2624,7 +2624,7 @@
       if (role === 'user') {
         wrapper.innerHTML = `
           <div class="btn-primary rounded-2xl rounded-br-sm px-4 py-3 max-w-xl shadow-md">
-            <div class="text-[10px] opacity-80 mb-0.5 font-medium">${modeUsed === 'search' ? '🔍 검색어' : '💬 나의 질문'}</div>
+            <div class="text-[0.625rem] opacity-80 mb-0.5 font-medium">${modeUsed === 'search' ? '🔍 검색어' : '💬 나의 질문'}</div>
             <div class="text-sm whitespace-pre-wrap leading-relaxed">${escapeHtml(content)}</div>
           </div>
         `;
@@ -2635,10 +2635,10 @@
               <div class="flex items-center gap-2 min-w-0">
                 <span class="w-6 h-6 rounded-lg bg-violet-500/20 text-violet-400 flex items-center justify-center text-xs">✨</span>
                 <span class="text-xs font-bold">${modeUsed === 'search' ? '검색 결과' : 'AI 답변'}</span>
-                <span data-role="status" class="text-[11px] text-sec truncate"></span>
+                <span data-role="status" class="text-[0.6875rem] text-sec truncate"></span>
               </div>
-              <button data-role="graph" onclick="showAnswerGraph(this)" class="${sources && sources.length ? '' : 'hidden'} text-[11px] text-sec hover:text-[var(--text-primary)] shrink-0 mr-2" title="이 답이 참고한 노트를 그래프로">🕸️ 그래프</button>
-              <button data-role="copy" onclick="copyTextToClipboard(this)" data-raw="${encodeURIComponent(content)}" class="text-[11px] text-sec hover:text-[var(--text-primary)] shrink-0">
+              <button data-role="graph" onclick="showAnswerGraph(this)" class="${sources && sources.length ? '' : 'hidden'} text-[0.6875rem] text-sec hover:text-[var(--text-primary)] shrink-0 mr-2" title="이 답이 참고한 노트를 그래프로">🕸️ 그래프</button>
+              <button data-role="copy" onclick="copyTextToClipboard(this)" data-raw="${encodeURIComponent(content)}" class="text-[0.6875rem] text-sec hover:text-[var(--text-primary)] shrink-0">
                 📋 복사
               </button>
             </div>
@@ -2754,7 +2754,7 @@
               const bits = [];
               if (ev.search_query) bits.push(`이렇게 찾았어요: <span class="text-violet-300">${escapeHtml(ev.search_query)}</span>`);
               if (ev.reranked) bits.push('AI가 찾은 조각의 순위를 다시 매김');
-              howFound = bits.length ? `<div class="text-[11px] text-sec mb-1.5">🔎 ${bits.join(' · ')}</div>` : '';
+              howFound = bits.length ? `<div class="text-[0.6875rem] text-sec mb-1.5">🔎 ${bits.join(' · ')}</div>` : '';
               status.textContent = '⏳ 답을 쓰는 중...';
               body.innerHTML = '<div class="text-xs text-sec">⏳ AI가 답을 쓰고 있습니다...</div>';
             }
@@ -2852,7 +2852,7 @@
         const fmt = getDocFormatBadge(detail.ext || detail.file_name);
         if (fmtBadge) {
           fmtBadge.innerText = fmt.label;
-          fmtBadge.className = `px-2 py-0.5 rounded font-mono text-[10px] font-bold border ${fmt.cls}`;
+          fmtBadge.className = `px-2 py-0.5 rounded font-mono text-[0.625rem] font-bold border ${fmt.cls}`;
         }
 
         const binBar = document.getElementById('binaryDocNoticeBar');
@@ -2898,7 +2898,7 @@
       const fmtBadge = document.getElementById('noteFormatBadge');
       if (fmtBadge) {
         fmtBadge.innerText = 'MD';
-        fmtBadge.className = 'px-2 py-0.5 rounded font-mono text-[10px] font-bold border bg-violet-500/20 text-violet-300 border-violet-500/30';
+        fmtBadge.className = 'px-2 py-0.5 rounded font-mono text-[0.625rem] font-bold border bg-violet-500/20 text-violet-300 border-violet-500/30';
       }
       const binBar = document.getElementById('binaryDocNoticeBar');
       if (binBar) binBar.classList.add('hidden');
@@ -2995,7 +2995,7 @@
               class="app-elevated hover:border-violet-500/50 border rounded-xl p-2.5 cursor-pointer transition"
             >
               <div class="text-xs font-semibold text-violet-300">📄 ${escapeHtml(b.title)}</div>
-              <div class="text-[11px] text-sec line-clamp-2 mt-0.5">${escapeHtml(b.preview || '')}</div>
+              <div class="text-[0.6875rem] text-sec line-clamp-2 mt-0.5">${escapeHtml(b.preview || '')}</div>
             </div>
           `;
         }).join('');
@@ -3010,11 +3010,11 @@
       } else {
         chunkList.innerHTML = chunks.map((c, idx) => `
           <div class="app-elevated border rounded-xl p-2.5 space-y-1">
-            <div class="flex items-center justify-between text-[11px]">
+            <div class="flex items-center justify-between text-[0.6875rem]">
               <span class="font-semibold text-teal-400 truncate">#${idx + 1} ${escapeHtml(c.header_path || '본문')}</span>
-              <span class="font-mono text-[10px] text-mut shrink-0">${(c.text || '').length}자</span>
+              <span class="font-mono text-[0.625rem] text-mut shrink-0">${(c.text || '').length}자</span>
             </div>
-            <div class="text-[11px] text-sec line-clamp-3 font-mono leading-relaxed">${escapeHtml(c.text || '')}</div>
+            <div class="text-[0.6875rem] text-sec line-clamp-3 font-mono leading-relaxed">${escapeHtml(c.text || '')}</div>
           </div>
         `).join('');
       }
@@ -3089,7 +3089,7 @@
       const hasMemo = allNotes.some(x => x.companion_of === path);
       const ok = await appConfirm({
         title: `'${n.title}' 문서를 삭제할까요?`,
-        body: `<div class="font-mono text-[11px] text-mut mb-2">${escapeHtml(path)}</div>
+        body: `<div class="font-mono text-[0.6875rem] text-mut mb-2">${escapeHtml(path)}</div>
                Windows <strong>휴지통</strong>으로 옮깁니다. 휴지통에서 되살릴 수 있습니다.
                ${hasMemo ? '<br>이 문서에 건 <strong>연결 메모</strong>도 함께 옮깁니다.' : ''}
                ${n.is_binary ? '<br><span class="text-amber-400">원본 ' + escapeHtml((n.format || n.ext || '').toString().toUpperCase()) + ' 파일이 볼트에서 사라집니다.</span>' : ''}`,
@@ -3659,6 +3659,40 @@
       showSetGraph(`🔗 ${target ? target.title : name}`, out, () => showLinkSetGraph(name));
     }
 
+    // 문서 하나를 가운데에: 링크로 이어진 문서 + 내용이 비슷한 문서(검색 모델) + 같은 폴더 문서 몇 개
+    async function showDocFocusGraph(rel) {
+      const me = allNotes.find(n => n.rel_path === rel);
+      if (!me) { showToast('그 문서를 찾지 못했습니다.', 'warn'); return; }
+      const out = [];
+      const add = (rp, note, score) => {
+        if (out.some(x => x.rel_path === rp)) return;
+        const n = allNotes.find(x => x.rel_path === rp);
+        if (!n || n.companion_of) return;
+        out.push({ rel_path: rp, title: n.title, score, tags: (n.tags || []).join(','), note });
+      };
+      add(rel, '이 문서', 100);
+      const edges = graphData.edges || [];
+      edges.filter(e => e.target === rel).forEach(e => add(e.source, '← 링크함', 97));
+      edges.filter(e => e.source === rel).forEach(e => add(e.target, '링크됨 →', 97));
+      let similar = [];
+      try { similar = (await (await fetch(`/api/notes/similar?path=${encodeURIComponent(rel)}&k=15`)).json()).results || []; } catch (_) {}
+      similar.forEach((s, i) => add(s.rel_path, `비슷한 내용 ${i + 1}위`, 95 - i * 3));   // 문서끼리 유사도는 다 높게 몰려 있어 순위로 보여 준다
+      const dir = p => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+      allNotes.filter(n => !n.companion_of && n.rel_path !== rel && dir(n.rel_path) === dir(rel))
+        .sort((a, b) => (b.modified_at || '').localeCompare(a.modified_at || '')).slice(0, 6)
+        .forEach((n, i) => add(n.rel_path, '같은 폴더', 20 - i));
+      out.sort((a, b) => b.score - a.score);
+      showSetGraph(`🎯 ${me.title}`, out, () => showDocFocusGraph(rel));
+      if (out.length <= 1) showToast('이어진 문서·비슷한 문서를 찾지 못했습니다(아직 색인 중이면 잠시 뒤 다시).', 'info');
+    }
+    // 폴더 하나의 문서만(최근 수정 순)
+    function showFolderSetGraph(path, label) {
+      const docs = allNotes.filter(n => !n.companion_of && n.rel_path.startsWith(path + '/'))
+        .sort((a, b) => (b.modified_at || '').localeCompare(a.modified_at || ''));
+      showSetGraph(`📁 ${label || path}`, docs.map((n, i) => ({ rel_path: n.rel_path, title: n.title, score: 100 - i * 0.01, tags: (n.tags || []).join(','), note: n.rel_path.slice(path.length + 1) })),
+                   () => showFolderSetGraph(path, label));
+    }
+
     function tagMenu(e, tag) {
       showCtxMenu(e, [
         { icon: '#', label: activeTagFilter === tag ? '태그 거르기 해제' : `#${tag} 태그로 거르기`, run: () => setActiveTagFilter(tag) },
@@ -3938,7 +3972,7 @@
         // 평소엔 안 보이던 이름은 강조될 때만 서서히 나타난다
         if (!always && (p.hl || 0) < 0.05) continue;
         if (filterQ && !matches(p)) continue;
-        const fs = (p.kind === 'query' ? 14 : p.kind === 'folder' ? 12 : 11) / Math.max(0.75, sc);
+        const fs = (p.kind === 'query' ? 14 : p.kind === 'folder' ? 12 : 11) * (appSettings.font_scale || 1) / Math.max(0.75, sc);
         ctx.font = `${p.kind === 'note' ? 400 : 600} ${fs}px Inter, "Noto Sans KR", sans-serif`;
         ctx.globalAlpha = always ? (p.kind !== 'note' ? 1 : 0.8 + 0.2 * (p.hl || 0)) : p.hl;
         ctx.fillStyle = p.kind === 'folder' ? groupColor(p.group) : p.kind === 'question' ? accent : textColor;
@@ -4046,6 +4080,29 @@
         isPanningGraph = false;
       });
 
+      // 우클릭: 점 메뉴 (문서 위주로 보기 등). 빈 곳은 아무것도 안 함(우클릭 끌기 = 화면 이동)
+      canvas.addEventListener('contextmenu', (e) => {
+        const pt = toWorld(e.clientX, e.clientY);
+        const hit = findNodeAt(pt.x, pt.y);
+        if (!hit || DS.eatMenu) return;
+        const enc = s => encodeURIComponent(s);
+        if (hit.kind === 'note') {
+          showCtxMenu(e, [
+            { icon: '🎯', label: '이 문서 위주로 보기', run: () => showDocFocusGraph(hit.id) },
+            { icon: '📄', label: '노트 열기', run: () => openNoteByTitleOrPath(hit.id, true) },
+            { icon: '🔗', label: '링크로 이어진 문서만', run: () => showLinkSetGraph(hit.id) },
+            { icon: '📂', label: '탐색기에서 보기', run: () => { toggleSidebar(true); toggleSideSection('notes', true); revealNoteInSidebar(hit.id); } },
+            '-',
+            { icon: '💬', label: 'AI에게 이 문서 묻기', run: () => { selectGraphNode(hit); askSelectedGraphNote(); } },
+          ]);
+        } else if (hit.kind === 'folder') {
+          showCtxMenu(e, [
+            { icon: '🎯', label: '이 폴더 문서만 보기', run: () => showFolderSetGraph(hit.path, hit.label) },
+            { icon: '📂', label: '탐색기에서 보기', run: () => { toggleSidebar(true); toggleSideSection('notes', true); revealFolderInSidebar(hit.path); } },
+          ]);
+        }
+      });
+
       canvas.addEventListener('dblclick', (e) => {
         const pt = toWorld(e.clientX, e.clientY);
         const hit = findNodeAt(pt.x, pt.y);
@@ -4148,12 +4205,14 @@
       'ai_scroll',
       'font_scale',
       'note_start_mode',
+      'button_labels',
       'drag_scroll',
       'drag_scroll_speed'
     ];
 
     const BOOLEAN_SETTING_KEYS = new Set([
-      'query_rewrite'
+      'query_rewrite',
+      'button_labels'
     ]);
 
     const FLOAT_SETTING_KEYS = new Set([
@@ -4196,22 +4255,142 @@
     function updateProviderSections() {
       const p = document.getElementById('set_llm_provider').value;
       document.querySelectorAll('.provider-box').forEach(el => el.classList.toggle('hidden', el.dataset.provider !== p));
+      if (activeMainTab === 'settings') autoLoadModels();
     }
 
-    async function loadProviderModels(provider) {
+    // ---------- 모델 고르기: 모델 칸을 누르면 쓸 수 있는 모델 전체가 보인다(입력해 거르기, 이름을 직접 써도 됨) ----------
+    // 예전엔 브라우저 datalist라 지금 값('gemini-2.5-flash')과 맞는 이름만 보여, 다른 모델은 이름을 직접 쳐야 했다.
+    // Gemini 목록은 서버가 하나씩 짧게 물어 실제로 답하는 모델만 준다(은퇴한 모델·대화용이 아닌 모델은 빠짐).
+    const modelCache = {};     // 공급자 → 모델 목록
+    const modelLoading = {};   // 공급자 → 불러오는 중
+    let modelPick = null;      // 열린 목록 상자 {input, provider, el, items, idx}
+
+    function setModelStatus(provider, text) {
+      const el = document.getElementById(`modelStatus_${provider}`);
+      if (el) el.innerText = text;
+    }
+
+    async function loadProviderModels(provider, quiet = false) {
+      if (provider === 'openai') {
+        if (modelLoading.openai) return;
+        modelLoading.openai = true;
+        setModelStatus('openai', '· ⏳ 불러오는 중…');
+        if (modelPick && modelPick.provider === 'openai') renderModelPicker();
+        try { await fetchCloudModels(!quiet); } finally {
+          modelLoading.openai = false;
+          if (!modelCache.openai) setModelStatus('openai', '· 목록을 받지 못함(주소·키 확인)');
+          if (modelPick && modelPick.provider === 'openai') renderModelPicker();
+        }
+        return;
+      }
+      if (modelLoading[provider]) return;
+      modelLoading[provider] = true;
+      setModelStatus(provider, provider === 'gemini' ? '⏳ 쓸 수 있는 모델을 확인하는 중… (처음엔 몇 초)' : '⏳ 불러오는 중…');
+      if (modelPick && modelPick.provider === provider) renderModelPicker();
       const payload = collectSettingsForm();
       try {
         const res = await fetch('/api/models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider, settings: payload }) });
         const data = await res.json();
         const models = data.models || [];
-        const dl = document.getElementById(`modelList_${provider}`);
-        if (dl) dl.innerHTML = models.map(m => `<option value="${escapeHtml(m)}"></option>`).join('');
+        if (models.length) modelCache[provider] = models; else delete modelCache[provider];
         const input = document.getElementById(`set_${provider}_model`);
         if (input && models.length && !input.value.trim()) input.value = models[0];
-        showToast(models.length ? `모델 ${models.length}개 — 모델 칸을 누르면 목록이 나옵니다.` : (data.message || '모델 목록을 받지 못했습니다.'), models.length ? 'success' : 'warn');
+        const cur = (input?.value || '').trim();
+        setModelStatus(provider, !models.length ? (data.message || '모델 목록을 받지 못했습니다.')
+          : `쓸 수 있는 모델 ${models.length}개` + (cur && !models.includes(cur) ? ` · 지금 모델(${cur})은 목록에 없습니다` : ''));
+        if (!quiet) showToast(models.length ? `모델 ${models.length}개 — 모델 칸을 누르면 목록이 나옵니다.` : (data.message || '모델 목록을 받지 못했습니다.'), models.length ? 'success' : 'warn');
       } catch (err) {
-        showToast(`모델 목록 오류: ${err}`, 'error');
+        setModelStatus(provider, `목록 오류: ${err}`);
+        if (!quiet) showToast(`모델 목록 오류: ${err}`, 'error');
+      } finally {
+        modelLoading[provider] = false;
+        if (modelPick && modelPick.provider === provider) renderModelPicker();
       }
+    }
+
+    // 설정 화면을 열거나 공급자를 바꾸면 그 공급자의 목록을 조용히 받아 둔다
+    function autoLoadModels() {
+      const p = document.getElementById('set_llm_provider')?.value;
+      if (['gemini', 'anthropic', 'openrouter', 'ollama', 'openai'].includes(p) && !modelCache[p]) loadProviderModels(p, true);
+    }
+
+    function openModelPicker(input) {
+      closeModelPicker();
+      const provider = input.dataset.modelPicker;
+      const el = document.createElement('div');
+      el.className = 'model-picker border rounded-lg py-1';
+      const r = input.getBoundingClientRect();
+      const below = window.innerHeight - r.bottom > 220;
+      Object.assign(el.style, { position: 'fixed', left: `${r.left}px`, minWidth: `${r.width}px`, maxWidth: '420px', maxHeight: '260px', overflowY: 'auto', zIndex: 9999,
+        ...(below ? { top: `${r.bottom + 4}px` } : { bottom: `${window.innerHeight - r.top + 4}px` }) });
+      el.addEventListener('mousedown', e => {   // 고르기(입력칸 초점은 그대로)
+        e.preventDefault();
+        const row = e.target.closest('[data-i]');
+        if (row) pickModel(Number(row.dataset.i));
+      });
+      document.body.appendChild(el);
+      modelPick = { input, provider, el, items: [], idx: -1, filter: '' };
+      renderModelPicker();
+      if (!modelCache[provider]) loadProviderModels(provider, true);
+    }
+    function renderModelPicker() {
+      if (!modelPick) return;
+      const { el, provider, input, filter } = modelPick;
+      const all = modelCache[provider];
+      if (!all) {
+        el.innerHTML = `<div class="px-3 py-2 text-xs text-sec">${modelLoading[provider] ? '⏳ 쓸 수 있는 모델을 확인하는 중…' : '목록을 받지 못했습니다. 키를 확인하거나 이름을 직접 쓰세요.'}</div>`;
+        return;
+      }
+      const items = filter ? all.filter(m => m.toLowerCase().includes(filter.toLowerCase())) : all;
+      modelPick.items = items;
+      if (modelPick.idx >= items.length) modelPick.idx = items.length - 1;
+      el.innerHTML = items.length
+        ? items.map((m, i) => `<div class="model-pick-row ${m === input.value.trim() ? 'cur' : ''} ${i === modelPick.idx ? 'hi' : ''}" data-i="${i}"><span class="w-3 shrink-0">${m === input.value.trim() ? '✓' : ''}</span>${escapeHtml(m)}</div>`).join('')
+        : `<div class="px-3 py-2 text-xs text-sec">맞는 모델이 없습니다 — 쓴 이름 그대로 저장됩니다.</div>`;
+      el.querySelector('.hi')?.scrollIntoView({ block: 'nearest' });
+      // 창 오른쪽 밖으로 나가지 않게(좁은 창에선 입력칸이 오른쪽 끝에 있다)
+      const left = Math.max(8, Math.min(input.getBoundingClientRect().left, window.innerWidth - el.offsetWidth - 8));
+      el.style.left = `${left}px`;
+    }
+    function pickModel(i) {
+      const m = modelPick?.items[i];
+      if (!m) return;
+      const changed = modelPick.input.value.trim() !== m;
+      modelPick.input.value = m;
+      const prov = modelPick.provider;
+      setModelStatus(prov, `${prov === 'openai' ? '· ' : ''}쓸 수 있는 모델 ${(modelCache[prov] || []).length}개`);
+      closeModelPicker();
+      if (changed) testLlmConnection();   // 고른 모델이 실제로 답하는지 바로 보여 준다(저장은 따로)
+    }
+    function closeModelPicker() {
+      if (modelPick) modelPick.el.remove();
+      modelPick = null;
+    }
+    function setupModelPickers() {
+      document.querySelectorAll('input[data-model-picker]').forEach(input => {
+        // 열 때 지금 이름을 골라 둔다 — 바로 치면 그 글자로 거르고(가운데에 끼어 쓰이지 않게), 안 치면 그대로
+        input.addEventListener('focus', () => { openModelPicker(input); setTimeout(() => input.select(), 0); });
+        input.addEventListener('click', () => { if (!modelPick || modelPick.input !== input) openModelPicker(input); });
+        input.addEventListener('input', () => {
+          if (!modelPick || modelPick.input !== input) openModelPicker(input);
+          modelPick.filter = input.value.trim();
+          modelPick.idx = -1;
+          renderModelPicker();
+        });
+        input.addEventListener('keydown', e => {
+          if (!modelPick || modelPick.input !== input) return;
+          const n = modelPick.items.length;
+          if (e.key === 'ArrowDown' && n) { e.preventDefault(); modelPick.idx = (modelPick.idx + 1) % n; renderModelPicker(); }
+          else if (e.key === 'ArrowUp' && n) { e.preventDefault(); modelPick.idx = (modelPick.idx - 1 + n) % n; renderModelPicker(); }
+          else if (e.key === 'Enter' && modelPick.idx >= 0) { e.preventDefault(); pickModel(modelPick.idx); }
+          else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeModelPicker(); }
+        });
+        input.addEventListener('blur', () => setTimeout(() => { if (modelPick && modelPick.input === input) closeModelPicker(); }, 120));
+      });
+      // 키를 새로 넣으면 그 키로 다시 확인
+      document.getElementById('key_gemini_api_key')?.addEventListener('change', () => { delete modelCache.gemini; loadProviderModels('gemini', true); });
+      window.addEventListener('resize', closeModelPicker);
+      document.addEventListener('scroll', e => { if (modelPick && !modelPick.el.contains(e.target)) closeModelPicker(); }, true);
     }
 
     let cloudModelsFetchTimer = null;
@@ -4234,6 +4413,8 @@
 
       const fs = document.getElementById('set_font_scale');
       if (fs) fs.value = String(appSettings.font_scale || 1);
+      const fsLabel = document.getElementById('fontScaleValue');
+      if (fsLabel) fsLabel.innerText = `${Math.round((appSettings.font_scale || 1) * 100)}%`;
       document.getElementById('ollamaAltUrls').value = (appSettings.ollama_urls || []).map(x => x.url).filter(Boolean).join('\n');
       KEY_FIELDS.forEach(name => { const el = document.getElementById(`key_${name}`); if (el) el.value = ''; });
       renderKeyStates();
@@ -4256,50 +4437,13 @@
     }
 
     function renderCloudModels(models, recommendedModel = '') {
-      const wrap = document.getElementById('cloudDetectedModels');
-      const badge = document.getElementById('cloudModelCountBadge');
-      const selectEl = document.getElementById('cloudModelSelect');
-      const pillsEl = document.getElementById('cloudModelPills');
-      const modelInput = document.getElementById('set_openai_model');
-
-      if (!wrap || !selectEl || !pillsEl) return;
-      if (!models || !models.length) {
-        wrap.classList.add('hidden');
-        return;
-      }
-
-      currentCloudModelsList = models;
-      wrap.classList.remove('hidden');
-      if (badge) badge.innerText = `${models.length}개`;
-
-      const currentVal = (modelInput?.value || '').trim();
-
-      // 드롭다운 렌더링
-      selectEl.innerHTML = `<option value="">-- 전체 사용 가능 모델 (${models.length}개) 선택 --</option>` +
-        models.map((m, idx) => {
-          const isRec = (recommendedModel && m === recommendedModel) || (!recommendedModel && idx === 0);
-          const selected = m === currentVal ? 'selected' : '';
-          const label = isRec ? `⭐ ${m} (추천)` : m;
-          return `<option value="${escapeHtml(m)}" ${selected}>${escapeHtml(label)}</option>`;
-        }).join('');
-
-      // 추천/상위 모델 빠른 선택 칩 렌더링 (최대 18개 표시)
-      const topModels = models.slice(0, 18);
-      pillsEl.innerHTML = topModels.map((m, idx) => {
-        const isSelected = m === currentVal;
-        const isRec = (recommendedModel && m === recommendedModel) || (!recommendedModel && idx === 0);
-        const activeStyle = isSelected
-          ? 'border-teal-400 bg-teal-500/25 text-teal-200 font-bold ring-1 ring-teal-400/50'
-          : '';
-        return `
-          <button
-            type="button"
-            onclick="selectCloudModel('${escapeHtml(m)}', true)"
-            class="tag-chip ${activeStyle}"
-            title="클릭하여 '${escapeHtml(m)}' 모델로 설정 및 연결 테스트"
-          >${isRec ? '⭐ ' : ''}${escapeHtml(m)}</button>
-        `;
-      }).join('');
+      if (!models || !models.length) return;
+      // 추천 모델을 맨 위로
+      modelCache.openai = recommendedModel ? [recommendedModel, ...models.filter(m => m !== recommendedModel)] : models;
+      currentCloudModelsList = modelCache.openai;
+      const cur = (document.getElementById('set_openai_model')?.value || '').trim();
+      setModelStatus('openai', `· 쓸 수 있는 모델 ${models.length}개` + (cur && !models.includes(cur) ? ` (지금 모델은 목록에 없음)` : ''));
+      if (modelPick && modelPick.provider === 'openai') renderModelPicker();
     }
 
     async function selectCloudModel(modelName, autoTest = true) {
@@ -4499,7 +4643,7 @@
         if (data.ok) {
           box.className = 'rounded-xl p-3 text-xs border border-teal-500/40 bg-teal-500/10 text-teal-300 space-y-1';
           const samples = (data.sample_files || []).length
-            ? `<div class="font-mono text-[11px] opacity-85">샘플 노트: ${data.sample_files.map(escapeHtml).join(', ')}</div>`
+            ? `<div class="font-mono text-[0.6875rem] opacity-85">샘플 노트: ${data.sample_files.map(escapeHtml).join(', ')}</div>`
             : '';
           box.innerHTML = `<div class="font-bold">✅ ${escapeHtml(data.message)}</div>${samples}`;
         } else {
@@ -4536,12 +4680,17 @@
         if (payload.llm_provider === 'openai' && data.models && data.models.length > 0) {
           renderCloudModels(data.models, data.recommended_model || data.models[0]);
         }
-        const dlist = document.getElementById(`modelList_${payload.llm_provider}`);
-        if (dlist && data.models) dlist.innerHTML = data.models.map(m => `<option value="${escapeHtml(m)}"></option>`).join('');
+        if (data.models?.length && ['gemini', 'anthropic', 'openrouter', 'ollama'].includes(payload.llm_provider)) modelCache[payload.llm_provider] = data.models;
+        if (data.models?.length && payload.llm_provider === 'openai' && !modelCache.openai) renderCloudModels(data.models, data.recommended_model);
 
         if (data.ok) {
           box.className = 'rounded-xl p-3 text-xs border border-teal-500/40 bg-teal-500/10 text-teal-300';
-          box.innerHTML = `<div class="font-bold">✅ ${escapeHtml(data.message)}</div>`;
+          // 위쪽 연결 표시는 '저장한' 설정이다 — 시험한 것과 다르면 저장해야 바뀐다고 알리고 바로 저장할 수 있게
+          box.innerHTML = `<div class="font-bold">✅ ${escapeHtml(data.message)}</div>` + (data.unsaved
+            ? `<div class="mt-1.5 flex items-center gap-2 flex-wrap text-[0.6875rem] text-amber-300">
+                 <span>아직 저장하지 않았습니다 — 위쪽 표시는 저장한 설정(${escapeHtml(data.saved_label || '')})입니다.</span>
+                 <button type="button" onclick="saveAllSettings()" class="px-2 py-0.5 rounded bg-violet-500/25 hover:bg-violet-500/40 border border-violet-400/50 text-violet-100 font-semibold">💾 이 설정으로 저장</button>
+               </div>` : '');
 
           // 감지된 Ollama 모델이 있으면 클릭 가능한 칩으로 렌더링
           if (data.models && data.models.length > 0 && payload.llm_provider === 'ollama') {
@@ -4561,12 +4710,12 @@
           const recModel = data.recommended_model || (data.models && data.models[0]) || '';
           const quickSwitchHtml = (payload.llm_provider === 'openai' && recModel)
             ? `<div class="pt-1 flex items-center gap-2 flex-wrap">
-                 <span class="text-[11px] text-teal-300 font-semibold">💡 API 키는 정상입니다! 위 목록에서 모델을 클릭하거나:</span>
-                 <button type="button" onclick="selectCloudModel('${escapeHtml(recModel)}', true)" class="px-2.5 py-1 rounded-lg bg-teal-500/20 hover:bg-teal-500/30 border border-teal-400/50 text-teal-200 font-mono text-[11px] font-bold">
+                 <span class="text-[0.6875rem] text-teal-300 font-semibold">💡 API 키는 정상입니다! 위 목록에서 모델을 클릭하거나:</span>
+                 <button type="button" onclick="selectCloudModel('${escapeHtml(recModel)}', true)" class="px-2.5 py-1 rounded-lg bg-teal-500/20 hover:bg-teal-500/30 border border-teal-400/50 text-teal-200 font-mono text-[0.6875rem] font-bold">
                    ✨ 추천 모델(${escapeHtml(recModel)})로 즉시 전환 및 재테스트
                  </button>
                </div>`
-            : `<div class="text-[11px] mt-1 opacity-85">AI가 연결되지 않아도 검색과 노트 원문 요약은 그대로 됩니다.</div>`;
+            : `<div class="text-[0.6875rem] mt-1 opacity-85">AI가 연결되지 않아도 검색과 노트 원문 요약은 그대로 됩니다.</div>`;
 
           box.innerHTML = `
             <div class="font-bold">⚠️ ${escapeHtml(data.message)}</div>
@@ -4727,7 +4876,9 @@
       document.documentElement.style.fontSize = `${16 * v}px`;
       appSettings.font_scale = v;
       const fs = document.getElementById('set_font_scale');
-      if (fs && [...fs.options].some(o => parseFloat(o.value) === v)) fs.value = String(v);
+      if (fs) fs.value = String(v);
+      const label = document.getElementById('fontScaleValue');
+      if (label) label.innerText = `${Math.round(v * 100)}%`;
       if (activeMainTab === 'graph') drawKnowledgeGraph();
     }
     let fontSaveTimer = null;
@@ -4752,6 +4903,7 @@
       { name: '화면: 지식 그래프 (전체)', key: '3', run: () => { switchMainTab('graph'); setGraphMode('all'); } },
       { name: '지식 그래프: 검색 결과만 보기', run: () => { switchMainTab('graph'); setGraphMode('search'); document.getElementById('graphQueryInput').focus(); } },
       { name: '지식 그래프: 지금 대화에서 인용된 노트', run: () => currentChatId ? showChatGraph(currentChatId) : (switchMainTab('graph'), setGraphMode('chat')) },
+      { name: '지식 그래프: 지금 노트 위주로 보기 (링크·비슷한 내용)', run: () => currentNoteDetail ? showDocFocusGraph(currentNoteDetail.rel_path) : showToast('먼저 노트를 여세요.', 'info') },
       { name: '화면: 설정', key: '4', run: () => switchMainTab('settings') },
       { name: 'AI 설정 열기', run: () => openAiSettings() },
       { name: '탐색기 접기/펼치기', key: 'Ctrl+B', run: () => toggleSidebar() },
@@ -4819,7 +4971,7 @@
         ? paletteItems.map((it, i) => `
             <div class="palette-item ${i === paletteSel ? 'sel' : ''}" onmousemove="paletteHover(${i})" onclick="runPaletteItem(${i})">
               <span class="truncate">${highlightMatch(it.label, first)}</span>
-              ${it.sub ? `<span class="text-[11px] text-mut truncate">${escapeHtml(it.sub)}</span>` : ''}
+              ${it.sub ? `<span class="text-[0.6875rem] text-mut truncate">${escapeHtml(it.sub)}</span>` : ''}
               ${it.key ? `<span class="kbd">${escapeHtml(it.key)}</span>` : ''}
             </div>`).join('')
         : `<div class="px-3 py-3 text-xs text-mut">${paletteMode === 'commands' ? '맞는 명령이 없습니다.' : paletteMode === 'tag' ? '태그 이름을 쳐 주세요.' : '맞는 노트가 없습니다.'}</div>`;
@@ -5015,12 +5167,12 @@
       box.classList.toggle('hidden', !detail.is_binary && !anns.length);
       document.getElementById('annotationCountBadge').innerText = anns.length;
       document.getElementById('noteAnnotationsList').innerHTML = anns.length ? anns.map((a, i) => `
-        <div class="flex items-start gap-1.5 text-[11px] group">
+        <div class="flex items-start gap-1.5 text-[0.6875rem] group">
           <span class="flex-1 min-w-0"><span class="text-sec cursor-pointer hover:underline" onclick="scrollToAnnotation(${i})" title="본문의 그 자리로">「${escapeHtml(a.text)}」${Number.isInteger(a.nth) && a.nth > 0 ? `<span class="text-mut">(${a.nth + 1}번째)</span>` : ''}</span> →
             ${a.target ? `<button class="wikilink-chip${resolveNote(a.target) ? '' : ' unresolved'}" data-target="${encodeURIComponent(a.target)}" onclick="openNoteByTitleOrPath(decodeURIComponent('${encodeURIComponent(a.target)}'))">🔗 ${escapeHtml(a.target)}</button>`
                        : `<span class="tag-chip" onclick="setActiveTagFilter(decodeURIComponent('${encodeURIComponent(a.tag)}'))">#${escapeHtml(a.tag)}</span>`}</span>
           <button onclick="removeAnnotation(${i})" class="text-mut hover:text-rose-400 opacity-0 group-hover:opacity-100" title="이 연결 지우기">✕</button>
-        </div>`).join('') : '<div class="text-[11px] text-mut">아직 건 연결이 없습니다.</div>';
+        </div>`).join('') : '<div class="text-[0.6875rem] text-mut">아직 건 연결이 없습니다.</div>';
     }
 
     // 읽기 화면에서 연결이 걸린 글을 링크·태그처럼 보이게 (원본 글은 그대로)
@@ -5068,11 +5220,11 @@
         const n = resolveNote(name);
         const box = document.getElementById('linkPreview');
         box.innerHTML = n
-          ? `<div class="font-semibold text-[13px] mb-0.5">${escapeHtml(n.title)}</div>
-             <div class="font-mono text-[10px] text-mut mb-2 truncate">${escapeHtml(n.rel_path)}</div>
+          ? `<div class="font-semibold text-[0.8125rem] mb-0.5">${escapeHtml(n.title)}</div>
+             <div class="font-mono text-[0.625rem] text-mut mb-2 truncate">${escapeHtml(n.rel_path)}</div>
              <div class="text-sec leading-relaxed">${escapeHtml((n.preview || '').slice(0, 220)) || '(미리 볼 글이 없습니다)'}</div>
              ${(n.tags || []).length ? `<div class="mt-2 flex flex-wrap gap-1">${n.tags.slice(0, 6).map(t => `<span class="tag-chip">#${escapeHtml(t)}</span>`).join('')}</div>` : ''}
-             <div class="mt-2 text-[10px] text-mut">누르면 열기 · Alt+← 로 돌아오기</div>`
+             <div class="mt-2 text-[0.625rem] text-mut">누르면 열기 · Alt+← 로 돌아오기</div>`
           : `<div class="font-semibold mb-1">${escapeHtml(name)}</div><div class="text-sec">아직 없는 노트입니다. 누르면 새로 만듭니다.</div>`;
         const r = el.getBoundingClientRect();
         box.classList.remove('hidden');
@@ -5243,6 +5395,7 @@
       initTheme();
       setupGraphCanvasInteractions();
       setupMouseGestureBrowsing();
+      setupModelPickers();
       applySidebarSections();
       toggleSidebar(sidebarState.open !== false);
       document.querySelector('#ribbon [data-ribbon="chat"]').classList.add('active');
