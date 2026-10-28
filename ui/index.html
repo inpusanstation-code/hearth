@@ -124,10 +124,16 @@
     }
 
     /* 탭 줄 (Obsidian의 열린 탭처럼) */
+    #leftSidebar { width: min(20rem, max(240px, 30vw)); }
+    #sidebarScroll { overflow-x: hidden; }
+    /* 노트 오른쪽 칸(연결·역방향 링크·청크): 글자를 키워도 창의 24%까지만 — 읽는 칸을 지킨다 */
+    #noteInspectorSidebar { width: min(18rem, max(200px, 24vw)); }
+    .side-top { container-type: inline-size; }
+    @container (max-width: 17.5rem) { .side-top .btn-label-inline { display: none; } }
     .tab-strip { display: flex; align-items: flex-end; gap: 2px; height: 100%; }
     .nav-tab {
-      display: flex; align-items: center; gap: 0.4rem;
-      height: 30px; padding: 0 0.85rem; margin-top: 6px;
+      display: flex; align-items: center; gap: 0.4rem; min-width: 0; flex-shrink: 1;
+      height: 1.9rem; padding: 0 0.85rem; margin-top: 0.375rem;
       border-radius: 8px 8px 0 0;
       font-size: 0.78rem; font-weight: 500;
       color: var(--text-muted);
@@ -135,6 +141,12 @@
       cursor: pointer; white-space: nowrap;
       transition: background 0.12s, color 0.12s;
     }
+    .nav-tab > span:first-child { flex-shrink: 0; }
+    .nav-tab > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .nav-tab.active { flex-shrink: 0.3; }   /* 지금 탭 이름은 되도록 남긴다 */
+    /* 자리가 모자라면(글자를 키웠을 때 등) 지금 탭이 아닌 탭은 아이콘만 — "AI…"처럼 잘린 이름보다 낫다(fitTabs) */
+    .tab-strip.compact .nav-tab:not(.active) > span:last-child { display: none; }
+    .tab-strip.compact .nav-tab:not(.active) { padding: 0 0.6rem; }
     .nav-tab:hover { background: var(--bg-hover); color: var(--text-primary); }
     .nav-tab.active {
       background: var(--bg-canvas);
@@ -145,15 +157,15 @@
 
     /* 왼쪽 리본 — 아이콘 아래 이름(설정 '버튼 모양'에서 아이콘만으로 바꿀 수 있다) */
     .ribbon-btn {
-      width: 52px; min-height: 30px; padding: 4px 0 3px; border-radius: 6px;
+      width: 3.25rem; min-height: 1.875rem; padding: 0.25rem 0 0.2rem; border-radius: 6px;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
       font-size: 0.9rem; line-height: 1.1; color: var(--text-muted); transition: background 0.12s, color 0.12s;
     }
     .ribbon-btn .btn-label { font-size: 0.594rem; letter-spacing: -0.02em; white-space: nowrap; }
-    #ribbon { width: 60px; }
+    #ribbon { width: 3.75rem; }
     .btn-label-inline { margin-left: 4px; }
-    body.icons-only #ribbon { width: 44px; }
-    body.icons-only .ribbon-btn { width: 30px; height: 30px; padding: 0; }
+    body.icons-only #ribbon { width: 2.75rem; }
+    body.icons-only .ribbon-btn { width: 1.875rem; height: 1.875rem; padding: 0; }
     body.icons-only .btn-label { display: none; }
     /* 설정 카드: 두 단으로 흘려 쌓는다 — 예전엔 두 카드씩 한 줄이라 짧은 카드 아래가 텅 비었다.
        한 단 최소 폭이 rem이라 글자를 키우거나 창이 좁으면 저절로 한 단이 된다 */
@@ -470,9 +482,9 @@
     </nav>
 
     <!-- ===================== 좌측 사이드바: 접이식 탐색기 (대화 · 노트 · 태그) ===================== -->
-    <aside class="w-72 xl:w-80 app-sidebar border-r flex flex-col shrink-0 select-text" id="leftSidebar">
+    <aside class="app-sidebar border-r flex flex-col shrink-0 select-text" id="leftSidebar">
       <!-- 상단: 새 대화 · 새 노트 · 문서 추가 · 접기 -->
-      <div class="p-3 border-b border-[var(--border-subtle)] space-y-2.5">
+      <div class="side-top p-3 border-b border-[var(--border-subtle)] space-y-2.5">
         <div class="flex items-center gap-1.5">
           <button onclick="newChat()" class="btn-primary flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1" title="새 대화 (Ctrl+N)">
             <span>＋</span><span>새 대화</span>
@@ -553,8 +565,8 @@
 
       <!-- 하단: 재색인 -->
       <div class="px-3 py-2 border-t border-[var(--border-subtle)] text-[0.6875rem] flex items-center justify-between">
-        <span class="text-mut">[[위키링크]]를 누르면 그 노트로</span>
-        <button onclick="triggerSync(true)" class="text-teal-400 hover:underline font-medium" title="벡터 DB 전체 재색인">⚡ 전체 재색인</button>
+        <span class="text-mut truncate min-w-0 mr-2">[[위키링크]]를 누르면 그 노트로</span>
+        <button onclick="triggerSync(true)" class="text-teal-400 hover:underline font-medium shrink-0 whitespace-nowrap" title="벡터 DB 전체 재색인">⚡ 전체 재색인</button>
       </div>
     </aside>
 
@@ -565,14 +577,14 @@
         <button onclick="navigatePageHistory(-1)" id="navBackBtn" disabled title="뒤로" class="ribbon-btn !w-6 !h-6 text-[0.6875rem] disabled:opacity-30 disabled:cursor-not-allowed">←</button>
         <button onclick="navigatePageHistory(1)" id="navForwardBtn" disabled title="앞으로" class="ribbon-btn !w-6 !h-6 text-[0.6875rem] disabled:opacity-30 disabled:cursor-not-allowed">→</button>
       </div>
-      <nav class="tab-strip flex-1 min-w-0 overflow-hidden">
-        <button onclick="switchMainTab('chat')" id="tabBtn-chat" class="nav-tab active"><span>💬</span><span>AI 대화</span></button>
-        <button onclick="switchMainTab('note')" id="tabBtn-note" class="nav-tab"><span>📝</span><span id="noteTabLabel" class="max-w-[220px] truncate">노트</span></button>
-        <button onclick="switchMainTab('graph')" id="tabBtn-graph" class="nav-tab"><span>🕸️</span><span>그래프</span></button>
-        <button onclick="switchMainTab('settings')" id="tabBtn-settings" class="nav-tab"><span>⚙️</span><span>설정</span></button>
+      <nav id="tabStrip" class="tab-strip flex-1 min-w-0 overflow-hidden">
+        <button onclick="switchMainTab('chat')" id="tabBtn-chat" class="nav-tab active" title="AI 대화 (1)"><span>💬</span><span>AI 대화</span></button>
+        <button onclick="switchMainTab('note')" id="tabBtn-note" class="nav-tab"><span>📝</span><span id="noteTabLabel" class="max-w-[10rem] truncate">노트</span></button>
+        <button onclick="switchMainTab('graph')" id="tabBtn-graph" class="nav-tab" title="지식 그래프 (3)"><span>🕸️</span><span>그래프</span></button>
+        <button onclick="switchMainTab('settings')" id="tabBtn-settings" class="nav-tab" title="설정 (4)"><span>⚙️</span><span>설정</span></button>
       </nav>
       <div class="flex items-center gap-2 min-w-0">
-        <button type="button" onclick="openAiSettings()" title="지금 연결된 AI — 누르면 AI 설정이 열립니다" class="text-[0.6875rem] px-2 py-0.5 rounded-md font-medium text-sec hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] whitespace-nowrap truncate max-w-[260px] transition" id="headerLlmBadge">AI 확인 중...</button>
+        <button type="button" onclick="openAiSettings()" title="지금 연결된 AI — 누르면 AI 설정이 열립니다" class="text-[0.6875rem] px-2 py-0.5 rounded-md font-medium text-sec hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] whitespace-nowrap truncate max-w-[22vw] transition" id="headerLlmBadge">AI 확인 중...</button>
       </div>
     </div>
 
@@ -702,7 +714,7 @@
         <!-- 노트 스튜디오 상단 툴바 -->
         <div class="app-surface border-b px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <!-- 파일 경로 입력 (이름 변경 지원) -->
-          <div class="flex items-center gap-2 flex-1 min-w-[260px]">
+          <div class="flex items-center gap-2 flex-1 min-w-[16rem]">
             <span class="text-sm">📄</span>
             <input
               id="noteFilePathInput"
@@ -715,8 +727,8 @@
             </span>
           </div>
 
-          <!-- 에디터 레이아웃 모드 전환 & 저장/삭제/AI질문 버튼 -->
-          <div class="flex items-center gap-2">
+          <!-- 에디터 레이아웃 모드 전환 & 저장/삭제/AI질문 버튼 (자리가 모자라면 줄을 바꾼다) -->
+          <div class="flex flex-wrap items-center justify-end gap-2 min-w-0">
             <div class="flex items-center app-elevated p-0.5 rounded-lg border text-xs">
               <button onclick="setNoteEditorMode('preview')" id="noteMode-preview" class="px-2.5 py-1 rounded-md font-medium bg-violet-600 text-white">
                 👁️ 읽기 모드
@@ -766,27 +778,22 @@
               <span class="text-mut">-</span>
             </div>
           </div>
-          <div class="flex items-center gap-1.5 ml-auto">
-            <button onclick="analyzeCurrentDocument('summary', false)" class="px-2 py-0.5 rounded bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 text-[0.6875rem] font-medium transition">
+          <div class="flex flex-wrap items-center justify-end gap-1.5 ml-auto">
+            <button onclick="analyzeCurrentDocument('summary', false)" class="px-2 py-0.5 rounded bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 text-[0.6875rem] font-medium transition whitespace-nowrap">
               📑 핵심요약
             </button>
-            <button onclick="analyzeCurrentDocument('study_note', false)" class="px-2 py-0.5 rounded bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 text-[0.6875rem] font-medium transition">
+            <button onclick="analyzeCurrentDocument('study_note', false)" class="px-2 py-0.5 rounded bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 text-[0.6875rem] font-medium transition whitespace-nowrap">
               🧠 학습노트화
             </button>
-            <button onclick="analyzeCurrentDocument('table_data', false)" class="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-[0.6875rem] font-medium transition">
+            <button onclick="analyzeCurrentDocument('table_data', false)" class="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-[0.6875rem] font-medium transition whitespace-nowrap">
               📋 표·데이터분석
             </button>
-            <button onclick="analyzeCurrentDocument('summary', true)" class="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[0.6875rem] font-medium transition" title="분석 및 정리된 결과를 새로운 .md 마크다운 노트로 볼트에 즉시 저장합니다">
+            <button onclick="analyzeCurrentDocument('summary', true)" class="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[0.6875rem] font-medium transition whitespace-nowrap" title="분석 및 정리된 결과를 새로운 .md 마크다운 노트로 볼트에 즉시 저장합니다">
               ✨ 정리본 .md 저장
             </button>
-            <span class="text-mut font-mono text-[0.6875rem] ml-2" id="noteMetaModified">-</span>
+            <span class="text-mut font-mono text-[0.6875rem] ml-2 whitespace-nowrap" id="noteMetaModified">-</span>
           </div>
         </div>
-        <div id="binaryDocNoticeBar" class="hidden bg-amber-500/10 border-b border-amber-500/30 px-5 py-1.5 text-[0.6875rem] text-amber-300 flex items-center justify-between shrink-0">
-          <span id="binaryDocNoticeText">📦 문서 파일에서 자동 추출된 텍스트 및 표 내용입니다. 편집 후 저장하면 원본 문서는 유지되고 마크다운(.md) 노트로 저장됩니다.</span>
-          <button onclick="analyzeCurrentDocument('summary', true)" class="underline font-semibold hover:text-white ml-3 shrink-0">이 문서를 분석해 .md 노트로 정리 저장 →</button>
-        </div>
-
         <!-- 노트 본문 작업 영역 (좌: 마크다운 에디터 / 중: 라이브 프리뷰 / 우: 백링크 & 청크 인스펙터) -->
         <div class="flex-1 flex overflow-hidden min-w-0">
           <!-- 마크다운 텍스트 에디터 패인 -->
@@ -819,7 +826,7 @@
           </div>
 
           <!-- 우측 인스펙터 패인: 역방향 링크(Backlinks) & 벡터 청크(Chunks) -->
-          <aside id="noteInspectorSidebar" class="w-64 xl:w-72 app-sidebar border-l border-[var(--border-subtle)] flex flex-col overflow-y-auto shrink-0">
+          <aside id="noteInspectorSidebar" class="app-sidebar border-l border-[var(--border-subtle)] flex flex-col overflow-y-auto shrink-0">
             <!-- 이 문서에 건 연결 (원본을 고칠 수 없는 문서) -->
             <div id="noteAnnotationsBox" class="hidden p-4 border-b border-[var(--border-subtle)]">
               <div class="flex items-center justify-between mb-2">
@@ -1733,6 +1740,19 @@
       }
     }
 
+    function fitTabs() {
+      const strip = document.getElementById('tabStrip');
+      if (!strip) return;
+      strip.classList.remove('compact');
+      // 탭이 줄어들어 이름이 잘렸거나(…) 줄 밖으로 넘치면 아이콘만으로
+      const cut = [...strip.querySelectorAll('.nav-tab:not(.active) > span:last-child')].some(l => {
+        const max = parseFloat(getComputedStyle(l).maxWidth) || Infinity;   // 노트 제목처럼 원래 길이 제한이 있는 이름은 그 제한까지만 본다
+        return l.clientWidth + 1 < Math.min(l.scrollWidth, max);
+      });
+      if (cut || strip.scrollWidth > strip.clientWidth + 1) strip.classList.add('compact');
+    }
+    window.addEventListener('resize', () => fitTabs());
+
     function switchMainTab(tab, autoLoadFirstNote = true) {
       if (activeMainTab === 'graph' && tab !== 'graph') saveGraphLayout();
       activeMainTab = tab;
@@ -1748,6 +1768,7 @@
         }
       });
       document.querySelectorAll('#ribbon [data-ribbon]').forEach(b => b.classList.toggle('active', b.dataset.ribbon === tab));
+      fitTabs();
 
       if (tab === 'graph') {
         initGraphSimulation();
@@ -1939,6 +1960,7 @@
       document.getElementById('ribbonSidebarBtn').classList.toggle('active', sidebarState.open);
       saveSidebarState();
       if (activeMainTab === 'graph') setTimeout(() => { sizeGraphCanvas(); drawKnowledgeGraph(); }, 50);   // 점 위치는 그대로
+      setTimeout(fitTabs, 50);
     }
 
     // 접힌 띠의 아이콘: 탐색기를 펼치고 그 구역을 열어 보여 준다
@@ -2805,7 +2827,7 @@
       currentNoteDetail = null;
       currentEditingOriginalPath = null;
       document.getElementById('noteEmptyState').classList.remove('hidden');
-      document.getElementById('noteTabLabel').innerText = '노트';
+      document.getElementById('noteTabLabel').innerText = '노트'; fitTabs();
       renderSidebarNotes();
     }
     function rememberLastNote(path) {
@@ -2837,7 +2859,7 @@
         const switchedNote = !currentNoteDetail || currentNoteDetail.rel_path !== detail.rel_path;
         if (switchedNote && !isRestoringPageHistory && noteEditorMode !== 'preview') setNoteEditorMode('preview');
         currentNoteDetail = detail;
-        document.getElementById('noteTabLabel').innerText = detail.title || detail.file_name || '노트';
+        document.getElementById('noteTabLabel').innerText = detail.title || detail.file_name || '노트'; fitTabs();
         document.getElementById('noteEmptyState').classList.add('hidden');
         if (remember) rememberLastNote(detail.rel_path);
         currentEditingOriginalPath = detail.rel_path;
@@ -2855,16 +2877,10 @@
           fmtBadge.className = `px-2 py-0.5 rounded font-mono text-[0.625rem] font-bold border ${fmt.cls}`;
         }
 
-        const binBar = document.getElementById('binaryDocNoticeBar');
-        if (binBar) {
-          if (detail.is_binary) {
-            binBar.classList.remove('hidden');
-            document.getElementById('binaryDocNoticeText').innerText =
-              `📦 ${fmt.label} 문서('${detail.file_name}')에서 자동 추출된 본문·표·메타데이터입니다. 편집 후 저장 시 원본은 보존되고 마크다운(.md) 노트로 저장됩니다.`;
-          } else {
-            binBar.classList.add('hidden');
-          }
-        }
+        // 문서(PDF·HWP…)에서 뽑은 글이라는 안내는 형식 배지에(예전엔 [정리본 .md 저장]과 같은 일을 하는 줄을 따로 깔았다)
+        if (fmtBadge) fmtBadge.title = detail.is_binary
+          ? `${fmt.label} 문서에서 자동으로 뽑은 본문·표입니다. 고쳐서 저장하면 원본은 그대로 두고 .md 노트로 저장됩니다.`
+          : '';
 
         renderNoteLivePreview();
         renderNoteMetadataAndInspectors(detail);
@@ -2881,7 +2897,7 @@
     function openNewNoteEditor(defaultFileName = '', defaultContent = '') {
       switchMainTab('note', false);
       document.getElementById('noteEmptyState').classList.add('hidden');
-      document.getElementById('noteTabLabel').innerText = '새 노트';
+      document.getElementById('noteTabLabel').innerText = '새 노트'; fitTabs();
       currentNoteDetail = null;
       currentEditingOriginalPath = null;
       isNoteDirty = true;
@@ -2900,8 +2916,7 @@
         fmtBadge.innerText = 'MD';
         fmtBadge.className = 'px-2 py-0.5 rounded font-mono text-[0.625rem] font-bold border bg-violet-500/20 text-violet-300 border-violet-500/30';
       }
-      const binBar = document.getElementById('binaryDocNoticeBar');
-      if (binBar) binBar.classList.add('hidden');
+      if (fmtBadge) fmtBadge.title = '';
 
       setNoteEditorMode('split');
       renderNoteLivePreview();
@@ -4880,6 +4895,7 @@
       const label = document.getElementById('fontScaleValue');
       if (label) label.innerText = `${Math.round(v * 100)}%`;
       if (activeMainTab === 'graph') drawKnowledgeGraph();
+      fitTabs();
     }
     let fontSaveTimer = null;
     function stepFontScale(delta) {
