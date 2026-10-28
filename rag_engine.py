@@ -1,4 +1,5 @@
 from typing import List, Dict, Any, Optional
+import json
 import re
 import threading
 import time
@@ -7,6 +8,7 @@ import httpx
 from openai import OpenAI
 
 import llm
+import model_setup
 import prompts
 from config import CHROMA_DB_DIR, AppSettings, load_settings, save_settings
 from obsidian_parser import ObsidianParser
@@ -32,6 +34,24 @@ def provider_label(settings: AppSettings) -> str:
     return make_llm(settings).label
 
 
+INDEX_INFO_FILE = CHROMA_DB_DIR / "hearth_index.json"
+
+
+def embed_signature(settings: AppSettings) -> str:
+    """색인을 만든 임베딩의 이름. 바뀌면 전체를 다시 색인해야 한다
+    (예전 모델과 한국어 모델은 둘 다 384차원이라 섞여도 오류 없이 엉뚱한 결과만 나온다)."""
+    p = settings.embedding_provider
+    if p == "chromadb_default":
+        p = "local"
+    if p == "ollama":
+        return f"ollama:{settings.ollama_embed_model}"
+    if p == "openai":
+        return f"openai:{settings.openai_embed_model}"
+    if p == "local_ko":
+        return "local_ko:e5-small-256"
+    return p
+
+
 class HybridRAGEngine:
     """
     - ChromaDB 기반 영구 벡터 스토어
@@ -49,6 +69,24 @@ class HybridRAGEngine:
             self._cached_chunk_count = self.collection.count()
         except Exception:
             self._cached_chunk_count = 0
+        self._index_sig: Optional[str] = None
+        if self.index_signature() is None:   # 기록이 없던 예전 판의 색인: 지금 설정으로 만든 것으로 본다
+            self._stamp(embed_signature(load_settings()))
+
+    def index_signature(self) -> Optional[str]:
+        if self._index_sig is None:
+            try:
+                self._index_sig = json.loads(INDEX_INFO_FILE.read_text(encoding="utf-8")).get("embed")
+            except Exception:
+                return None
+        return self._index_sig
+
+    def _stamp(self, sig: str) -> None:
+        self._index_sig = sig
+        try:
+            INDEX_INFO_FILE.write_text(json.dumps({"embed": sig}), encoding="utf-8")
+        except Exception:
+            pass
 
     def _get_or_create_collection(self):
         with self._lock:
@@ -80,6 +118,7 @@ class HybridRAGEngine:
             self.collection = self._get_or_create_collection()
             self._cached_chunk_count = 0
             self._paths = None
+            self._stamp(embed_signature(load_settings()))
 
     def _path_index(self) -> Dict[str, int]:
         """색인된 노트 경로 목록(rel_path → 청크 수). 메타데이터만 읽고, 색인이 바뀔 때까지 재사용한다."""
@@ -212,10 +251,14 @@ class HybridRAGEngine:
             "total_db_chunks": self.get_chunk_count(),
         }
 
-    def _compute_embeddings(self, texts: List[str]):
+    def _compute_embeddings(self, texts: List[str], query: bool = False):
         settings = load_settings()
         if settings.embedding_provider in ("chromadb_default", "local"):
             return None
+        if settings.embedding_provider == "local_ko":
+            # 실패해도 ChromaDB 기본 모델로 넘기지 않는다(다른 모델 벡터가 섞이면 검색이 조용히 망가진다)
+            import embedder
+            return [embedder.embed_query(texts[0])] if query else embedder.embed_passages(texts)
 
         if settings.embedding_provider == "ollama":
             try:
@@ -253,6 +296,7 @@ class HybridRAGEngine:
         mode: str = "rag",
         tag_filter: Optional[str] = None,
         settings: Optional[AppSettings] = None,
+        history: Optional[List[Dict[str, str]]] = None,
     ) -> Dict[str, Any]:
         """질문에 맞는 노트 조각을 찾는다. AI 답이 필요 없으면(검색 모드·결과 없음·오류) answer까지 채워 돌려준다.
         AI 답이 필요하면 system/user 프롬프트와 top_items를 돌려준다(query·stream_query가 같이 쓴다)."""
@@ -260,11 +304,27 @@ class HybridRAGEngine:
         db_count = self.get_chunk_count()
         base = {"sources": [], "provider": provider_label(settings), "mode": mode, "llm_error": False}
 
+        need = model_setup.wanted(settings.embedding_provider)
+        if need and not model_setup.model_ready(need):
+            st = model_setup.STATE
+            pct = f" ({st['done'] / st['total'] * 100:.0f}%)" if st.get("total") else ""
+            return {**base, "answer": f"⏳ 검색 모델을 내려받는 중입니다{pct}. 다 받으면 문서를 색인하고 바로 질문할 수 있어요. "
+                                      "진행 상황은 화면 맨 아래 줄에 보입니다."}
+        if self.index_signature() != embed_signature(settings):
+            return {**base, "answer": "⏳ 바꾼 검색 모델로 색인을 다시 만들기 시작하는 중입니다. 잠시 뒤 다시 물어봐 주세요. "
+                                      "진행 상황은 화면 맨 아래 줄에 보입니다."}
         if db_count == 0:
-            return {**base, "answer": "아직 색인된 Obsidian 노트가 없습니다. 상단의 **[동기화]** 버튼을 눌러 노트를 불러오거나 새 노트를 작성해 보세요."}
+            return {**base, "answer": "아직 색인된 노트가 없습니다. 색인이 진행 중이면 화면 맨 아래 줄에 진행 상황이 보입니다. "
+                                      "왼쪽 리본의 🔄(동기화)로 다시 시작할 수도 있어요."}
+
+        asked = question
+        if history and settings.query_rewrite:
+            question = self._rewrite_query(settings, question, history) or question
+        if question != asked:
+            base["search_query"] = question   # 화면에 "이렇게 찾았어요"로 보여 준다
 
         fetch_k = min(max(top_k * 4, 16) if tag_filter else max(top_k * 3, 12), db_count)
-        q_emb = self._compute_embeddings([question])
+        q_emb = self._compute_embeddings([question], query=True)
         try:
             with self._lock:
                 if q_emb is not None:
@@ -296,7 +356,7 @@ class HybridRAGEngine:
 
         candidates: Dict[str, Dict[str, Any]] = {}
         for cid, doc, meta, dist in zip(ids, docs, metas, dists):
-            vec_sim = max(0.0, min(1.0, 1.0 - float(dist or 0.0)))
+            vec_sim = _calibrate(1.0 - float(dist or 0.0), settings)
             candidates[cid] = {
                 "chunk_id": cid,
                 "doc": doc,
@@ -321,7 +381,7 @@ class HybridRAGEngine:
                                                 pres.get("metadatas", [[]])[0], pres.get("distances", [[]])[0]):
                     if cid not in candidates:
                         candidates[cid] = {"chunk_id": cid, "doc": doc, "meta": meta or {},
-                                           "vec_sim": max(0.0, min(1.0, 1.0 - float(dist or 0.0)))}
+                                           "vec_sim": _calibrate(1.0 - float(dist or 0.0), settings)}
             except Exception as e:
                 print(f"[RAG] 경로 검색 실패(무시하고 계속): {e}")
 
@@ -395,7 +455,13 @@ class HybridRAGEngine:
             )
 
         scored_items.sort(key=lambda x: x["rank"], reverse=True)
-        top_items = _pick_diverse(scored_items, max(1, top_k), q_terms)
+        top_items = None
+        if mode == "rag" and self._rerank_on(settings):
+            top_items = self._rerank(settings, question, _pick_diverse(scored_items, max(top_k * 3, 12), q_terms), top_k)
+            if top_items:
+                base["reranked"] = True
+        if not top_items:
+            top_items = _pick_diverse(scored_items, max(1, top_k), q_terms)
         sources = [it["source"] for it in top_items]
 
         if not sources:
@@ -429,8 +495,60 @@ class HybridRAGEngine:
             "mode": "rag",
             "top_items": top_items,
             "system": prompts.rag_system(settings.system_prompt),
-            "user": prompts.rag_user(context_text, question),
+            "user": prompts.rag_user(context_text, asked),
         }
+
+    def _rewrite_query(self, settings: AppSettings, question: str, history: List[Dict[str, str]]) -> Optional[str]:
+        """이어 묻는 질문("그건 언제야?")을 앞 대화를 넣은 온전한 검색 질문으로. 실패하면 None(원래 질문으로 찾는다)"""
+        turns = [h for h in history if h.get("role") in ("user", "assistant") and (h.get("content") or "").strip()][-4:]
+        if not turns:
+            return None
+        text = "\n".join(f"{'사용자' if h['role'] == 'user' else 'AI'}: {h['content'].strip()[:400]}" for h in turns)
+        res = make_llm(settings).quick_json(prompts.REWRITE_SYSTEM, prompts.rewrite_user(text, question),
+                                            max_tokens=600, timeout=15)
+        q = str((res or {}).get("query") or "").strip()
+        return q if 0 < len(q) <= 300 else None
+
+    def _rerank_on(self, settings: AppSettings) -> bool:
+        mode = (settings.rerank or "auto").lower()
+        if mode == "auto":
+            # 이 PC에서 도는 모델(Ollama·LM Studio)은 조각 20개를 읽는 데 오래 걸려 기본으로는 끈다.
+            # Tailscale 너머 프록시(…ts.net)는 대개 클라우드 모델로 넘겨 주므로 켠다(llm.is_local과 다르게 본다)
+            if settings.llm_provider == "ollama":
+                return False
+            if settings.llm_provider == "openai":
+                host = re.sub(r"^https?://", "", settings.openai_base_url or "").split("/")[0].split(":")[0]
+                return host not in ("localhost", "127.0.0.1")
+            return True
+        return mode == "on"
+
+    def _rerank(self, settings: AppSettings, question: str, pool: List[Dict[str, Any]], top_k: int):
+        """찾은 후보(점수 순 최대 12~20개)를 AI가 질문에 쓸모 있는 순서로 다시 줄 세운다.
+        실패·빈 답이면 None(원래 순서). AI가 쓸모없다고 뺀 조각은 넣지 않는다(최소 2개는 채운다)."""
+        pool = pool[:20]
+        if len(pool) <= 1:
+            return None
+        items = [(i, it["source"]["title"], it["source"]["header_path"], (it["clean_body"] or "")[:500])
+                 for i, it in enumerate(pool)]
+        res = make_llm(settings).quick_json(prompts.RERANK_SYSTEM, prompts.rerank_user(question, items),
+                                            max_tokens=600, timeout=25)
+        ids = []
+        for x in (res or {}).get("ids") or []:
+            try:
+                x = int(x)
+            except (TypeError, ValueError):
+                continue
+            if 0 <= x < len(pool) and x not in ids:
+                ids.append(x)
+        if not ids:
+            return None
+        picked = [pool[i] for i in ids[:max(1, top_k)]]
+        for it in pool:
+            if len(picked) >= min(2, top_k):
+                break
+            if it not in picked:
+                picked.append(it)
+        return picked
 
     def query(
         self,
@@ -441,7 +559,7 @@ class HybridRAGEngine:
         tag_filter: Optional[str] = None,
     ) -> Dict[str, Any]:
         settings = load_settings()
-        r = self.retrieve(question, top_k, mode, tag_filter, settings)
+        r = self.retrieve(question, top_k, mode, tag_filter, settings, history=history)
         if "answer" in r:
             return r
         answer, llm_error = self._generate_llm_response(
@@ -452,6 +570,7 @@ class HybridRAGEngine:
             "sources": r["sources"],
             "provider": r["provider"] if not llm_error else f"{r['provider']} (노트 요약으로 대신함)",
             "mode": "rag",
+            "search_query": r.get("search_query", ""),
             "llm_error": llm_error,
         }
 
@@ -467,8 +586,9 @@ class HybridRAGEngine:
         """답변을 조각으로 내보낸다: {"type": "meta"} → {"type": "chunk", "text"}… → {"type": "done"}.
         AI가 첫 조각도 못 보내고 실패하면 노트 원문 요약(폴백)을 {"type": "replace"}로 보낸다."""
         settings = load_settings()
-        r = self.retrieve(question, top_k, mode, tag_filter, settings)
-        yield {"type": "meta", "sources": r["sources"], "provider": r["provider"], "mode": r["mode"]}
+        r = self.retrieve(question, top_k, mode, tag_filter, settings, history=history)
+        yield {"type": "meta", "sources": r["sources"], "provider": r["provider"], "mode": r["mode"],
+               "search_query": r.get("search_query", ""), "reranked": r.get("reranked", False)}
         if "answer" in r:
             yield {"type": "replace", "text": r["answer"]}
             yield {"type": "done", "llm_error": r["llm_error"], "answer": r["answer"]}
@@ -1096,6 +1216,16 @@ def _path_score(terms: List[set], rel_path: str) -> float:
         return 0.0
     hay = _path_haystack(rel_path)
     return sum(1 for alts in terms if any(t in hay for t in alts)) / len(terms)
+
+
+# 한국어 모델(e5)은 유사도가 늘 0.75~0.9 사이에 몰려 있다 → 그대로 쓰면 키워드 점수가 순위를 다 정해 버려
+# 영어 문서에 한국어로 물은 질문처럼 키워드가 안 겹치는 맞는 문서가 밀려난다. 예전 모델 눈금(0~1)으로 펴 준다.
+_SIM_RANGE = {"local_ko": (0.74, 0.90)}
+
+
+def _calibrate(sim: float, settings: AppSettings) -> float:
+    lo, hi = _SIM_RANGE.get(settings.embedding_provider, (0.0, 1.0))
+    return max(0.0, min(1.0, (sim - lo) / (hi - lo)))
 
 
 PER_FILE_LIMIT = 2   # 한 파일이 결과 자리를 다 차지하지 않게 — 질문에 그 파일 이름이 나오면 제한하지 않는다

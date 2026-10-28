@@ -3,7 +3,7 @@
 프롬프트를 고치면 VERSION을 올린다. AI 결과를 캐시할 때는 캐시 키에 VERSION을 넣어
 옛 프롬프트로 만든 결과가 섞이지 않게 한다.
 """
-VERSION = 2
+VERSION = 3
 
 # 설정 화면의 "기본값 복원"도 이 값을 쓴다(/api/status → default_system_prompt)
 DEFAULT_RAG_SYSTEM = (
@@ -27,6 +27,34 @@ def rag_system(custom: str = "") -> str:
 
 def rag_user(context_text: str, question: str) -> str:
     return f"[참고 노트]\n{context_text}\n\n[질문]\n{question}"
+
+
+# 찾기 보강 1: 이어 묻는 질문 → 혼자서도 뜻이 통하는 검색 질문 (v3)
+REWRITE_SYSTEM = (
+    "You turn a follow-up question into a standalone search query for a personal note search engine.\n"
+    "Use the conversation to replace pronouns and omitted subjects (그것, 이거, 거기, 왜?) with the actual topic.\n"
+    "Keep the user's language (usually Korean). Keep names, file names and terms exactly as written. "
+    "Do not answer the question. If the question already stands alone, return it unchanged.\n"
+    'Reply with JSON only: {"query": "..."}'
+)
+
+
+def rewrite_user(history_text: str, question: str) -> str:
+    return f"[Conversation]\n{history_text}\n\n[Follow-up question]\n{question}"
+
+
+# 찾기 보강 2: 찾은 조각을 질문에 맞는 순서로 다시 줄 세우기 (v3)
+RERANK_SYSTEM = (
+    "You rank note excerpts by how useful they are for answering the question.\n"
+    "Return the ids of the useful excerpts, most useful first. Leave out excerpts that do not help at all.\n"
+    'Reply with JSON only: {"ids": [3, 0, 7]}'
+)
+
+
+def rerank_user(question: str, items) -> str:
+    """items: [(id, 제목, 머리말, 본문 일부)]"""
+    blocks = "\n\n".join(f"[{i}] {title} — {header}\n{text}" for i, title, header, text in items)
+    return f"[Question]\n{question}\n\n[Excerpts]\n{blocks}"
 
 
 DOC_SYSTEM = (

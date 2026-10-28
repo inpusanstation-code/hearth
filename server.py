@@ -13,13 +13,14 @@ import uvicorn
 
 import chat_store
 import keystore
+import model_setup
 import link_store
 import llm
 import prompts
 from config import AppSettings, SECRET_FIELDS, load_settings, save_settings, get_active_local_vault_dir
 from cloud_sync import CloudSyncManager, SyncedFileEvent
 from document_extractor import SUPPORTED_EXTENSIONS
-from rag_engine import HybridRAGEngine, provider_label
+from rag_engine import HybridRAGEngine, embed_signature, provider_label
 
 BASE_DIR = Path(__file__).resolve().parent
 UI_HTML_PATH = BASE_DIR / "ui" / "index.html"
@@ -36,9 +37,50 @@ last_sync_summary = {
     "total_db_chunks": 0,
     "note_count": 0,
     "pending_files": 0,
+    "total_files": 0,       # 볼트의 문서 수 (색인 진행률 = total - pending)
+    "syncing": False,       # 지금 색인하는 중인가 (화면 아래 진행 표시)
+    "waiting_model": False, # 검색 모델을 받는 중이라 색인을 미뤄 둠
     "last_sync_time": "대기 중",
     "last_error": None,
 }
+
+
+def _needs_local_model(settings=None) -> bool:
+    """지금 임베딩이 Hearth가 받아 두는 모델(한국어 local_ko·예전 local)을 쓰나"""
+    s = settings or load_settings()
+    return model_setup.wanted(s.embedding_provider) is not None
+
+
+def request_sync(force_full: bool = False) -> None:
+    """색인을 뒤에서 돌리게 예약한다 — 요청(설정 저장·동기화 버튼)은 바로 돌려준다.
+    예전엔 요청 안에서 색인을 끝까지 돌려, 큰 볼트나 모델 내려받기 중엔 화면이 '진행 중'으로 멈춰 있었다."""
+    if not scheduler.running:
+        return
+    scheduler.add_job(scheduled_sync_job, "date", run_date=datetime.now(), kwargs={"force_full": force_full},
+                      id="full_reindex_job" if force_full else "manual_sync_job", replace_existing=True)
+
+
+def _apply_events(events):
+    """노트 저장·업로드·연결 등에서 바로 색인할 때. 검색 모델이 아직 없으면 기다리지 않고(요청이 멈추지 않게)
+    그 파일을 '다시 색인할 것'으로 표시만 해 둔다 — 모델이 준비되면 뒤의 색인이 가져간다. 지우기는 모델 없이도 바로 한다."""
+    if _needs_local_model() and not model_setup.model_ready():
+        mt = sync_manager.state.get("local_mtimes", {})
+        for ev in events:
+            if ev.action != "delete":
+                mt.pop(ev.file_id, None)
+        sync_manager.state["local_mtimes"] = mt
+        sync_manager._save_state()
+        deletes = [ev for ev in events if ev.action == "delete"]
+        stats = rag_engine.apply_sync_events(deletes) if deletes else {}
+        last_sync_summary["waiting_model"] = True
+        return {k: v for k, v in stats.items() if k in ("deleted_files", "total_db_chunks")}
+    return rag_engine.apply_sync_events(events)
+
+
+def _on_model_ready():
+    """검색 모델을 다 받으면 미뤄 둔 색인을 바로 시작"""
+    last_sync_summary["waiting_model"] = False
+    request_sync(False)
 
 
 def scheduled_sync_job(force_full: bool = False):
@@ -47,6 +89,17 @@ def scheduled_sync_job(force_full: bool = False):
     if not acquired:
         return
     try:
+        # 검색 모델이 아직 없으면 색인하지 않는다(그사이 ChromaDB가 몰래 79MB를 받으며 멈추던 문제). 문서 목록은 그대로 보인다
+        if _needs_local_model() and not model_setup.model_ready():
+            last_sync_summary["waiting_model"] = True
+            last_sync_summary["note_count"] = len(sync_manager.list_local_notes())
+            model_setup.start_background_download()
+            return
+        last_sync_summary["waiting_model"] = False
+        last_sync_summary["syncing"] = True
+        # 색인을 만든 모델과 지금 설정이 다르면 전체를 다시(모델을 받는 사이 앱을 껐다 켜도 이어서 맞춘다)
+        if rag_engine.index_signature() != embed_signature(load_settings()):
+            force_full = True
         if force_full:
             rag_engine.reset_collection()
         events = sync_manager.sync_now(force_full=force_full)
@@ -58,6 +111,7 @@ def scheduled_sync_job(force_full: bool = False):
         notes = sync_manager.list_local_notes()
         last_sync_summary["note_count"] = len(notes)
         last_sync_summary["pending_files"] = getattr(sync_manager, "pending_local_count", 0)
+        last_sync_summary["total_files"] = getattr(sync_manager, "total_local_count", 0)
         last_sync_summary["last_sync_time"] = sync_manager.state.get("last_sync_time", "방금 전")
         last_sync_summary["last_error"] = sync_manager.last_error
 
@@ -75,12 +129,17 @@ def scheduled_sync_job(force_full: bool = False):
     except Exception as e:
         last_sync_summary["last_error"] = str(e)
     finally:
+        # 남은 문서가 있으면 2초 뒤 다음 묶음이 이어진다 — 그동안도 '색인 중'으로 보이게
+        last_sync_summary["syncing"] = bool(last_sync_summary.get("pending_files"))
         sync_lock.release()
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings = load_settings()
+    model_setup.ON_READY = _on_model_ready
+    if _needs_local_model(settings):
+        model_setup.start_background_download()   # 없으면 뒤에서 받는다(화면 아래 진행률)
     scheduler.add_job(
         scheduled_sync_job,
         "date",
@@ -176,6 +235,7 @@ def get_status():
         "vault_path": str(vault_dir),
         "ai_label": provider_label(settings),
         "ai_local": llm.is_local(settings.llm_config()),
+        "model": {**model_setup.STATE, "needed": _needs_local_model(settings), "ready": model_setup.model_ready()},
         "keys": keystore.status(),
         "keyring": keystore.available(),
         "default_system_prompt": prompts.DEFAULT_RAG_SYSTEM,
@@ -185,8 +245,8 @@ def get_status():
 @app.post("/api/sync")
 def trigger_sync(req: Optional[SyncRequest] = None):
     force_full = bool(req and req.force_full)
-    scheduled_sync_job(force_full=force_full)
-    return {"status": "ok", "sync": last_sync_summary}
+    request_sync(force_full)   # 뒤에서 — 진행은 /api/status의 sync로 본다
+    return {"status": "started", "sync": last_sync_summary}
 
 
 @app.get("/api/notes")
@@ -278,8 +338,9 @@ def get_note_detail(path: str = Query(..., description="노트 상대 경로 또
             provider="local_vault",
             rel_path=detail["rel_path"],
         )
-        rag_engine.apply_sync_events([on_demand_ev])
-        sync_manager.sync_single_local_file(detail["rel_path"], settings)
+        _apply_events([on_demand_ev])
+        if not (_needs_local_model(settings) and not model_setup.model_ready()):   # 모델이 없으면 '다시 색인할 것'으로 남겨 둔다
+            sync_manager.sync_single_local_file(detail["rel_path"], settings)
         chunks = rag_engine.get_chunks_for_file(detail["file_id"])
     detail["chunks"] = chunks
     return detail
@@ -310,7 +371,7 @@ def create_or_update_note(req: QuickNoteRequest):
             link_store.log_note_save(events[-1].rel_path, old_content, req.content)
         except Exception as e:
             print(f"[Links] 링크 기록 실패(저장은 됨): {e}")
-        stats = rag_engine.apply_sync_events(events)
+        stats = _apply_events(events)
         last_sync_summary.update(stats)
         last_sync_summary["note_count"] = len(sync_manager.list_local_notes(settings))
         last_sync_summary["last_sync_time"] = sync_manager.state.get("last_sync_time", "방금 전")
@@ -330,7 +391,7 @@ def delete_note(path: str = Query(..., description="삭제할 노트 상대 경�
     try:
         settings = load_settings()
         events = sync_manager.delete_document(path, settings)   # 휴지통으로(연결 메모도 함께)
-        stats = rag_engine.apply_sync_events(events)
+        stats = _apply_events(events)
         last_sync_summary.update(stats)
         last_sync_summary["note_count"] = len(sync_manager.list_local_notes(settings))
         last_sync_summary["last_sync_time"] = sync_manager.state.get("last_sync_time", "방금 전")
@@ -375,7 +436,7 @@ def annotate_note(req: AnnotateRequest):
     if req.remove_index is None:
         link_store.log_items(req.path, [items[-1]])
     if events:
-        last_sync_summary.update(rag_engine.apply_sync_events(events))
+        last_sync_summary.update(_apply_events(events))
     return {"ok": True, "annotations": items}
 
 
@@ -414,7 +475,7 @@ async def upload_document(
         settings = load_settings()
         up_info = sync_manager.save_uploaded_document(rel_name, raw_bytes, settings)
         saved_ev = up_info["event"]
-        stats = rag_engine.apply_sync_events([saved_ev])
+        stats = _apply_events([saved_ev])
         last_sync_summary.update(stats)
         last_sync_summary["note_count"] = len(sync_manager.list_local_notes(settings))
         last_sync_summary["last_sync_time"] = sync_manager.state.get("last_sync_time", "방금 전")
@@ -481,7 +542,7 @@ def analyze_document_endpoint(req: DocumentAnalyzeRequest):
             analysis["analysis_markdown"],
             settings,
         )
-        stats = rag_engine.apply_sync_events(events)
+        stats = _apply_events(events)
         last_sync_summary.update(stats)
         last_sync_summary["note_count"] = len(sync_manager.list_local_notes(settings))
         last_sync_summary["last_sync_time"] = sync_manager.state.get("last_sync_time", "방금 전")
@@ -704,10 +765,11 @@ def update_settings(new_settings: AppSettings):
         prev_settings.local_vault_path != new_settings.local_vault_path
         or prev_settings.sync_provider != new_settings.sync_provider
     )
+    # 색인은 뒤에서(저장은 바로 끝나고, 문서 목록은 곧바로 새 볼트로 보인다)
     if embed_changed:
-        scheduled_sync_job(force_full=True)
+        request_sync(True)
     elif vault_changed:
-        scheduled_sync_job(force_full=False)
+        request_sync(False)
 
     return {
         "status": "saved",

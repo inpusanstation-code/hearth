@@ -173,6 +173,15 @@ class LLM:
                              max_tokens, min(temperature, 0.2), timeout, want_json=True, history=history)
             return as_object(extract_json(text))
 
+    def quick_json(self, system, user, max_tokens=400, timeout=20):
+        """곁다리 작업(질문 다시 쓰기·순위 매기기)용: 한 번만 묻고, 붐비거나 실패하면 기다리지 않고 None.
+        본 답변 전에 부르므로 여기서 붐빔 대기·재질문을 하면 답이 그만큼 늦어진다."""
+        try:
+            return as_object(extract_json(clean_text(
+                self._chat_once(_messages(system, user, None), max_tokens, 0.0, timeout, True))))
+        except Exception:
+            return None
+
     def chat(self, system, user, max_tokens=900, temperature=0.4, timeout=90, want_json=False, history=None):
         """서버가 붐비면(503 등) 취소할 때까지 기다렸다가 다시 보낸다"""
         key, attempt = uuid.uuid4().hex[:10], 0

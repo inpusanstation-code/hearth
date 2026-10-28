@@ -106,10 +106,11 @@ def setup_logging() -> None:
 
 setup_logging()
 
+import json
+import os
+
 import uvicorn
 import webview
-
-from server import app
 
 WEBVIEW_STORAGE_DIR = DATA_DIR / "webview_storage"
 APP_NAME = "Hearth"
@@ -150,8 +151,12 @@ def find_available_port(host: str, preferred_port: int) -> int:
     return preferred_port
 
 
+SERVER_ERROR = {"text": ""}   # 서버가 못 뜬 이유(창에 보여 준다)
+
+
 def start_background_server(host: str, port: int) -> None:
     try:
+        from server import app   # 무거운 모듈 — 창이 먼저 뜬 뒤 여기서 불러온다
         if sys.platform == "win32":
             asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
         loop = asyncio.new_event_loop()
@@ -167,15 +172,46 @@ def start_background_server(host: str, port: int) -> None:
         )
         server = uvicorn.Server(config)
         loop.run_until_complete(server.serve())
-    except Exception:
+    except Exception as e:
         ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        SERVER_ERROR["text"] = f"{type(e).__name__}: {e}"
         sys.stderr.write(f"\n[{ts}] [ERROR] Background server failed:\n{traceback.format_exc()}\n")
+
+
+def existing_hearth(host: str, port: int) -> bool:
+    """이 주소에서 이미 Hearth가 돌고 있나 — 그러면 새로 띄우지 않고 그 창을 연다(두 개가 같은 DB를 건드리면 꼬인다)"""
+    check_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host
+    try:
+        with urllib.request.urlopen(f"http://{check_host}:{port}/api/status", timeout=1.5) as r:
+            return r.status == 200 and "ai_label" in json.loads(r.read().decode("utf-8", "ignore"))
+    except Exception:
+        return False
+
+
+LOADING_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#1e1e1e;color:#dadada;
+font-family:'Segoe UI','Malgun Gothic',sans-serif}
+.b{text-align:center}.t{font-size:22px;font-weight:600;margin:14px 0 6px}.s{font-size:13px;color:#9a9a9a}
+.sp{width:34px;height:34px;margin:18px auto 0;border:3px solid #333;border-top-color:#8a5cf5;border-radius:50%;animation:r 1s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}</style></head><body><div class="b">
+<div style="font-size:52px">🔥</div><div class="t">Hearth</div><div class="s" id="m">준비하고 있습니다… (처음 켤 때는 조금 더 걸립니다)</div>
+<div class="sp"></div></div></body></html>"""
+
+
+def error_html(msg: str) -> str:
+    return f"""<!doctype html><html><head><meta charset="utf-8"></head>
+<body style="margin:0;padding:40px;background:#1e1e1e;color:#dadada;font-family:'Segoe UI','Malgun Gothic',sans-serif">
+<h2 style="color:#fb464c">Hearth를 시작하지 못했습니다</h2><p>{msg}</p>
+<p style="color:#9a9a9a;font-size:13px">자세한 내용: <code>{ERROR_LOG_FILE}</code><br>
+창을 닫고 run.bat으로 다시 실행해 보세요. 계속되면 이 파일 내용을 알려 주세요.</p></body></html>"""
 
 
 def wait_for_server(url: str, timeout: float = 30.0) -> bool:
     status_url = f"{url.rstrip('/')}/api/status"
     start_time = time.time()
     while time.time() - start_time < timeout:
+        if SERVER_ERROR["text"]:
+            return False
         try:
             req = urllib.request.Request(status_url, headers={"Connection": "close"})
             with urllib.request.urlopen(req, timeout=2.0) as resp:
@@ -203,6 +239,7 @@ def main():
 
     if args.server_only:
         print(f"[Headless Server Mode] Starting RAG API server at http://{args.host}:{args.port} ...")
+        from server import app
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         loop.set_exception_handler(_ignore_win_connection_reset)
@@ -224,46 +261,63 @@ def main():
     from webview2 import require_webview2
     require_webview2(APP_NAME)
 
-    actual_port = find_available_port(args.host, args.port)
-    if actual_port != args.port:
-        print(f"[INFO] Port {args.port} is already in use. Using port {actual_port} instead.")
-
-    server_thread = threading.Thread(
-        target=start_background_server,
-        args=(args.host, actual_port),
-        daemon=True,
-    )
-    server_thread.start()
-    target_url = f"http://{args.host}:{actual_port}"
-    print(f"[INFO] Waiting for local RAG server at {target_url} ...")
-    if not wait_for_server(target_url):
-        print(f"[WARN] Server health check timed out at {target_url}, attempting to open window anyway...")
+    reuse = existing_hearth(args.host, args.port)
+    if reuse:
+        actual_port = args.port
+        print(f"[INFO] Hearth is already running on port {actual_port}. Opening a window to it instead of starting another copy.")
     else:
-        print("[INFO] Server is ready! Opening pywebview window...")
+        actual_port = find_available_port(args.host, args.port)
+        if actual_port != args.port:
+            print(f"[INFO] Port {args.port} is already in use. Using port {actual_port} instead.")
+    target_url = f"http://{args.host}:{actual_port}"
+
+    def boot(window):
+        """창이 뜬 뒤: 서버를 켜고(이미 있으면 그대로) 준비되면 앱 화면으로 바꾼다"""
+        if not reuse:
+            threading.Thread(target=start_background_server, args=(args.host, actual_port), daemon=True).start()
+        print(f"[INFO] Waiting for local RAG server at {target_url} ...")
+        if wait_for_server(target_url, timeout=120):
+            print("[INFO] Server is ready! Loading the app screen...")
+            window.load_url(target_url)
+        else:
+            msg = SERVER_ERROR["text"] or "서버가 2분 안에 준비되지 않았습니다."
+            print(f"[ERROR] Server not ready: {msg}")
+            window.load_html(error_html(msg))
 
     try:
-        # pywebview 데스크톱 네이티브 창 실행 (private_mode=False 및 전용 storage_path 지정으로 종료 시 WinError 32 방지)
-        webview.create_window(
+        # 창을 먼저 띄우고(준비 화면) 서버는 뒤에서 — 무거운 모듈을 불러오는 몇 초 동안 아무것도 안 보이던 문제
+        window = webview.create_window(
             title=APP_NAME,
-            url=target_url,
+            html=LOADING_HTML,
             width=1360,
             height=860,
             min_size=(1024, 680),
             text_select=True,
             zoomable=True,
         )
-        webview.start(private_mode=False, storage_path=str(WEBVIEW_STORAGE_DIR),
+        webview.start(boot, window, private_mode=False, storage_path=str(WEBVIEW_STORAGE_DIR),
                       icon=str(APP_ICON) if APP_ICON.exists() else None)
     except Exception as e:
         import webbrowser
 
         print(f"[WARN] pywebview native window failed ({e}). Opening in default browser...")
+        if not reuse:
+            threading.Thread(target=start_background_server, args=(args.host, actual_port), daemon=True).start()
+            wait_for_server(target_url, timeout=120)
         webbrowser.open(target_url)
         try:
             while True:
                 time.sleep(1)
         except KeyboardInterrupt:
             pass
+    # 창을 닫으면 프로그램을 확실히 끝낸다 — 색인·모델 내려받기가 돌던 중이면 보이지 않는 채로 남아
+    # 다음 실행과 같은 DB를 붙잡고 꼬이던 문제("실행이 안 되다가 한참 뒤 됨")
+    print("[INFO] Window closed. Exiting.")
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    finally:
+        os._exit(0)
 
 
 if __name__ == "__main__":

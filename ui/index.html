@@ -1207,7 +1207,8 @@
               <div>
                 <label class="block text-xs font-medium text-sec mb-1">임베딩 제공자 (변경 시 자동으로 전체 노트를 재색인합니다)</label>
                 <select id="set_embedding_provider" class="w-full app-input rounded-xl px-3 py-2 text-xs">
-                  <option value="local">내장 기본 임베딩 (all-MiniLM-L6-v2 · 설치 없이 바로 · 영어 중심, 한국어는 키워드 점수가 보완)</option>
+                  <option value="local_ko">내장 한국어 임베딩 (추천 · 처음 한 번 135MB)</option>
+                  <option value="local">내장 영어 중심 임베딩 (예전 기본 · 79MB)</option>
                   <option value="ollama">로컬 Ollama 임베딩 (nomic-embed-text 등)</option>
                   <option value="openai">Cloud API 임베딩 (text-embedding-3-small)</option>
                 </select>
@@ -1223,6 +1224,25 @@
                   <input id="set_openai_embed_model" type="text" placeholder="text-embedding-3-small" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
                 </div>
               </div>
+
+              <div class="grid grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label class="block text-xs text-sec mb-1">이어 묻는 질문 다시 쓰기</label>
+                  <select id="set_query_rewrite" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs">
+                    <option value="true">켬</option>
+                    <option value="false">끔</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs text-sec mb-1">AI로 찾은 조각 순위 다시 매기기</label>
+                  <select id="set_rerank" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs">
+                    <option value="auto">자동 (이 PC의 모델은 끔)</option>
+                    <option value="on">늘 켬</option>
+                    <option value="off">끔</option>
+                  </select>
+                </div>
+              </div>
+              <p class="text-[11px] text-sec leading-relaxed">질문 다시 쓰기: "그건 왜?" 같은 이어 묻는 질문을 앞 대화를 넣은 질문으로 바꿔 찾습니다. 순위 다시 매기기: 찾은 조각 중 질문에 쓸모 있는 것만 AI가 골라 답에 씁니다(자동 = Ollama·LM Studio처럼 이 PC에서 도는 모델이면 느려서 끔). 둘 다 답을 쓰기 전에 AI를 한 번씩 더 부르고(보통 1~3초), AI가 응답하지 않으면 건너뜁니다. 한국어 임베딩: multilingual-e5-small.</p>
             </div>
 
             <div class="app-surface border rounded-2xl p-5 space-y-3">
@@ -1275,6 +1295,7 @@
     <span id="headerVaultPath" class="status-item font-mono truncate min-w-0 max-w-[40%]" title="노트 폴더">볼트 경로 불러오는 중...</span>
     <span class="status-item">노트 <strong id="headerNoteCount" class="font-mono font-medium">0</strong></span>
     <span class="status-item">조각 <strong id="headerChunkCount" class="font-mono font-medium">0</strong></span>
+    <span id="workStatus" class="status-item hidden text-violet-400 font-medium" title=""></span>
     <span class="status-item">동기화 <span id="headerSyncTime" class="font-mono">-</span></span>
     <span id="headerEmbedBadge" class="status-item">임베딩 확인 중...</span>
     <button onclick="openGestureSettingsCard()" id="headerGestureBadgeBtn" class="status-item hidden xl:inline" title="오른쪽 버튼 끌기 설정">🖐️ <span id="headerGestureSummaryText">우클릭 끌기</span></button>
@@ -1773,7 +1794,8 @@
 
         const embedBadge = document.getElementById('headerEmbedBadge');
         const embedLabelMap = {
-          local: '내장 기본 임베딩',
+          local_ko: '내장 한국어 임베딩',
+          local: '내장 영어 중심 임베딩',
           chromadb_default: '내장 기본 임베딩',
           ollama: `Ollama (${appSettings.ollama_embed_model})`,
           openai: `OpenAI (${appSettings.openai_embed_model})`
@@ -2451,33 +2473,18 @@
     }
 
     async function triggerSync(forceFull = false) {
-      const btn = document.getElementById('syncBtn');
-      const textEl = document.getElementById('syncText');
-      btn.disabled = true;
-      textEl.innerText = forceFull ? '재색인 중...' : '동기화 중...';
-
+      if (forceFull) {
+        const ok = await appConfirm({ title: '볼트 전체를 다시 색인할까요?', icon: '⚡', ok: '다시 색인', danger: false,
+          body: '모든 문서를 처음부터 다시 읽습니다. 문서가 많으면 오래 걸리고, 그동안은 검색 결과가 줄어듭니다. 진행 상황은 화면 맨 아래 줄에 보입니다.' });
+        if (!ok) return;
+      }
       try {
-        const res = await fetch('/api/sync', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ force_full: forceFull })
-        });
-        const data = await res.json();
-        await refreshStatusAndNotes(false);
-        if (currentNoteDetail) {
-          await openNoteByTitleOrPath(currentNoteDetail.rel_path, false);
-        }
-        showToast(
-          forceFull
-            ? `⚡ 볼트 전체 재색인 완료 (${data.sync?.total_db_chunks ?? 0}개 청크)`
-            : `🔄 동기화 완료 (총 ${data.sync?.total_db_chunks ?? 0}개 청크)`,
-          'success'
-        );
+        // 서버는 뒤에서 색인하고 바로 돌려준다 — 진행은 화면 아래 줄(pollStatus)에서 본다
+        await fetch('/api/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force_full: forceFull }) });
+        showToast(forceFull ? '⚡ 전체 재색인을 시작했습니다. 진행은 맨 아래 줄에 보입니다.' : '🔄 동기화를 시작했습니다. 진행은 맨 아래 줄에 보입니다.', 'info');
+        setTimeout(pollStatus, 300);
       } catch (err) {
-        showToast(`동기화 실패: ${err}`, 'error');
-      } finally {
-        btn.disabled = false;
-        textEl.innerText = '동기화';
+        showToast(`동기화를 시작하지 못했습니다: ${err}`, 'error');
       }
     }
 
@@ -2666,7 +2673,7 @@
       setSendButtonBusy(true);
       aiWorkStart();
 
-      let text = '', sources = [], done = null, lastPaint = 0, paintTimer = null;
+      let text = '', sources = [], done = null, lastPaint = 0, paintTimer = null, howFound = '';
       const paint = () => {
         paintTimer = null;
         lastPaint = Date.now();
@@ -2702,6 +2709,10 @@
             if (ev.type === 'id') activeChat.id = ev.id;
             else if (ev.type === 'meta') {
               sources = ev.sources || [];
+              const bits = [];
+              if (ev.search_query) bits.push(`이렇게 찾았어요: <span class="text-violet-300">${escapeHtml(ev.search_query)}</span>`);
+              if (ev.reranked) bits.push('AI가 찾은 조각의 순위를 다시 매김');
+              howFound = bits.length ? `<div class="text-[11px] text-sec mb-1.5">🔎 ${bits.join(' · ')}</div>` : '';
               status.textContent = '⏳ 답을 쓰는 중...';
               body.innerHTML = '<div class="text-xs text-sec">⏳ AI가 답을 쓰고 있습니다...</div>';
             }
@@ -2724,7 +2735,7 @@
       status.textContent = stopped && text ? '멈춤 — 받은 데까지 보관됨' : (done?.llm_error ? 'AI 대신 노트 요약' : '');
       card.querySelector('[data-role="copy"]').dataset.raw = encodeURIComponent(text);
       if (sources.length) {
-        card.querySelector('[data-role="sources"]').innerHTML = renderSourcesHtml(sources);
+        card.querySelector('[data-role="sources"]').innerHTML = howFound + renderSourcesHtml(sources);
         card.graphSources = sources;
         card.graphQuery = question;
         card.querySelector('[data-role="graph"]').classList.remove('hidden');
@@ -4088,6 +4099,8 @@
       'anthropic_model',
       'openrouter_model',
       'embedding_provider',
+      'query_rewrite',
+      'rerank',
       'system_prompt',
       'ai_scroll',
       'font_scale',
@@ -4097,6 +4110,7 @@
     ];
 
     const BOOLEAN_SETTING_KEYS = new Set([
+      'query_rewrite'
     ]);
 
     const FLOAT_SETTING_KEYS = new Set([
@@ -4365,10 +4379,11 @@
         await refreshStatusAndNotes(true);
         showToast(
           data.reindexed
-            ? '⚙️ 설정이 저장되고 볼트 벡터 인덱스가 재구성되었습니다!'
-            : '⚙️ 모든 환경설정이 저장되었습니다!',
+            ? '⚙️ 저장했습니다. 전체 재색인을 뒤에서 시작했습니다(진행은 맨 아래 줄).'
+            : '⚙️ 설정을 저장했습니다. 볼트를 바꿨다면 문서 목록은 바로, 색인은 뒤에서 진행됩니다.',
           'success'
         );
+        setTimeout(pollStatus, 300);
       } catch (err) {
         showToast(`설정 저장 실패: ${err}`, 'error');
       } finally {
@@ -5193,15 +5208,59 @@
       updateNavHistoryButtons();
     });
 
-    // 5초마다 백그라운드 동기화 수치 업데이트 (사용자 입력 폼은 건드리지 않음)
-    setInterval(async () => {
+    // 상태 확인: 검색 모델 내려받기·색인 진행을 화면 아래 줄에 보여 준다 (일하는 중엔 1.5초, 평소엔 5초마다)
+    let wasWorking = false, lastNoteCount = null;
+    function renderWorkStatus(data) {
+      const el = document.getElementById('workStatus');
+      const m = data.model || {}, sy = data.sync || {};
+      let text = '', tip = '', working = false;
+      if (m.needed && !m.ready) {
+        working = true;
+        if (m.state === 'downloading' && m.total) {
+          const pct = Math.floor(m.done / m.total * 100);
+          const spd = m.speed ? ` · ${(m.speed / 1e6).toFixed(1)}MB/s` : '';
+          text = `⬇ 검색 모델 받는 중 ${pct}%${spd}`;
+        } else if (m.state === 'extracting') {
+          text = '⬇ 검색 모델 푸는 중…';
+        } else if (m.state === 'error') {
+          text = '⚠ 검색 모델을 받지 못함 — 다시 시도 중';
+        } else {
+          text = '⬇ 검색 모델 준비 중…';
+        }
+        tip = `${m.label || '검색 모델'}(약 ${m.size_mb || ''}MB)을 처음 한 번 받습니다. 다 받으면 문서 색인이 저절로 시작됩니다.` + (m.error ? `\n${m.error}` : '');
+      } else if (sy.syncing || (sy.pending_files || 0) > 0) {
+        working = true;
+        const total = sy.total_files || 0, left = sy.pending_files || 0;
+        text = total ? `⟳ 색인 중 ${Math.max(0, total - left)}/${total}` : '⟳ 색인 중…';
+        tip = '문서를 읽어 검색할 수 있게 만드는 중입니다. 그동안에도 앱을 쓸 수 있고, 다 된 문서부터 검색됩니다.';
+      } else if (sy.last_error) {
+        text = '⚠ 동기화 오류';
+        tip = sy.last_error;
+      }
+      el.classList.toggle('hidden', !text);
+      el.innerText = text;
+      el.title = tip;
+      el.classList.toggle('text-violet-400', working);
+      el.classList.toggle('text-amber-400', !working && Boolean(text));
+      return working;
+    }
+    async function pollStatus() {
+      let working = false;
       try {
-        const res = await fetch('/api/status');
-        const data = await res.json();
+        const data = await (await fetch('/api/status')).json();
         document.getElementById('headerChunkCount').innerText = data.sync?.total_db_chunks ?? 0;
         document.getElementById('headerSyncTime').innerText = data.sync?.last_sync_time || '-';
+        working = renderWorkStatus(data);
+        // 일이 끝났거나 문서 수가 바뀌었으면 목록을 새로 받는다(새 볼트 문서가 탐색기에 보이게)
+        const nc = data.sync?.note_count;
+        if ((wasWorking && !working) || (lastNoteCount !== null && nc !== lastNoteCount)) refreshStatusAndNotes(false);
+        lastNoteCount = nc;
       } catch (_) {}
-    }, 5000);
+      wasWorking = working;
+      setTimeout(pollStatus, working ? 1500 : 5000);
+    }
+    window.pollStatus = pollStatus;   // 동기화 버튼·설정 저장(바깥 함수)에서도 바로 다시 확인하게
+    setTimeout(pollStatus, 1500);
   </script>
 </body>
 </html>

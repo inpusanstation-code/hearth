@@ -45,6 +45,7 @@ class CloudSyncManager:
         self.state = self._load_state()
         self.last_error: Optional[str] = None
         self.pending_local_count: int = 0
+        self.total_local_count: int = 0
         self._note_meta_cache: Dict[str, Any] = {}
         settings = load_settings()
         if settings.create_sample_notes:
@@ -269,6 +270,7 @@ class CloudSyncManager:
                     prio = 3
                 pending_candidates.append((prio, stat.st_size, doc_path, rel_posix, rel_id, mtime))
 
+        self.total_local_count = len(all_disk_mtimes)
         pending_candidates.sort(key=lambda item: (item[0], item[1]))
         batch_items = pending_candidates[:max_batch_files]
         self.pending_local_count = max(0, len(pending_candidates) - len(batch_items))

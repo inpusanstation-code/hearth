@@ -49,8 +49,13 @@ class AppSettings(BaseModel):
     openrouter_api_key: str = ""
     openrouter_model: str = ""
 
-    # 임베딩 제공자: 'local'(내장, 별도 API 없이 즉시 작동), 'ollama', 'openai'
-    embedding_provider: str = "local"
+    # 임베딩 제공자: 'local_ko'(내장 한국어 모델, 기본) | 'local'(내장 영어 중심, 예전 기본) | 'ollama' | 'openai'
+    # 기본값은 model_setup.DEFAULT_EMBEDDING과 같게 둔다(설치 스크립트가 설정 파일 없이도 받을 모델을 안다)
+    embedding_provider: str = "local_ko"
+
+    # 찾기 보강 (AI를 한 번 더 부른다 — 실패하면 조용히 건너뛴다)
+    query_rewrite: bool = True                 # 이어 묻는 질문("그건 왜?")을 앞 대화를 넣은 온전한 질문으로 바꿔 찾기
+    rerank: str = "auto"                       # 찾은 조각을 AI가 다시 순위 매기기: auto(이 PC의 Ollama·LM Studio만 끔) | on | off
 
     # 동기화 소스 설정: 'local_vault', 'gdrive', 'onedrive', 'multi'
     sync_provider: str = "local_vault"

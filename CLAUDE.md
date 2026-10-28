@@ -24,6 +24,36 @@
   `/api/status`·`/api/settings` 응답은 `public_dump()`(키 없음) — 화면은 `keys` 상태(…끝 4자리)만 받는다.
 - `webview2.py`, `run.bat`의 WebView2 확인(ASCII + CRLF 유지), `prompts.py`(VERSION, RAG·문서 분석 프롬프트).
 
+## 설치·첫 실행 (2026-10-28, "다른 PC에 새로 깔면 다 먹통" 수정)
+- `run.bat`은 uv만 확인(없으면 설치, 영어 안내)하고 `uv run --no-project --python 3.11 hearth_setup.py`를 부른다.
+  `hearth_setup.py`(표준 라이브러리만)가 [1/4] uv sync(진행 막대 그대로) → [2/4] 검색 모델 → [3/4] WebView2 → [4/4] `pythonw start.py` 실행을
+  단계 번호·걸린 시간과 함께 보여 주고 `logs/install.log`에 남긴다. 예전엔 출력을 전부 로그로 보내 빈 검은 창만 몇 분씩 보였다.
+- 검색 모델(Chroma 기본 all-MiniLM-L6-v2, 79MB): Chroma가 첫 색인 때 **몰래** 받으며 색인·검색·대화를 다 멈췄다(느린 회선에서 1시간+).
+  `model_setup.py`가 공식 S3에서 이어 받기·재시도·sha256 확인·프로세스 간 잠금(`.hearth_download.lock`)으로 받는다(Hugging Face 판은 파일이 달라 쓰지 않음).
+  앱에서도 없으면 뒤에서 받고(`start_background_download`), 그동안 문서 목록은 바로 보이고 검색은 "⏳ 내려받는 중 n%"로 즉시 답한다.
+  다 받으면 `ON_READY` → 색인 자동 시작. 그동안 들어온 파일은 mtime을 빼 두어 나중에 다시 색인(`server._apply_events`).
+- 색인은 늘 뒤에서(`request_sync`): 설정 저장·동기화 버튼이 색인이 끝날 때까지 붙잡혀 "진행 중"에서 멈추던 문제. 진행은 상태 줄 `#workStatus`
+  (`pollStatus`: 일하는 중 1.5초, 평소 5초, `/api/status`의 `model`·`sync.total_files/pending_files/syncing`). 일이 끝나거나 문서 수가 바뀌면 목록을 다시 받는다.
+- `start.py`: 창(준비 화면)을 먼저 띄우고 서버는 뒤에서, 이미 같은 포트에 Hearth가 있으면 그 서버에 창만 연다. 창을 닫으면 `os._exit(0)` —
+  APScheduler 작업 스레드가 보이지 않는 프로세스로 남아 다음 실행과 같은 DB를 붙잡던 문제("한참 안 되다가 다시 됨").
+- 새 PC 시험: 작업 폴더 복사본 + 빈 HOME(`USERPROFILE`/`HOME`을 빈 폴더로)으로 `hearth_setup.py --server-only --port 88xx`.
+  설정 API(`POST /api/settings`)는 **설정 전체**를 받는다 — 시험할 때 한 칸만 보내면 나머지(볼트 경로 등)가 기본값으로 돌아간다.
+
+## 찾기 보강 (2026-10-28, LangChain 등 프레임워크 대신 개념만 들여옴)
+- **한국어 임베딩 `local_ko`(새 설치 기본)**: Xenova/multilingual-e5-small 양자화 ONNX(리비전 고정, 135MB, `~/.cache/hearth/`)를
+  `embedder.py`가 onnxruntime·tokenizers로 직접 돌린다(torch 없음). 문서 "passage: ", 질문 "query: ", 256토큰에서 자름(512와 정확도 같고 3배 빠름).
+  사용자 볼트(11,276조각)에서 쉬운 한국어 질문 18개: 맞는 문서 1위 12개(예전 `local`) → 16개. 전체 색인 약 12분.
+  e5 유사도는 0.75~0.9에 몰려 있어 `_calibrate`(`_SIM_RANGE`)로 0~1로 펴서 하이브리드 점수에 넣는다(안 펴면 키워드 점수가 순위를 다 정한다).
+  `local_ko`는 실패해도 ChromaDB 기본 모델로 넘기지 않는다(같은 384차원이라 섞이면 오류 없이 결과만 망가진다).
+- **색인 모델 기록** `data/chroma_db/hearth_index.json`(`embed_signature`): 지금 설정과 다르면 다음 색인이 전체 재색인으로 바뀌고,
+  그동안 검색은 "다시 만드는 중"으로 답한다. 기록이 없던 예전 색인은 지금 설정으로 만든 것으로 본다(업그레이드만으로 재색인하지 않게).
+  예전 설치는 설정에 `local`이 남아 있다 — 사용자가 설정에서 한국어로 바꿔야 적용된다.
+- **이어 묻는 질문 다시 쓰기**(`query_rewrite`, 기본 켬): history가 있으면 `prompts.REWRITE_SYSTEM`으로 온전한 질문을 만들어 그걸로 찾는다.
+  답 프롬프트에는 원래 질문. 화면 출처 위에 "🔎 이렇게 찾았어요: …"(meta의 `search_query`).
+- **순위 다시 매기기**(`rerank`: auto|on|off): RAG 모드에서 후보 12~20개를 AI가 쓸모 있는 순서로 고르고 쓸모없는 건 뺀다(최소 2개).
+  auto = Ollama·localhost(LM Studio)만 끔 — `…ts.net` 프록시는 켬(`llm.is_local`과 다르게 본다). 검색 모드에서는 하지 않는다.
+- 둘 다 `llm.quick_json`(한 번만, 붐빔 대기 없음, 실패하면 None → 원래 방식)으로 부른다. 프롬프트 VERSION 3.
+
 ## 대화 세션 (2026-10-27)
 - `chat_store.py`: `data/chats/<id>.json` 하나가 대화 하나. localStorage에 두지 않는다(포트가 바뀌면 브라우저 저장소가 바뀐다).
 - `/api/chat/stream`에 `chat_id`를 주면 서버가 끝날 때(멈춤·끊김 포함) 질문·답·출처를 저장하고, 이어 묻기 history도 저장된 대화에서 다시 조립한다.
