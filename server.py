@@ -17,7 +17,7 @@ import model_setup
 import link_store
 import llm
 import prompts
-from config import AppSettings, SECRET_FIELDS, load_settings, save_settings, get_active_local_vault_dir
+from config import DATA_DIR, AppSettings, SECRET_FIELDS, load_settings, save_settings, get_active_local_vault_dir
 from cloud_sync import CloudSyncManager, SyncedFileEvent
 from document_extractor import SUPPORTED_EXTENSIONS, read_document_content
 from rag_engine import HybridRAGEngine, embed_signature, provider_label
@@ -43,6 +43,36 @@ last_sync_summary = {
     "last_sync_time": "대기 중",
     "last_error": None,
 }
+
+
+# ---------- 모바일용 색인 내보내기 (portable_index.py) ----------
+EXPORT_STATE = {"state": "idle", "path": "", "count": 0, "size": 0, "time": "", "error": ""}
+_index_dirty = {"v": False}   # 마지막 내보내기 뒤 색인이 바뀌었나(자동 내보내기용)
+
+
+def mobile_index_path(settings=None) -> Path:
+    import portable_index
+    s = settings or load_settings()
+    d = (s.mobile_index_dir or "").strip()
+    return (Path(d).expanduser() if d else DATA_DIR / "export") / portable_index.FILE_NAME
+
+
+def export_mobile_index_job():
+    settings = load_settings()
+    EXPORT_STATE.update(state="exporting", error="")
+    try:
+        from cloud_sync import extra_sources
+        info = rag_engine.export_portable_index(mobile_index_path(settings),
+                                                ["(기본 볼트)"] + [s["name"] for s in extra_sources(settings) if s["enabled"]])
+        EXPORT_STATE.update(state="done", path=info["path"], count=info["count"], size=info["size"], time=info["created"])
+        _index_dirty["v"] = False
+    except Exception as e:
+        EXPORT_STATE.update(state="error", error=str(e))
+
+
+def request_mobile_export() -> None:
+    if scheduler.running:
+        scheduler.add_job(export_mobile_index_job, "date", run_date=datetime.now(), id="mobile_export_job", replace_existing=True)
 
 
 def _needs_local_model(settings=None) -> bool:
@@ -73,7 +103,9 @@ def _apply_events(events):
         deletes = [ev for ev in events if ev.action == "delete"]
         stats = rag_engine.apply_sync_events(deletes) if deletes else {}
         last_sync_summary["waiting_model"] = True
+        _index_dirty["v"] = True
         return {k: v for k, v in stats.items() if k in ("deleted_files", "total_db_chunks")}
+    _index_dirty["v"] = True
     return rag_engine.apply_sync_events(events)
 
 
@@ -106,6 +138,7 @@ def scheduled_sync_job(force_full: bool = False):
         if events:
             stats = rag_engine.apply_sync_events(events)
             last_sync_summary.update(stats)
+            _index_dirty["v"] = True
         else:
             last_sync_summary["total_db_chunks"] = rag_engine.get_chunk_count()
         notes = sync_manager.list_local_notes()
@@ -114,6 +147,11 @@ def scheduled_sync_job(force_full: bool = False):
         last_sync_summary["total_files"] = getattr(sync_manager, "total_local_count", 0)
         last_sync_summary["last_sync_time"] = sync_manager.state.get("last_sync_time", "방금 전")
         last_sync_summary["last_error"] = sync_manager.last_error
+
+        # 색인이 다 끝났고 바뀐 게 있으면 모바일용 색인도 새로(설정에서 켰을 때)
+        if (_index_dirty["v"] and not getattr(sync_manager, "pending_local_count", 0)
+                and load_settings().mobile_index_auto and EXPORT_STATE["state"] != "exporting"):
+            request_mobile_export()
 
         if getattr(sync_manager, "pending_local_count", 0) > 0 and scheduler.running:
             try:
@@ -236,6 +274,7 @@ def get_status():
         "ai_label": provider_label(settings),
         "ai_local": llm.is_local(settings.llm_config()),
         "model": {**model_setup.STATE, "needed": _needs_local_model(settings), "ready": model_setup.model_ready()},
+        "mobile_index": {**EXPORT_STATE, "target": str(mobile_index_path(settings))},
         "keys": keystore.status(),
         "keyring": keystore.available(),
         "default_system_prompt": prompts.DEFAULT_RAG_SYSTEM,
@@ -468,9 +507,19 @@ def remove_link(req: UnlinkRequest):
     new = link_store.unlink(content, req.kind, req.target, req.tag, req.text, req.occ)
     if new is None:
         raise HTTPException(status_code=409, detail="노트가 바뀌어 그 링크를 찾지 못했습니다. 목록을 새로 고친 뒤 다시 해 보세요.")
-    events = sync_manager.save_local_note(req.source, new, settings)
+    try:
+        events = sync_manager.save_local_note(req.source, new, settings)
+    except ValueError as e:   # 읽기 전용 자료 소스
+        raise HTTPException(status_code=400, detail=str(e))
     last_sync_summary.update(_apply_events(events))
     return {"ok": True}
+
+
+@app.post("/api/mobile-index/export")
+def export_mobile_index():
+    """설정의 [지금 내보내기] — 뒤에서 내보내고, 진행·결과는 /api/status의 mobile_index로 본다"""
+    request_mobile_export()
+    return {"ok": True, "target": str(mobile_index_path())}
 
 
 @app.get("/api/links")
@@ -570,6 +619,8 @@ def analyze_document_endpoint(req: DocumentAnalyzeRequest):
 
     if req.save_as_note and analysis.get("analysis_markdown"):
         note_path = analysis["suggested_note_path"]
+        if note_path.startswith("@"):   # 읽기 전용 자료 소스의 문서 → 정리본은 기본 볼트에
+            note_path = "Hearth 정리본/" + note_path[1:]
         events = sync_manager.save_local_note(
             note_path,
             analysis["analysis_markdown"],
@@ -797,7 +848,9 @@ def update_settings(new_settings: AppSettings):
     vault_changed = (
         prev_settings.local_vault_path != new_settings.local_vault_path
         or prev_settings.sync_provider != new_settings.sync_provider
+        or (prev_settings.extra_sources or []) != (new_settings.extra_sources or [])
     )
+    sync_manager.refresh_sources(new_settings)
     # 색인은 뒤에서(저장은 바로 끝나고, 문서 목록은 곧바로 새 볼트로 보인다)
     if embed_changed:
         request_sync(True)

@@ -21,6 +21,38 @@ from document_extractor import (
 
 
 IGNORED_DIRS = {".obsidian", ".git", ".trash", ".venv", "venv", "node_modules", "__pycache__"}
+SOURCE_MARK = "@"   # 추가 자료 소스의 문서 경로는 '@이름/…' — 기본 볼트의 경로(접두사 없음)는 그대로라 예전 색인·대화·링크 기록이 맞는다
+
+
+def extra_sources(settings: AppSettings) -> List[Dict[str, Any]]:
+    """설정의 추가 자료 소스를 정리해 돌려준다: 이름 겹침·빈 값 정리, 켜 둔 것만 enabled=True"""
+    out, seen = [], set()
+    for raw in (getattr(settings, "extra_sources", None) or []):
+        if not isinstance(raw, dict):
+            continue
+        path = str(raw.get("path") or "").strip()
+        if not path:
+            continue
+        name = re.sub(r'[\\/:*?"<>|]+', " ", str(raw.get("name") or "").strip() or Path(path).name or "자료").strip() or "자료"
+        base, i = name, 2
+        while name.lower() in seen:
+            name, i = f"{base} {i}", i + 1
+        seen.add(name.lower())
+        out.append({"name": name, "path": path, "enabled": raw.get("enabled", True) is not False})
+    return out
+
+
+def split_source(rel_path: str):
+    """'@이름/폴더/파일' → ('이름', '폴더/파일'), 기본 볼트 경로 → (None, 경로)"""
+    rp = (rel_path or "").strip().replace("\\", "/").lstrip("/")
+    if rp.startswith(SOURCE_MARK) and "/" in rp:
+        name, inner = rp[1:].split("/", 1)
+        return name, inner
+    return None, rp
+
+
+def is_read_only_path(rel_path: str) -> bool:
+    return split_source(rel_path)[0] is not None
 
 
 @dataclass
@@ -48,6 +80,8 @@ class CloudSyncManager:
         self.total_local_count: int = 0
         self._note_meta_cache: Dict[str, Any] = {}
         settings = load_settings()
+        self._source_roots: Dict[str, Path] = {}
+        self.refresh_sources(settings)
         if settings.create_sample_notes:
             self._ensure_sample_notes()
 
@@ -156,6 +190,44 @@ class CloudSyncManager:
                     encoding="utf-8",
                 )
 
+    # ---------- 추가 자료 소스(읽기 전용) ----------
+    def refresh_sources(self, settings: Optional[AppSettings] = None) -> Dict[str, Path]:
+        """켜 둔 추가 소스의 이름 → 폴더. 설정을 바꿀 때·목록·색인 때마다 다시 읽는다"""
+        settings = settings or load_settings()
+        self._source_roots = {s["name"]: Path(s["path"]).expanduser() for s in extra_sources(settings) if s["enabled"]}
+        return self._source_roots
+
+    def _roots(self, settings: Optional[AppSettings] = None):
+        """(경로 접두사, 폴더, 소스 이름) — 기본 볼트 먼저"""
+        settings = settings or load_settings()
+        yield "", get_active_local_vault_dir(settings), None
+        for name, root in self.refresh_sources(settings).items():
+            yield f"{SOURCE_MARK}{name}/", root, name
+
+    def _rel_of(self, target: Path, vault_dir: Path) -> str:
+        """디스크 경로 → 앱 경로(기본 볼트면 그대로, 추가 소스면 '@이름/…')"""
+        t = target.resolve()
+        try:
+            return t.relative_to(vault_dir.resolve()).as_posix()
+        except ValueError:
+            pass
+        for name, root in self._source_roots.items():
+            try:
+                return f"{SOURCE_MARK}{name}/" + t.relative_to(root.resolve()).as_posix()
+            except ValueError:
+                continue
+        raise ValueError("유효하지 않은 노트 경로입니다.")
+
+    @staticmethod
+    def _file_id(rel_path: str) -> str:
+        name, inner = split_source(rel_path)
+        return f"src:{name}::{inner}" if name else f"local::{inner}"
+
+    @staticmethod
+    def _ensure_writable(rel_path: str) -> None:
+        if is_read_only_path(rel_path):
+            raise ValueError("읽기 전용 자료 소스의 문서입니다. 앱에서 고치거나 지우거나 링크를 걸 수 없습니다(원본 폴더에서 직접 고치세요).")
+
     def _is_ignored(self, path: Path, root: Path) -> bool:
         try:
             rel_parts = path.relative_to(root).parts
@@ -231,9 +303,9 @@ class CloudSyncManager:
         prev_mtimes: Dict[str, float] = dict(self.state.get("local_mtimes", {}))
         prev_vault_path = self.state.get("active_local_path", "")
 
-        # 볼트 경로가 변경되었으면 이전 볼트의 파일들을 삭제 이벤트로 처리
+        # 볼트 경로가 변경되었으면 이전 볼트의 파일들을 삭제 이벤트로 처리(추가 소스 문서는 그대로)
         if prev_vault_path and prev_vault_path != vault_dir_str:
-            for old_id in list(prev_mtimes.keys()):
+            for old_id in [k for k in prev_mtimes if k.startswith("local::")]:
                 events.append(
                     SyncedFileEvent(
                         file_id=old_id,
@@ -242,7 +314,7 @@ class CloudSyncManager:
                         provider="local_vault",
                     )
                 )
-            prev_mtimes = {}
+            prev_mtimes = {k: v for k, v in prev_mtimes.items() if not k.startswith("local::")}
 
         if force_full:
             prev_mtimes = {}
@@ -256,9 +328,11 @@ class CloudSyncManager:
         updated_mtimes: Dict[str, float] = {}
         pending_candidates = []
 
-        for doc_path in self._iter_supported_files(vault_dir):
-            rel_posix = doc_path.relative_to(vault_dir).as_posix()
-            rel_id = f"local::{rel_posix}"
+        files = []
+        for prefix, root, _name in self._roots(settings):
+            files.extend((doc_path, prefix + doc_path.relative_to(root).as_posix()) for doc_path in self._iter_supported_files(root))
+        for doc_path, rel_posix in files:
+            rel_id = self._file_id(rel_posix)
             stat = doc_path.stat()
             mtime = stat.st_mtime
             all_disk_mtimes[rel_id] = mtime
@@ -322,8 +396,8 @@ class CloudSyncManager:
         target = self._resolve_safe_note_path(rel_path, vault_dir)
         if not target.exists() or not target.is_file():
             return None
-        rel_posix = target.relative_to(vault_dir).as_posix()
-        rel_id = f"local::{rel_posix}"
+        rel_posix = self._rel_of(target, vault_dir)
+        rel_id = self._file_id(rel_posix)
         mtime = target.stat().st_mtime
         local_mtimes = self.state.setdefault("local_mtimes", {})
         content = read_document_content(target)
@@ -516,6 +590,12 @@ class CloudSyncManager:
         clean_rel = (rel_path or "").strip().replace("\\", "/").lstrip("/")
         if not clean_rel:
             raise ValueError("노트 파일 경로가 비어 있습니다.")
+        src, inner = split_source(clean_rel)
+        if src is not None:   # 추가 자료 소스의 문서
+            root = self._source_roots.get(src)
+            if root is None:
+                raise FileNotFoundError(f"자료 소스 '{src}'를 찾을 수 없습니다(설정에서 꺼졌거나 지워짐).")
+            vault_dir, clean_rel = root, inner
         if not is_supported_document(clean_rel):
             clean_rel += ".md"
         target = (vault_dir / clean_rel).resolve()
@@ -528,13 +608,13 @@ class CloudSyncManager:
         """현재 활성화된 로컬 볼트의 지원 문서(.md, .txt, .docx, .hwp, .xlsx, .pdf, .epub, .mobi 등) 목록 및 메타데이터 반환"""
         if settings is None:
             settings = load_settings()
-        vault_dir = get_active_local_vault_dir(settings)
         notes: List[Dict[str, Any]] = []
-        if not vault_dir.exists():
-            return notes
+        files = []
+        for prefix, root, name in self._roots(settings):
+            files.extend((doc_path, prefix + doc_path.relative_to(root).as_posix(), name) for doc_path in self._iter_supported_files(root))
+        files.sort(key=lambda x: x[0].stat().st_mtime, reverse=True)
 
-        for doc_path in sorted(self._iter_supported_files(vault_dir), key=lambda p: p.stat().st_mtime, reverse=True):
-            rel_posix = doc_path.relative_to(vault_dir).as_posix()
+        for doc_path, rel_posix, source_name in files:
             stat = doc_path.stat()
             mtime_ns = getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1e9))
             fmt_label = get_document_format_label(doc_path)
@@ -574,9 +654,11 @@ class CloudSyncManager:
                 self._note_meta_cache[rel_posix] = (cache_sig, meta)
             notes.append(
                 {
-                    "file_id": f"local::{rel_posix}",
+                    "file_id": self._file_id(rel_posix),
                     "file_name": doc_path.name,
                     "rel_path": rel_posix,
+                    "source": source_name or "",
+                    "read_only": source_name is not None,
                     "ext": ext,
                     "title": meta["title"],
                     "format": fmt_label,
@@ -618,7 +700,7 @@ class CloudSyncManager:
             if not target.exists() or not target.is_file():
                 raise FileNotFoundError(f"노트를 찾을 수 없습니다: {rel_path}")
 
-        rel_posix = target.relative_to(vault_dir).as_posix()
+        rel_posix = self._rel_of(target, vault_dir)
         content = read_document_content(target)
         meta = self.parser.extract_note_metadata(target.name, content)
         stat = target.stat()
@@ -648,11 +730,14 @@ class CloudSyncManager:
 
         editable = is_editable_text_document(target)
         merged = next((n for n in all_notes if n["rel_path"] == rel_posix), None)
+        read_only = is_read_only_path(rel_posix)
         return {
-            "annotations": self.read_annotations(rel_posix, settings),
+            "annotations": [] if read_only else self.read_annotations(rel_posix, settings),
             "companion_path": companion_rel_path(rel_posix),
             "companion_of": (merged or {}).get("companion_of", ""),
-            "file_id": f"local::{rel_posix}",
+            "source": split_source(rel_posix)[0] or "",
+            "read_only": read_only,
+            "file_id": self._file_id(rel_posix),
             "file_name": target.name,
             "rel_path": rel_posix,
             "ext": target.suffix.lower(),
@@ -694,6 +779,7 @@ class CloudSyncManager:
         """연결 목록을 메모 파일로 다시 쓴다(비면 메모를 지운다). 색인에 반영할 이벤트를 돌려준다"""
         if settings is None:
             settings = load_settings()
+        self._ensure_writable(rel_path)
         comp = companion_rel_path(rel_path)
         if not items:
             try:
@@ -732,6 +818,9 @@ class CloudSyncManager:
         """노트 생성/수정(및 파일명 변경) 후 즉시 벡터 인덱싱에 사용할 이벤트 목록 반환"""
         if settings is None:
             settings = load_settings()
+        self._ensure_writable(rel_path)
+        if previous_path:
+            self._ensure_writable(previous_path)
         vault_dir = get_active_local_vault_dir(settings)
         events: List[SyncedFileEvent] = []
 
@@ -805,6 +894,7 @@ class CloudSyncManager:
         """다양한 문서 포맷(md, txt, docx, hwp, hwpx, xlsx, pdf, epub, mobi 등) 바이너리를 저장하고 텍스트를 추출합니다."""
         if settings is None:
             settings = load_settings()
+        self._ensure_writable(rel_path)
         vault_dir = get_active_local_vault_dir(settings)
         target = self._resolve_safe_note_path(rel_path, vault_dir)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -851,6 +941,7 @@ class CloudSyncManager:
         """노트 삭제 후 즉시 벡터 DB에서 제거할 이벤트 반환"""
         if settings is None:
             settings = load_settings()
+        self._ensure_writable(rel_path)
         vault_dir = get_active_local_vault_dir(settings)
         target = self._resolve_safe_note_path(rel_path, vault_dir)
         if not target.exists() or not target.is_file():

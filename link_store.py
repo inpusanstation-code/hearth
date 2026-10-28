@@ -130,7 +130,7 @@ def collect(notes: List[Dict[str, Any]], sync_manager, settings) -> Dict[str, An
         if not is_editable_text_document(rel) or not (n.get("wikilinks") or rel in logged_sources):
             continue
         try:
-            content = read_document_content(vault / rel)
+            content = read_document_content(sync_manager._resolve_safe_note_path(rel, vault))   # '@소스/…'도 그 폴더에서
         except Exception:
             continue
         occ: Counter = Counter()

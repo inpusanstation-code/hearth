@@ -65,6 +65,14 @@ class AppSettings(BaseModel):
     top_k: int = 4
     system_prompt: str = prompts.DEFAULT_RAG_SYSTEM
 
+    # 추가 자료 소스(읽기 전용 폴더) [{"name", "path", "enabled"}] — 앱은 읽고 색인해 답에만 쓴다(고치거나 지우지 않음).
+    # 문서 경로는 '@이름/폴더/파일'. 기본 볼트(local_vault_path)는 그대로 앱이 만든 노트·메모를 두는 곳(쓰기 가능)
+    extra_sources: list = []
+
+    # 모바일용 색인 파일(portable_index.py): 내보낼 폴더(비우면 data/export) · 색인이 바뀌면 자동으로 내보내기
+    mobile_index_dir: str = ""
+    mobile_index_auto: bool = False
+
     # 로컬 볼트 경로 (사용자 지정 가능, 기본값은 data/vault_cache)
     local_vault_path: str = str(VAULT_CACHE_DIR)
     create_sample_notes: bool = True

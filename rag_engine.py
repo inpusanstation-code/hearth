@@ -5,6 +5,7 @@ import threading
 import time
 import chromadb
 import httpx
+import numpy as np
 from openai import OpenAI
 
 import llm
@@ -62,6 +63,7 @@ class HybridRAGEngine:
         self._lock = threading.RLock()
         self._cached_chunk_count: int = 0
         self._paths: Optional[Dict[str, int]] = None   # rel_path → 청크 수 (폴더·파일 이름 검색용, 색인이 바뀌면 비움)
+        self._vec: Optional[Dict[str, Any]] = None     # 정확 검색용 벡터 전체(메모리, 색인이 바뀌면 비움)
         self.parser = NoteParser()
         self.chroma_client = chromadb.PersistentClient(path=str(CHROMA_DB_DIR))
         self.collection = self._get_or_create_collection()
@@ -118,6 +120,7 @@ class HybridRAGEngine:
             self.collection = self._get_or_create_collection()
             self._cached_chunk_count = 0
             self._paths = None
+            self._vec = None
             self._stamp(embed_signature(load_settings()))
 
     def _path_index(self) -> Dict[str, int]:
@@ -138,21 +141,65 @@ class HybridRAGEngine:
 
     def _paths_matching(self, terms: List[set], limit: int = 150) -> List[str]:
         """질문 단어가 폴더 이름이나 파일 이름에 들어 있는 노트 경로들 — 많이 맞는 순서로"""
-        if not terms:
-            return []
-        scored = []
-        for rp in self._path_index():
-            hay = _path_haystack(rp)
-            hits = sum(1 for alts in terms if any(t in hay for t in alts))
-            if hits:
-                scored.append((hits, rp))
-        if not scored:
-            return []
-        best = max(h for h, _ in scored)
-        # 가장 많이 맞는 경로들 위주로 (한 단어만 겹치는 경로가 수백 개 끼어들지 않게)
-        keep = [rp for h, rp in scored if h >= max(1, best - 1)]
-        keep.sort(key=lambda rp: (-sum(1 for alts in terms if any(t in _path_haystack(rp) for t in alts)), rp))
-        return keep[:limit]
+        return paths_matching(self._path_index(), terms, limit)
+
+    def _vector_cache(self) -> Dict[str, Any]:
+        """정확 검색용: 모든 조각 벡터(길이 1로 맞춤)와 경로별 조각 번호. 색인이 바뀌면 다음 질문 때 다시 읽는다(1~2초)"""
+        with self._lock:
+            if self._vec is None:
+                g = self.collection.get(include=["embeddings", "metadatas"])
+                embs = g.get("embeddings")
+                E = np.asarray(embs, dtype=np.float32) if embs is not None and len(embs) else np.zeros((0, 1), np.float32)
+                if len(E):
+                    E /= np.clip(np.linalg.norm(E, axis=1, keepdims=True), 1e-12, None)
+                paths: Dict[str, List[int]] = {}
+                for i, m in enumerate(g.get("metadatas") or []):
+                    paths.setdefault((m or {}).get("rel_path", ""), []).append(i)
+                self._vec = {"ids": list(g.get("ids") or []), "E": E, "paths": paths}
+            return self._vec
+
+    def _exact_candidates(self, q, fetch_k: int, q_terms: List[set], settings: AppSettings) -> Dict[str, Dict[str, Any]]:
+        """질문 벡터와 가장 가까운 조각 fetch_k개 + 폴더·파일 이름이 맞는 노트 안에서 가까운 조각(portable_index.search와 같은 규칙)"""
+        vc = self._vector_cache()
+        ids, E = vc["ids"], vc["E"]
+        if not ids:
+            return {}
+        qv = np.asarray(q, dtype=np.float32)
+        qv /= (np.linalg.norm(qv) or 1.0)
+        sims = E @ qv
+        picked = [int(i) for i in np.argsort(-sims)[:fetch_k]]
+        seen = set(picked)
+        matched = paths_matching(vc["paths"].keys(), q_terms)
+        if matched:
+            idx = np.array([i for rp in matched for i in vc["paths"].get(rp, [])], dtype=np.int64)
+            if len(idx):
+                for i in idx[np.argsort(-sims[idx])[:max(1, min(fetch_k * 2, len(idx)))]]:
+                    if int(i) not in seen:
+                        picked.append(int(i))
+                        seen.add(int(i))
+        sel = [ids[i] for i in picked]
+        with self._lock:
+            got = self.collection.get(ids=sel, include=["documents", "metadatas"])
+        by = {cid: (d, m) for cid, d, m in zip(got.get("ids") or [], got.get("documents") or [], got.get("metadatas") or [])}
+        out: Dict[str, Dict[str, Any]] = {}
+        for i in picked:
+            cid = ids[i]
+            if cid not in by:
+                continue
+            d, m = by[cid]
+            out[cid] = {"chunk_id": cid, "doc": d, "meta": m or {}, "vec_sim": _calibrate(float(sims[i]), settings)}
+        return out
+
+    def export_portable_index(self, path, sources: List[str]) -> Dict[str, Any]:
+        """모바일용 색인 파일로 내보낸다(portable_index.py 형식)"""
+        import portable_index
+        with self._lock:
+            res = self.collection.get(include=["embeddings", "documents", "metadatas"])
+        embs = res.get("embeddings")
+        if embs is None or len(embs) == 0:
+            raise ValueError("색인된 조각이 없어 내보낼 것이 없습니다.")
+        return portable_index.write(path, res["ids"], embs, res.get("documents") or [], res.get("metadatas") or [],
+                                    self.index_signature() or "", sources)
 
     def similar_documents(self, rel_path: str, k: int = 15) -> List[Dict[str, Any]]:
         """이 문서와 내용이 비슷한 문서들 — 이 문서 조각들의 벡터 평균으로 찾는다(그래프 '이 문서 위주로 보기').
@@ -231,6 +278,7 @@ class HybridRAGEngine:
         total_chunks = 0
         if events:
             self._paths = None
+            self._vec = None
 
         for ev in events:
             if ev.action == "delete":
@@ -377,65 +425,75 @@ class HybridRAGEngine:
 
         fetch_k = min(max(top_k * 4, 16) if tag_filter else max(top_k * 3, 12), db_count)
         q_emb = self._compute_embeddings([question], query=True)
-        try:
-            with self._lock:
-                if q_emb is not None:
-                    results = self.collection.query(
-                        query_embeddings=q_emb,
-                        n_results=fetch_k,
-                        include=["documents", "metadatas", "distances"],
-                    )
-                else:
-                    results = self.collection.query(
-                        query_texts=[question],
-                        n_results=fetch_k,
-                        include=["documents", "metadatas", "distances"],
-                    )
-        except Exception as e:
-            return {
-                **base,
-                "answer": (
-                    f"⚠️ 벡터 검색 중 임베딩 차원 불일치 또는 오류가 발생했습니다: `{e}`\n\n"
-                    "임베딩 모델을 바꿨다면 **설정 → 볼트 전체 재색인** 버튼을 눌러 벡터 DB를 다시 만들어 주세요."
-                ),
-                "llm_error": True,
-            }
-
-        ids = results.get("ids", [[]])[0]
-        docs = results.get("documents", [[]])[0]
-        metas = results.get("metadatas", [[]])[0]
-        dists = results.get("distances", [[]])[0]
-
-        candidates: Dict[str, Dict[str, Any]] = {}
-        for cid, doc, meta, dist in zip(ids, docs, metas, dists):
-            vec_sim = _calibrate(1.0 - float(dist or 0.0), settings)
-            candidates[cid] = {
-                "chunk_id": cid,
-                "doc": doc,
-                "meta": meta or {},
-                "vec_sim": vec_sim,
-            }
-
-        # 폴더·파일 이름에 질문 단어가 들어 있는 노트는 벡터 검색이 놓쳐도 후보에 넣는다
-        # (예: "번역 DB에는 어떤 자료가 있어?" → '번역 DB/' 폴더 안에서 다시 찾는다)
         q_terms = _query_terms(question)
-        matched_paths = self._paths_matching(q_terms)
-        if matched_paths:
-            n_in_paths = sum(self._path_index().get(rp, 0) for rp in matched_paths)
+        if q_emb is not None:
+            # 정확 검색: 모든 조각과 비교한다(11,000조각에 1ms 안팎). ChromaDB의 근사 검색(HNSW)은 한국어 모델처럼 유사도가
+            # 촘촘한 벡터에서 진짜 가까운 조각을 절반쯤 놓쳤다(상위 15개 중 7~10개만 일치). 모바일용 색인 검색과 같은 결과가 된다
+            try:
+                candidates = self._exact_candidates(q_emb[0], fetch_k, q_terms, settings)
+            except Exception as e:
+                return {**base, "answer": f"⚠️ 벡터 검색 중 오류가 발생했습니다: `{e}`\n\n임베딩 모델을 바꿨다면 **볼트 전체 재색인**을 눌러 주세요.",
+                        "llm_error": True}
+        else:
             try:
                 with self._lock:
-                    kw = dict(n_results=max(1, min(fetch_k * 2, n_in_paths)),
-                              where={"rel_path": {"$in": matched_paths}},
-                              include=["documents", "metadatas", "distances"])
-                    pres = (self.collection.query(query_embeddings=q_emb, **kw) if q_emb is not None
-                            else self.collection.query(query_texts=[question], **kw))
-                for cid, doc, meta, dist in zip(pres.get("ids", [[]])[0], pres.get("documents", [[]])[0],
-                                                pres.get("metadatas", [[]])[0], pres.get("distances", [[]])[0]):
-                    if cid not in candidates:
-                        candidates[cid] = {"chunk_id": cid, "doc": doc, "meta": meta or {},
-                                           "vec_sim": _calibrate(1.0 - float(dist or 0.0), settings)}
+                    if q_emb is not None:
+                        results = self.collection.query(
+                            query_embeddings=q_emb,
+                            n_results=fetch_k,
+                            include=["documents", "metadatas", "distances"],
+                        )
+                    else:
+                        results = self.collection.query(
+                            query_texts=[question],
+                            n_results=fetch_k,
+                            include=["documents", "metadatas", "distances"],
+                        )
             except Exception as e:
-                print(f"[RAG] 경로 검색 실패(무시하고 계속): {e}")
+                return {
+                    **base,
+                    "answer": (
+                        f"⚠️ 벡터 검색 중 임베딩 차원 불일치 또는 오류가 발생했습니다: `{e}`\n\n"
+                        "임베딩 모델을 바꿨다면 **설정 → 볼트 전체 재색인** 버튼을 눌러 벡터 DB를 다시 만들어 주세요."
+                    ),
+                    "llm_error": True,
+                }
+
+            ids = results.get("ids", [[]])[0]
+            docs = results.get("documents", [[]])[0]
+            metas = results.get("metadatas", [[]])[0]
+            dists = results.get("distances", [[]])[0]
+
+            candidates: Dict[str, Dict[str, Any]] = {}
+            for cid, doc, meta, dist in zip(ids, docs, metas, dists):
+                vec_sim = _calibrate(1.0 - float(dist or 0.0), settings)
+                candidates[cid] = {
+                    "chunk_id": cid,
+                    "doc": doc,
+                    "meta": meta or {},
+                    "vec_sim": vec_sim,
+                }
+
+            # 폴더·파일 이름에 질문 단어가 들어 있는 노트는 벡터 검색이 놓쳐도 후보에 넣는다
+            # (예: "번역 DB에는 어떤 자료가 있어?" → '번역 DB/' 폴더 안에서 다시 찾는다)
+            q_terms = _query_terms(question)
+            matched_paths = self._paths_matching(q_terms)
+            if matched_paths:
+                n_in_paths = sum(self._path_index().get(rp, 0) for rp in matched_paths)
+                try:
+                    with self._lock:
+                        kw = dict(n_results=max(1, min(fetch_k * 2, n_in_paths)),
+                                  where={"rel_path": {"$in": matched_paths}},
+                                  include=["documents", "metadatas", "distances"])
+                        pres = (self.collection.query(query_embeddings=q_emb, **kw) if q_emb is not None
+                                else self.collection.query(query_texts=[question], **kw))
+                    for cid, doc, meta, dist in zip(pres.get("ids", [[]])[0], pres.get("documents", [[]])[0],
+                                                    pres.get("metadatas", [[]])[0], pres.get("distances", [[]])[0]):
+                        if cid not in candidates:
+                            candidates[cid] = {"chunk_id": cid, "doc": doc, "meta": meta or {},
+                                               "vec_sim": _calibrate(1.0 - float(dist or 0.0), settings)}
+                except Exception as e:
+                    print(f"[RAG] 경로 검색 실패(무시하고 계속): {e}")
 
         # 하이브리드 검색: 소규모/중규모 볼트에서 키워드 매칭 누락 방지를 위해 전체 청크 어휘 스캔 병합
         if db_count <= 2000:
@@ -457,56 +515,9 @@ class HybridRAGEngine:
             except Exception:
                 pass
 
-        q_tokens = [
-            tok.lower()
-            for tok in re.findall(r"[a-zA-Z0-9가-힣_\-]+", question)
-            if len(tok) >= 2
-        ]
+        # 점수 매기기는 모바일용 색인 검색(portable_index.py)과 같은 함수 — 데스크톱과 결과가 같게
+        scored_items = score_candidates(question, candidates, tag_filter, q_terms)
         clean_tag_filter = (tag_filter or "").strip().lstrip("#").lower()
-
-        scored_items = []
-        for cid, item in candidates.items():
-            meta = item["meta"]
-            doc = item["doc"] or ""
-            tags_str = meta.get("tags", "")
-            if clean_tag_filter:
-                tag_list = [t.strip().lower() for t in tags_str.split(",") if t.strip()]
-                if clean_tag_filter not in tag_list:
-                    continue
-
-            lex_score = self._compute_lexical_score(question, q_tokens, doc, meta)
-            path_score = _path_score(q_terms, meta.get("rel_path", ""))
-            vec_sim = item["vec_sim"]
-            # 하이브리드 점수: 벡터 유사도 + 키워드/제목/태그 가중치 + 폴더·파일 이름 일치
-            # 정렬은 상한 없는 점수(rank)로 — 상한에 붙으면 같은 폴더 안에서 순서가 뭉개진다. 화면 표시만 99.5%까지
-            rank = (vec_sim * 0.68) + (lex_score * 0.32) + (0.12 if lex_score >= 0.5 else 0.0) + 0.3 * path_score
-            similarity = round(max(vec_sim, min(0.995, rank)) * 100, 1)
-
-            clean_snip = self._strip_enriched_prefix(meta.get("clean_snippet") or doc)
-            clean_body = self._strip_enriched_prefix(doc)
-
-            scored_items.append(
-                {
-                    "doc": doc,
-                    "rank": rank,
-                    "clean_body": clean_body,
-                    "source": {
-                        "chunk_id": cid,
-                        "file_id": meta.get("file_id", ""),
-                        "file_name": meta.get("file_name", "Unknown"),
-                        "rel_path": meta.get("rel_path", meta.get("file_name", "Unknown")),
-                        "title": meta.get("title", meta.get("file_name", "Unknown")),
-                        "header_path": meta.get("header_path", "본문"),
-                        "tags": tags_str,
-                        "wikilinks": meta.get("wikilinks", ""),
-                        "score": similarity,
-                        "match_type": "Path" if path_score >= 0.5 else ("Hybrid" if lex_score > 0.15 else "Semantic"),
-                        "snippet": clean_snip[:260] + ("..." if len(clean_snip) > 260 else ""),
-                    },
-                }
-            )
-
-        scored_items.sort(key=lambda x: x["rank"], reverse=True)
         top_items = None
         if mode == "rag" and self._rerank_on(settings):
             top_items = self._rerank(settings, question, _pick_diverse(scored_items, max(top_k * 3, 12), q_terms), top_k)
@@ -678,42 +689,10 @@ class HybridRAGEngine:
         yield {"type": "done", "llm_error": False, "answer": "".join(parts), "stopped": bool(stop and stop.is_set())}
 
     def _strip_enriched_prefix(self, text: str) -> str:
-        lines = (text or "").splitlines()
-        body_lines = [ln for ln in lines if not (ln.startswith("[태그:") or ln.startswith("[문서:"))]
-        return "\n".join(body_lines).strip() or (text or "").strip()
+        return strip_enriched_prefix(text)
 
-    def _compute_lexical_score(
-        self,
-        question: str,
-        q_tokens: List[str],
-        doc: str,
-        meta: Dict[str, Any],
-    ) -> float:
-        if not q_tokens:
-            return 0.0
-        haystack_body = (doc or "").lower()
-        haystack_title = (meta.get("title", "") + " " + meta.get("header_path", "")).lower()
-        haystack_tags = (meta.get("tags", "") + " " + meta.get("wikilinks", "")).lower()
-
-        haystack_path = _path_haystack(meta.get("rel_path", ""))
-        terms = _query_terms(question)
-        if not terms:
-            return 0.0
-        matched = 0.0
-        for candidates_tok in terms:
-            tok_score = 0.0
-            for c_tok in candidates_tok:
-                if c_tok in haystack_title:
-                    tok_score = max(tok_score, 1.0)
-                elif c_tok in haystack_path:
-                    tok_score = max(tok_score, 0.95)
-                elif c_tok in haystack_tags:
-                    tok_score = max(tok_score, 0.9)
-                elif c_tok in haystack_body:
-                    tok_score = max(tok_score, 0.7)
-            matched += tok_score
-
-        return min(1.0, matched / len(terms))
+    def _compute_lexical_score(self, question: str, q_tokens: List[str], doc: str, meta: Dict[str, Any]) -> float:
+        return lexical_score(question, q_tokens, doc, meta)
 
     def _build_extractive_fallback(
         self,
@@ -1288,6 +1267,103 @@ def _snip(text: str, terms: List[str], n: int = 140) -> str:
     start = max(0, pos - n // 3)
     piece = t[start:start + n]
     return ("…" if start > 0 else "") + piece + ("…" if start + n < len(t) else "")
+
+
+def strip_enriched_prefix(text: str) -> str:
+    """색인 조각 앞의 [태그:…]·[문서:…] 줄을 뗀 본문"""
+    lines = (text or "").splitlines()
+    body_lines = [ln for ln in lines if not (ln.startswith("[태그:") or ln.startswith("[문서:"))]
+    return "\n".join(body_lines).strip() or (text or "").strip()
+
+
+def lexical_score(question: str, q_tokens: List[str], doc: str, meta: Dict[str, Any]) -> float:
+    """질문 단어가 제목·경로·태그·본문에 얼마나 들어 있나 (0~1)"""
+    if not q_tokens:
+        return 0.0
+    haystack_body = (doc or "").lower()
+    haystack_title = (meta.get("title", "") + " " + meta.get("header_path", "")).lower()
+    haystack_tags = (meta.get("tags", "") + " " + meta.get("wikilinks", "")).lower()
+    haystack_path = _path_haystack(meta.get("rel_path", ""))
+    terms = _query_terms(question)
+    if not terms:
+        return 0.0
+    matched = 0.0
+    for candidates_tok in terms:
+        tok_score = 0.0
+        for c_tok in candidates_tok:
+            if c_tok in haystack_title:
+                tok_score = max(tok_score, 1.0)
+            elif c_tok in haystack_path:
+                tok_score = max(tok_score, 0.95)
+            elif c_tok in haystack_tags:
+                tok_score = max(tok_score, 0.9)
+            elif c_tok in haystack_body:
+                tok_score = max(tok_score, 0.7)
+        matched += tok_score
+    return min(1.0, matched / len(terms))
+
+
+def paths_matching(paths, terms: List[set], limit: int = 150) -> List[str]:
+    """질문 단어가 폴더 이름이나 파일 이름에 들어 있는 노트 경로들 — 많이 맞는 순서로"""
+    if not terms:
+        return []
+    scored = []
+    for rp in paths:
+        hay = _path_haystack(rp)
+        hits = sum(1 for alts in terms if any(t in hay for t in alts))
+        if hits:
+            scored.append((hits, rp))
+    if not scored:
+        return []
+    best = max(h for h, _ in scored)
+    # 가장 많이 맞는 경로들 위주로 (한 단어만 겹치는 경로가 수백 개 끼어들지 않게)
+    keep = [rp for h, rp in scored if h >= max(1, best - 1)]
+    keep.sort(key=lambda rp: (-sum(1 for alts in terms if any(t in _path_haystack(rp) for t in alts)), rp))
+    return keep[:limit]
+
+
+def score_candidates(question: str, candidates: Dict[str, Dict[str, Any]], tag_filter: Optional[str],
+                     q_terms: List[set]) -> List[Dict[str, Any]]:
+    """후보 조각({chunk_id: {doc, meta, vec_sim}})에 하이브리드 점수를 매겨 높은 순으로"""
+    q_tokens = [tok.lower() for tok in re.findall(r"[a-zA-Z0-9가-힣_\-]+", question) if len(tok) >= 2]
+    clean_tag_filter = (tag_filter or "").strip().lstrip("#").lower()
+    scored_items = []
+    for cid, item in candidates.items():
+        meta = item["meta"]
+        doc = item["doc"] or ""
+        tags_str = meta.get("tags", "")
+        if clean_tag_filter:
+            tag_list = [t.strip().lower() for t in tags_str.split(",") if t.strip()]
+            if clean_tag_filter not in tag_list:
+                continue
+        lex_score = lexical_score(question, q_tokens, doc, meta)
+        path_score = _path_score(q_terms, meta.get("rel_path", ""))
+        vec_sim = item["vec_sim"]
+        # 하이브리드 점수: 벡터 유사도 + 키워드/제목/태그 가중치 + 폴더·파일 이름 일치
+        # 정렬은 상한 없는 점수(rank)로 — 상한에 붙으면 같은 폴더 안에서 순서가 뭉개진다. 화면 표시만 99.5%까지
+        rank = (vec_sim * 0.68) + (lex_score * 0.32) + (0.12 if lex_score >= 0.5 else 0.0) + 0.3 * path_score
+        similarity = round(max(vec_sim, min(0.995, rank)) * 100, 1)
+        clean_snip = strip_enriched_prefix(meta.get("clean_snippet") or doc)
+        scored_items.append({
+            "doc": doc,
+            "rank": rank,
+            "clean_body": strip_enriched_prefix(doc),
+            "source": {
+                "chunk_id": cid,
+                "file_id": meta.get("file_id", ""),
+                "file_name": meta.get("file_name", "Unknown"),
+                "rel_path": meta.get("rel_path", meta.get("file_name", "Unknown")),
+                "title": meta.get("title", meta.get("file_name", "Unknown")),
+                "header_path": meta.get("header_path", "본문"),
+                "tags": tags_str,
+                "wikilinks": meta.get("wikilinks", ""),
+                "score": similarity,
+                "match_type": "Path" if path_score >= 0.5 else ("Hybrid" if lex_score > 0.15 else "Semantic"),
+                "snippet": clean_snip[:260] + ("..." if len(clean_snip) > 260 else ""),
+            },
+        })
+    scored_items.sort(key=lambda x: x["rank"], reverse=True)
+    return scored_items
 
 
 def _path_haystack(rel_path: str) -> str:

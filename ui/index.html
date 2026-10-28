@@ -764,6 +764,7 @@
 
         <!-- 노트 메타데이터 바 & 문서 분석 도구 모음 -->
         <div id="noteMetaBar" class="app-elevated border-b px-5 py-2 flex flex-wrap items-center gap-3 text-xs shrink-0">
+          <span id="noteReadOnlyBadge" class="hidden px-2 py-0.5 rounded text-[0.625rem] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30" title="추가 자료 소스의 문서 — 앱에서 고치거나 지우지 않습니다. 검색·답변·정리본 저장(기본 볼트에)은 됩니다."></span>
           <label for="noteFilePathInput" id="noteFormatBadge" class="px-2 py-0.5 rounded font-mono text-[0.625rem] font-bold bg-violet-500/20 text-violet-300 border border-violet-500/30 cursor-pointer">MD</label>
           <div class="flex items-center gap-1.5">
             <label class="text-sec font-medium">태그:</label>
@@ -969,21 +970,11 @@
             <div class="app-surface border rounded-2xl p-5 space-y-4">
               <div class="flex items-center justify-between">
                 <h3 class="text-sm font-bold text-violet-400 flex items-center gap-2">
-                  <span>📂 1. Hearth 볼트 소스 & 동기화</span>
+                  <span>📂 1. 자료 (볼트 · 자료 소스)</span>
                 </h3>
                 <button onclick="testSourceConnection()" id="testSourceBtn" class="btn-ghost px-3 py-1 rounded-lg text-xs font-semibold text-teal-400 border-teal-500/30">
                   🔌 소스 연결 테스트
                 </button>
-              </div>
-
-              <div>
-                <label class="block text-xs font-medium text-sec mb-1">동기화 소스 방식</label>
-                <select id="set_sync_provider" class="w-full app-input rounded-xl px-3 py-2 text-xs">
-                  <option value="local_vault">로컬 볼트 폴더 직접 연결 (권장 · 실시간 감시)</option>
-                  <option value="gdrive">Google Drive API (클라우드 볼트 폴더 ID)</option>
-                  <option value="onedrive">OneDrive (Microsoft Graph Delta API)</option>
-                  <option value="multi">통합 멀티 동기화 (Local Vault + Google Drive + OneDrive)</option>
-                </select>
               </div>
 
               <div>
@@ -999,9 +990,39 @@
                     📁 폴더 선택
                   </button>
                 </div>
+                <p class="text-[0.6875rem] text-mut mt-1">기본 볼트: 앱에서 만든 노트·정리본·링크 메모가 여기에 저장됩니다.</p>
               </div>
 
-              <div class="grid grid-cols-2 gap-3 pt-2 border-t border-[var(--border-subtle)]">
+              <!-- 추가 자료 소스: 읽기만 하고 답에 쓴다 -->
+              <div class="pt-2 border-t border-[var(--border-subtle)]">
+                <div class="flex items-center justify-between mb-1">
+                  <label class="text-xs font-medium text-sec">📦 추가 자료 소스 <span class="text-mut">(읽기 전용)</span></label>
+                  <button type="button" onclick="addExtraSource()" class="btn-ghost px-2.5 py-1 rounded-lg text-xs font-semibold">＋ 폴더 추가</button>
+                </div>
+                <p class="text-[0.6875rem] text-mut mb-2">폴더를 더하면 그 안의 문서도 색인해 검색·답변에 씁니다. 앱은 원본을 고치거나 지우지 않습니다(Drive 데스크톱 폴더도 됩니다). 저장하면 색인이 뒤에서 시작됩니다.</p>
+                <div id="extraSourcesList" class="space-y-1.5"></div>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <label for="set_sync_interval_seconds" class="text-[0.6875rem] text-sec shrink-0">새 파일·바뀐 파일 확인 주기 (초)</label>
+                <input id="set_sync_interval_seconds" type="number" min="15" max="3600" class="w-24 app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+              </div>
+
+              <!-- 예전 방식: 클라우드 API로 파일을 받아 오는 동기화 — 지금은 폴더(Drive 데스크톱 등)를 자료 소스로 더하는 쪽을 권한다 -->
+              <details class="pt-2 border-t border-[var(--border-subtle)] group">
+                <summary class="text-[0.6875rem] text-sec cursor-pointer select-none hover:text-[var(--text-primary)]">고급: 클라우드 API 동기화 (예전 방식 · Google Drive API·OneDrive)</summary>
+                <div class="space-y-3 mt-2.5">
+              <div>
+                <label class="block text-xs font-medium text-sec mb-1">동기화 방식</label>
+                <select id="set_sync_provider" class="w-full app-input rounded-xl px-3 py-2 text-xs">
+                  <option value="local_vault">로컬 볼트 폴더 직접 연결 (권장 · 실시간 감시)</option>
+                  <option value="gdrive">Google Drive API (클라우드 볼트 폴더 ID)</option>
+                  <option value="onedrive">OneDrive (Microsoft Graph Delta API)</option>
+                  <option value="multi">통합 멀티 동기화 (Local Vault + Google Drive + OneDrive)</option>
+                </select>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3 ">
                 <div>
                   <label class="block text-xs text-sec mb-1">Google Drive 폴더 ID</label>
                   <input id="set_gdrive_folder_id" type="text" placeholder="드라이브 폴더 ID" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
@@ -1013,13 +1034,9 @@
               </div>
 
               <div class="grid grid-cols-2 gap-3">
-                <div>
+                <div class="col-span-2">
                   <label class="block text-xs text-sec mb-1">OneDrive 볼트 경로</label>
                   <input id="set_onedrive_folder_path" type="text" placeholder="/HearthVault" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
-                </div>
-                <div>
-                  <label class="block text-xs text-sec mb-1">자동 동기화 주기 (초)</label>
-                  <input id="set_sync_interval_seconds" type="number" min="15" max="3600" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
                 </div>
               </div>
 
@@ -1027,6 +1044,9 @@
                 <label class="block text-xs text-sec mb-1">OneDrive Access Token (선택) <span id="keyState_onedrive_access_token" class="text-teal-400"></span></label>
                 <input id="key_onedrive_access_token" type="password" autocomplete="off" placeholder="MS Graph API Bearer Token" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
               </div>
+
+                </div>
+              </details>
 
               <!-- 소스 진단 결과창 -->
               <div id="sourceTestResult" class="hidden rounded-xl p-3 text-xs border"></div>
@@ -1211,6 +1231,27 @@
                 </div>
               </div>
               <p class="text-[0.6875rem] text-sec leading-relaxed">질문 다시 쓰기: "그건 왜?" 같은 이어 묻는 질문을 앞 대화를 넣은 질문으로 바꿔 찾습니다. 순위 다시 매기기: 찾은 조각 중 질문에 쓸모 있는 것만 AI가 골라 답에 씁니다(자동 = Ollama·LM Studio처럼 이 PC에서 도는 모델이면 느려서 끔). 둘 다 답을 쓰기 전에 AI를 한 번씩 더 부르고(보통 1~3초), AI가 응답하지 않으면 건너뜁니다. 한국어 임베딩: multilingual-e5-small.</p>
+
+              <!-- 모바일용 색인: 데스크톱이 만든 색인을 휴대폰이 그대로 쓰게 파일 하나로 -->
+              <div class="pt-3 border-t border-[var(--border-subtle)] space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-xs font-semibold">📱 모바일용 색인 파일</label>
+                  <button type="button" onclick="exportMobileIndex()" id="mobileExportBtn" class="btn-ghost px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap">⬆ 지금 내보내기</button>
+                </div>
+                <p class="text-[0.6875rem] text-mut">색인(조각 벡터 + 조각 글)을 <code>hearth_index.zip</code> 하나로 내보냅니다. Drive 데스크톱 폴더에 두면 휴대폰이 받아 색인을 다시 만들지 않고 검색합니다. 문서 내용이 들어 있으니 공유 폴더에는 두지 마세요.</p>
+                <div class="flex gap-2">
+                  <input id="set_mobile_index_dir" type="text" placeholder="내보낼 폴더 (비우면 data/export)" class="flex-1 min-w-0 app-input rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+                  <button type="button" onclick="pickMobileIndexDir()" class="btn-ghost px-2.5 py-1.5 rounded-lg text-xs font-semibold shrink-0">📁 폴더 선택</button>
+                </div>
+                <div class="flex items-center gap-2">
+                  <label for="set_mobile_index_auto" class="text-[0.6875rem] text-sec shrink-0">자동 내보내기</label>
+                  <select id="set_mobile_index_auto" class="flex-1 min-w-0 app-input rounded-lg px-2.5 py-1.5 text-xs">
+                    <option value="false">끔 (버튼으로만)</option>
+                    <option value="true">켬 — 색인이 바뀌고 다 끝나면</option>
+                  </select>
+                </div>
+                <div id="mobileIndexStatus" class="text-[0.6875rem] text-mut"></div>
+              </div>
             </div>
 
             <div class="app-surface border rounded-2xl p-5 space-y-3">
@@ -2010,21 +2051,41 @@
       return root;
     }
 
+    // '@이름' = 추가 자료 소스(읽기 전용)의 맨 위 폴더
+    const isSourceRoot = (path) => path.startsWith('@') && !path.includes('/');
+    const isReadOnlyPath = (path) => (path || '').startsWith('@');
+
     function renderNoteTreeNode(node, forceOpen) {
       const out = [];
       const folders = [...node.folders.entries()].sort((a, b) => a[0].localeCompare(b[0], 'ko'));
+      // 맨 위에선 추가 자료 소스(📦)를 기본 볼트의 폴더·파일 다음, 맨 아래에
+      const sourceRows = [];
       for (const [name, child] of folders) {
+        if (isSourceRoot(child.path || '')) { sourceRows.push([name, child]); continue; }
+        out.push(renderFolderRow(name, child, forceOpen));
+      }
+      out.push(renderFileRows(node));
+      for (const [name, child] of sourceRows) out.push(renderFolderRow(name, child, forceOpen));
+      return out.join('');
+    }
+    function renderFolderRow(name, child, forceOpen) {
+      const out = [];
+      {
         const open = forceOpen || openFolders.has(child.path);
         const enc = encodeURIComponent(child.path);
         out.push(`
-          <div class="tree-row ${open ? 'open' : ''} ${child.path === revealedFolder ? 'active' : ''}" data-folder="${escapeHtml(child.path)}" onclick="toggleFolder(decodeURIComponent('${enc}'))" title="${escapeHtml(child.path)}">
+          <div class="tree-row ${open ? 'open' : ''} ${child.path === revealedFolder ? 'active' : ''}" data-folder="${escapeHtml(child.path)}" onclick="toggleFolder(decodeURIComponent('${enc}'))" title="${isSourceRoot(child.path) ? '읽기 전용 자료 소스 — 검색·답변에 쓰고, 앱에서 고치지 않습니다\n' : ''}${escapeHtml(child.path)}">
             <span class="tree-caret">▸</span>
-            <span class="shrink-0">${open ? '📂' : '📁'}</span>
-            <span class="flex-1 truncate">${escapeHtml(name)}</span>
+            <span class="shrink-0">${isSourceRoot(child.path) ? '📦' : open ? '📂' : '📁'}</span>
+            <span class="flex-1 truncate">${escapeHtml(isSourceRoot(child.path) ? name.slice(1) : name)}${isSourceRoot(child.path) ? ' <span class="text-[0.625rem] text-mut">읽기 전용</span>' : ''}</span>
             <span class="tree-meta">${child.count}</span>
           </div>`);
         if (open) out.push(`<div class="tree-children">${renderNoteTreeNode(child, forceOpen)}</div>`);
       }
+      return out.join('');
+    }
+    function renderFileRows(node) {
+      const out = [];
       const files = [...node.files].sort((a, b) => (a.title || '').localeCompare(b.title || '', 'ko'));
       for (const n of files) {
         const isSel = currentNoteDetail && currentNoteDetail.rel_path === n.rel_path;
@@ -2869,6 +2930,7 @@
 
         document.getElementById('noteFilePathInput').value = detail.rel_path;
         document.getElementById('noteContentTextarea').value = detail.content;
+        applyReadOnlyUi(detail);
         document.getElementById('noteMetaModified').innerText = `최근 수정: ${detail.modified_at || '-'}`;
 
         const fmtBadge = document.getElementById('noteFormatBadge');
@@ -2900,6 +2962,7 @@
       document.getElementById('noteEmptyState').classList.add('hidden');
       document.getElementById('noteTabLabel').innerText = '새 노트'; fitTabs();
       currentNoteDetail = null;
+      applyReadOnlyUi(null);
       currentEditingOriginalPath = null;
       isNoteDirty = true;
       document.getElementById('noteDirtyIndicator').classList.remove('hidden');
@@ -3037,6 +3100,7 @@
     }
 
     async function saveCurrentNote() {
+      if (currentNoteDetail && readOnlyBlock()) return;
       const file_name = document.getElementById('noteFilePathInput').value.trim();
       const content = document.getElementById('noteContentTextarea').value;
       if (!file_name) {
@@ -3100,6 +3164,7 @@
 
     // ---------- 문서 삭제 (휴지통으로) ----------
     async function deleteDocument(path) {
+      if (readOnlyBlock(path)) return;
       const n = allNotes.find(x => x.rel_path === path);
       if (!n) { showToast('지울 문서를 찾지 못했습니다.', 'warn'); return; }
       const hasMemo = allNotes.some(x => x.companion_of === path);
@@ -3136,8 +3201,7 @@
       showCtxMenu(e, [
         { icon: '📄', label: '열기', run: () => openNoteByTitleOrPath(path) },
         { icon: '🕸️', label: '이 문서와 링크로 이어진 문서 그래프', run: () => showLinkSetGraph(path) },
-        '-',
-        { icon: '🗑', label: '삭제 (휴지통으로)', key: 'Del', danger: true, run: () => deleteDocument(path) },
+        ...(isReadOnlyPath(path) ? [] : ['-', { icon: '🗑', label: '삭제 (휴지통으로)', key: 'Del', danger: true, run: () => deleteDocument(path) }]),
       ]);
     }
 
@@ -4275,6 +4339,8 @@
       'embedding_provider',
       'query_rewrite',
       'rerank',
+      'mobile_index_dir',
+      'mobile_index_auto',
       'system_prompt',
       'ai_scroll',
       'font_scale',
@@ -4286,6 +4352,7 @@
 
     const BOOLEAN_SETTING_KEYS = new Set([
       'query_rewrite',
+      'mobile_index_auto',
       'button_labels'
     ]);
 
@@ -4490,6 +4557,8 @@
       const fsLabel = document.getElementById('fontScaleValue');
       if (fsLabel) fsLabel.innerText = `${Math.round((appSettings.font_scale || 1) * 100)}%`;
       document.getElementById('ollamaAltUrls').value = (appSettings.ollama_urls || []).map(x => x.url).filter(Boolean).join('\n');
+      extraSourcesDraft = (appSettings.extra_sources || []).map(x => ({ ...x }));
+      renderExtraSources();
       KEY_FIELDS.forEach(name => { const el = document.getElementById(`key_${name}`); if (el) el.value = ''; });
       renderKeyStates();
       updateProviderSections();
@@ -4612,6 +4681,9 @@
           payload[key] = el.value;
         }
       });
+      payload.extra_sources = extraSourcesDraft
+        .filter(x => (x.path || '').trim())
+        .map(x => ({ name: (x.name || '').trim(), path: x.path.trim(), enabled: x.enabled !== false }));
       payload.ollama_urls = (document.getElementById('ollamaAltUrls').value || '')
         .split(/\n+/).map(u => u.trim()).filter(Boolean).map(url => ({ name: url, url }));
       // 새로 입력한 키만 보낸다(빈 칸이면 서버가 저장된 키를 쓴다)
@@ -4681,6 +4753,68 @@
     function resetSystemPrompt() {
       document.getElementById('set_system_prompt').value = serverDefaultSystemPrompt || DEFAULT_SYSTEM_PROMPT;
       showToast('기본 시스템 프롬프트로 복원되었습니다.');
+    }
+
+    // ---------- 모바일용 색인 내보내기 ----------
+    async function exportMobileIndex() {
+      try {
+        const r = await (await fetch('/api/mobile-index/export', { method: 'POST' })).json();
+        showToast(`⬆ 모바일용 색인을 내보내는 중입니다 → ${r.target}`, 'info');
+        setTimeout(pollStatus, 400);
+      } catch (err) {
+        showToast(`내보내기를 시작하지 못했습니다: ${err}`, 'error');
+      }
+    }
+    async function pickMobileIndexDir() {
+      try {
+        const data = await (await fetch('/api/browse-folder', { method: 'POST' })).json();
+        if (data.status === 'ok' && data.path) document.getElementById('set_mobile_index_dir').value = data.path;
+        else if (data.status === 'error') showToast(data.message || '폴더 선택 창을 열 수 없습니다.', 'warn');
+      } catch (err) {
+        showToast(`폴더 선택 오류: ${err}`, 'error');
+      }
+    }
+    function renderMobileIndexStatus(mi) {
+      const el = document.getElementById('mobileIndexStatus');
+      if (!el || !mi) return false;
+      const mb = (mi.size / 1e6).toFixed(1);
+      el.innerHTML = mi.state === 'exporting' ? '⏳ 내보내는 중…'
+        : mi.state === 'error' ? `<span class="text-rose-400">⚠ 내보내지 못함: ${escapeHtml(mi.error)}</span>`
+        : mi.state === 'done' ? `✅ ${escapeHtml(mi.time)} · 조각 ${Number(mi.count).toLocaleString()}개 · ${mb}MB<br><span class="font-mono break-all">${escapeHtml(mi.path)}</span>`
+        : `아직 내보내지 않았습니다 · 내보낼 곳: <span class="font-mono break-all">${escapeHtml(mi.target || '')}</span>`;
+      return mi.state === 'exporting';
+    }
+
+    // ---------- 추가 자료 소스(읽기 전용) ----------
+    let extraSourcesDraft = [];
+    function renderExtraSources() {
+      const box = document.getElementById('extraSourcesList');
+      if (!box) return;
+      box.innerHTML = extraSourcesDraft.length ? extraSourcesDraft.map((src, i) => `
+        <div class="flex items-center gap-2 app-elevated border rounded-lg px-2 py-1.5">
+          <input type="checkbox" ${src.enabled !== false ? 'checked' : ''} onchange="extraSourcesDraft[${i}].enabled = this.checked" title="켜면 색인·검색에 쓴다" class="accent-[var(--accent-primary)] shrink-0" />
+          <input type="text" value="${escapeHtml(src.name || '')}" oninput="extraSourcesDraft[${i}].name = this.value" placeholder="이름"
+                 class="w-28 shrink-0 app-input rounded-md px-2 py-1 text-xs" title="탐색기에 📦 이 이름으로 보입니다" />
+          <span class="flex-1 min-w-0 truncate font-mono text-[0.6875rem] text-sec" title="${escapeHtml(src.path)}">${escapeHtml(src.path)}</span>
+          <button type="button" onclick="extraSourcesDraft.splice(${i}, 1); renderExtraSources()" class="text-mut hover:text-rose-400 text-xs shrink-0" title="목록에서 빼기(폴더의 파일은 그대로)">✕</button>
+        </div>`).join('')
+        : '<div class="text-[0.6875rem] text-mut px-1">아직 없습니다.</div>';
+    }
+    async function addExtraSource() {
+      try {
+        const data = await (await fetch('/api/browse-folder', { method: 'POST' })).json();
+        if (data.status !== 'ok' || !data.path) {
+          if (data.status === 'error') showToast(data.message || '폴더 선택 창을 열 수 없습니다.', 'warn');
+          return;
+        }
+        if (extraSourcesDraft.some(x => x.path === data.path)) { showToast('이미 등록한 폴더입니다.', 'info'); return; }
+        const name = data.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '자료';
+        extraSourcesDraft.push({ name, path: data.path, enabled: true });
+        renderExtraSources();
+        showToast(`📦 '${name}'을 더했습니다. [모든 설정 저장]을 누르면 색인을 시작합니다.`, 'info');
+      } catch (err) {
+        showToast(`폴더 선택 오류: ${err}`, 'error');
+      }
     }
 
     async function browseLocalVaultFolder() {
@@ -5109,7 +5243,28 @@
     const isTextNote = () => Boolean(currentNoteDetail && !currentNoteDetail.is_binary);
 
     // ---------- 편집기에서 ----------
+    // 읽기 전용 자료 소스의 문서면 알리고 true
+    function readOnlyBlock(path) {
+      const p = path || currentNoteDetail?.rel_path || '';
+      if (!isReadOnlyPath(p)) return false;
+      const src = p.slice(1).split('/')[0];
+      showToast(`📦 '${src}'는 읽기 전용 자료 소스입니다. 앱에서 고치거나 지우거나 링크를 걸 수 없습니다(검색·답변·정리본 저장은 됩니다).`, 'info');
+      return true;
+    }
+    function applyReadOnlyUi(detail) {
+      const ro = Boolean(detail?.read_only);
+      document.getElementById('noteContentTextarea').readOnly = ro;
+      document.getElementById('noteFilePathInput').readOnly = ro;
+      ['saveNoteBtn', 'deleteNoteBtn'].forEach(id => document.getElementById(id)?.classList.toggle('hidden', ro));
+      const b = document.getElementById('noteReadOnlyBadge');
+      if (b) {
+        b.classList.toggle('hidden', !ro);
+        b.innerText = ro ? `📦 ${detail.source} · 읽기 전용` : '';
+      }
+    }
+
     function linkFromEditor() {
+      if (readOnlyBlock()) return;
       const ta = document.getElementById('noteContentTextarea');
       const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd);
       if (currentNoteDetail?.is_binary && sel.trim()) return annotateSelection(sel, 'link', countBefore(ta.value.slice(0, ta.selectionStart), sel.trim()));
@@ -5176,6 +5331,7 @@
     function linkFromSelection() { selectionAction('link'); }
     function tagFromSelection() { selectionAction('tag'); }
     function selectionAction(kind) {
+      if (readOnlyBlock()) { hideSelBubble(); return; }
       const s = captureSelection() || lastSelection;
       hideSelBubble();
       if (!s || !currentNoteDetail) { showToast('읽기 화면에서 이을 글을 먼저 고르세요.', 'warn'); return; }
@@ -5522,6 +5678,7 @@
         document.getElementById('headerChunkCount').innerText = data.sync?.total_db_chunks ?? 0;
         document.getElementById('headerSyncTime').innerText = data.sync?.last_sync_time || '-';
         working = renderWorkStatus(data);
+        if (window.renderMobileIndexStatus && renderMobileIndexStatus(data.mobile_index)) working = true;
         // 일이 끝났거나 문서 수가 바뀌었으면 목록을 새로 받는다(새 볼트 문서가 탐색기에 보이게)
         const nc = data.sync?.note_count;
         if ((wasWorking && !working) || (lastNoteCount !== null && nc !== lastNoteCount)) refreshStatusAndNotes(false);

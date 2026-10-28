@@ -54,6 +54,24 @@
   auto = Ollama·localhost(LM Studio)만 끔 — `…ts.net` 프록시는 켬(`llm.is_local`과 다르게 본다). 검색 모드에서는 하지 않는다.
 - 둘 다 `llm.quick_json`(한 번만, 붐빔 대기 없음, 실패하면 None → 원래 방식)으로 부른다. 프롬프트 VERSION 3.
 
+## 자료 소스 여러 개 (2026-10-29, 사용자 결정: 동기화가 아니라 '읽기 전용 저장소'를 늘린다)
+- 기본 볼트(`local_vault_path`)는 그대로 — 앱이 만든 노트·정리본·`(연결).md` 메모가 여기에. 경로에 접두사가 없어 예전 색인·대화·링크 기록이 그대로 맞는다.
+- 추가 자료 소스(`extra_sources`: [{name, path, enabled}]): 읽기만 해서 색인·검색·답변에 쓴다. 문서 경로는 **`@이름/폴더/파일`**, file_id `src:이름::…`.
+  `cloud_sync.split_source`·`_resolve_safe_note_path`(접두사면 그 소스 폴더에서)·`_rel_of`(디스크 → 앱 경로). 탐색기에선 맨 아래 📦 폴더.
+- 고치기·지우기·링크/태그·업로드는 `_ensure_writable`이 막는다(ValueError → 400). 화면도 편집칸 읽기 전용·저장/삭제 숨김·"📦 이름 · 읽기 전용" 배지(`applyReadOnlyUi`, `readOnlyBlock`).
+  읽기 전용 문서의 정리본(.md)은 기본 볼트 `Hearth 정리본/이름/…`에 저장. 기본 볼트 노트가 소스 문서를 [[링크]]하는 건 된다(역방향 링크에 보임).
+- 예전 클라우드 API 동기화(sync_provider·Google Drive API·OneDrive)는 설정의 '고급'에 접어 둠(지운 건 아님). Drive는 Drive 데스크톱 폴더를 소스로 더하는 쪽을 권한다.
+- 시험할 때 주의: 설정 읽기 API(GET /api/settings)는 **없다**(설정은 /api/status의 settings). 한 칸만 POST하면 나머지가 기본값으로 돌아가 볼트가 바뀐다.
+
+## 모바일용 색인 파일 (`portable_index.py`, 2026-10-29)
+- 데스크톱이 만든 색인을 휴대폰이 그대로 쓰게 `hearth_index.zip` 하나로: manifest.json(embed 이름·차원·조각 수…) + vectors.f16(길이 1, float16) + chunks.jsonl({id, doc, meta}).
+  설정 '검색' 카드의 📱: 내보낼 폴더(`mobile_index_dir`, 비우면 data/export), 자동(`mobile_index_auto`: 색인이 바뀌고 다 끝나면), [지금 내보내기] → `/api/mobile-index/export`, 상태는 `/api/status`의 mobile_index.
+  지금 볼트(11,242조각) 기준 13.5MB.
+- `PortableIndex.search`는 데스크톱 `retrieve`(검색 모드)와 같은 규칙: 후보 모으기 같게, 점수는 `rag_engine.score_candidates`(모듈 함수로 뺌)·`paths_matching`·`_pick_diverse` 공유.
+  같은 질문 20개: 1위 20/20, 상위 5개 묶음 19/20 같음, 검색 8ms. **휴대폰 판(JS 등)은 이 파일을 기준으로 옮긴다.** 질문 벡터는 같은 모델(e5)로.
+- 데스크톱도 **정확 검색**으로 바꿈(`_vector_cache`·`_exact_candidates`, 질문 벡터가 있는 임베딩일 때): ChromaDB 근사 검색(HNSW, ef_search 100)이
+  이 모델처럼 유사도가 촘촘한 벡터에서 진짜 상위 15개 중 7~10개만 찾았다. 정확 비교는 11,000조각에 1ms. 벡터는 색인이 바뀌면 다음 질문 때 다시 읽는다.
+
 ## 대화 세션 (2026-10-27)
 - `chat_store.py`: `data/chats/<id>.json` 하나가 대화 하나. localStorage에 두지 않는다(포트가 바뀌면 브라우저 저장소가 바뀐다).
 - `/api/chat/stream`에 `chat_id`를 주면 서버가 끝날 때(멈춤·끊김 포함) 질문·답·출처를 저장하고, 이어 묻기 history도 저장된 대화에서 다시 조립한다.
