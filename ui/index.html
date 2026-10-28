@@ -901,7 +901,7 @@
           </div>
 
           <span id="graphStatsBadge" class="ml-auto text-mut font-mono whitespace-nowrap">0 노트</span>
-          <button onclick="resetGraphCamera()" class="btn-ghost px-2.5 py-1 rounded-md text-xs" title="전체가 화면에 들어오게">⤢ 맞추기</button>
+          <button onclick="resetGraphCamera()" class="btn-ghost px-2.5 py-1 rounded-md text-xs whitespace-nowrap" title="모든 점과 이름이 보이게 확대·이동합니다 (점 배치는 그대로)">⤢ 화면에 맞추기</button>
         </div>
 
         <!-- 캔버스 -->
@@ -929,7 +929,7 @@
           </div>
 
           <!-- 선택된 노트 카드 -->
-          <div id="graphNodeCard" class="hidden absolute bottom-3 right-3 w-80 rounded-lg border p-4 shadow-2xl z-20" style="background: var(--bg-elevated); border-color: var(--border-strong);">
+          <div id="graphNodeCard" class="hidden absolute bottom-3 right-3 w-[min(24rem,calc(100%-1.5rem))] min-w-[15rem] rounded-lg border p-4 shadow-2xl z-20" style="background: var(--bg-elevated); border-color: var(--border-strong);">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <h3 id="graphCardTitle" class="text-sm font-semibold truncate">노트 제목</h3>
@@ -938,6 +938,7 @@
               <button onclick="closeGraphNodeCard()" class="text-mut hover:text-[var(--text-primary)] text-xs" title="닫기 (Esc)">✕</button>
             </div>
             <div id="graphCardTags" class="flex flex-wrap gap-1 mt-2"></div>
+            <div id="graphCardWhy" class="hidden mt-2.5 pt-2.5 border-t border-[var(--border-subtle)] text-[0.6875rem] space-y-1.5 max-h-56 overflow-y-auto"></div>
             <div class="mt-3 flex items-center gap-2">
               <button id="graphCardOpenBtn" onclick="openSelectedGraphNote()" class="btn-primary flex-1 py-1.5 rounded-md text-xs font-semibold">노트 열기</button>
               <button onclick="askSelectedGraphNote()" class="btn-ghost px-3 py-1.5 rounded-md text-xs">AI에게 질문</button>
@@ -3490,7 +3491,7 @@
         const norm = hi - lo > 3 ? 0.5 * (r.score - lo) / (hi - lo) + 0.5 * rankNorm : rankNorm;
         const ang = (i / res.length) * Math.PI * 2 - Math.PI / 2;
         const dist = 130 + (1 - norm) * 230;
-        const node = { id: r.rel_path, label: r.title, kind: 'note', rank: i + 1, score: r.score, norm, group: noteGroup(r.rel_path),
+        const node = { id: r.rel_path, label: r.title, kind: 'note', rank: i + 1, score: r.score, norm, group: noteGroup(r.rel_path), note: r.note, why: r.why,
                        tags: meta.get(r.rel_path)?.tags || (r.tags ? r.tags.split(',').filter(Boolean) : []),
                        x: Math.cos(ang) * dist, y: Math.sin(ang) * dist, vx: 0, vy: 0 };
         byId.set(r.rel_path, node);
@@ -3524,7 +3525,15 @@
         ? `${graphSearch.query} · 문서 ${res.length}${graphSearch.total > res.length ? ` (전체 ${graphSearch.total} 중)` : ''}`
         : `찾은 노트 ${res.length}${nb ? ` · 이웃 ${nb}` : ''}`;
       document.getElementById('graphResultTitle').innerText = graphSearch.plain ? graphSearch.query : `“${graphSearch.query}”`;
-      document.getElementById('graphResultList').innerHTML = res.map((r, i) => `
+      document.getElementById('graphResultList').innerHTML = res.map((r, i) => graphSearch.plain ? `
+        <div class="palette-item !py-1.5 !items-start" onclick="focusGraphNode(decodeURIComponent('${encodeURIComponent(r.rel_path)}'))" ondblclick="openNoteByTitleOrPath(decodeURIComponent('${encodeURIComponent(r.rel_path)}'))" title="${escapeHtml(r.rel_path)}${r.why ? '\n\n이 문서: ' + escapeHtml(r.why.theirs) + '\n가운데 문서: ' + escapeHtml(r.why.mine) : ''}\n(누르면 그 점으로 · 두 번 누르면 노트 열기)">
+          <span class="font-mono text-mut w-5 shrink-0 text-right">${i + 1}</span>
+          <span class="w-2 h-2 rounded-full shrink-0 mt-1.5" style="background:${groupColor(noteGroup(r.rel_path))}"></span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate">${escapeHtml(r.title)}</span>
+            ${r.note ? `<span class="block truncate text-[0.625rem] text-mut">${escapeHtml(r.note)}</span>` : ''}
+          </span>
+        </div>` : `
         <div class="palette-item !py-1.5" onclick="focusGraphNode(decodeURIComponent('${encodeURIComponent(r.rel_path)}'))" ondblclick="openNoteByTitleOrPath(decodeURIComponent('${encodeURIComponent(r.rel_path)}'))" title="${escapeHtml(r.rel_path)}\n(두 번 누르면 노트 열기)">
           <span class="font-mono text-mut w-5 shrink-0 text-right">${i + 1}</span>
           <span class="w-2 h-2 rounded-full shrink-0" style="background:${groupColor(noteGroup(r.rel_path))}"></span>
@@ -3685,20 +3694,25 @@
         if (!n || n.companion_of) return;
         out.push({ rel_path: rp, title: n.title, score, tags: (n.tags || []).join(','), note });
       };
-      add(rel, '이 문서', 100);
       const edges = graphData.edges || [];
       edges.filter(e => e.target === rel).forEach(e => add(e.source, '← 링크함', 97));
       edges.filter(e => e.source === rel).forEach(e => add(e.target, '링크됨 →', 97));
       let similar = [];
       try { similar = (await (await fetch(`/api/notes/similar?path=${encodeURIComponent(rel)}&k=15`)).json()).results || []; } catch (_) {}
-      similar.forEach((s, i) => add(s.rel_path, `비슷한 내용 ${i + 1}위`, 95 - i * 3));   // 문서끼리 유사도는 다 높게 몰려 있어 순위로 보여 준다
+      // 문서끼리 유사도는 다 높게 몰려 있어 순위로 거리를 정하고, 무엇이 비슷한지(겹치는 말·닮은 문단)를 함께 보여 준다
+      similar.forEach((s, i) => {
+        add(s.rel_path, s.shared?.length ? `겹치는 말: ${s.shared.join(' · ')}` : '비슷한 문단 (같은 말은 없음)', 95 - i * 3);
+        const it = out.find(x => x.rel_path === s.rel_path);
+        if (it && !it.why) it.why = { shared: s.shared || [], mine: s.mine || '', theirs: s.theirs || '' };
+      });
       const dir = p => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
       allNotes.filter(n => !n.companion_of && n.rel_path !== rel && dir(n.rel_path) === dir(rel))
         .sort((a, b) => (b.modified_at || '').localeCompare(a.modified_at || '')).slice(0, 6)
         .forEach((n, i) => add(n.rel_path, '같은 폴더', 20 - i));
       out.sort((a, b) => b.score - a.score);
       showSetGraph(`🎯 ${me.title}`, out, () => showDocFocusGraph(rel));
-      if (out.length <= 1) showToast('이어진 문서·비슷한 문서를 찾지 못했습니다(아직 색인 중이면 잠시 뒤 다시).', 'info');
+      if (graphSearch) graphSearch.centerPath = rel;   // 가운데 점을 두 번 누르면 그 문서를 연다
+      if (!out.length) showToast('이어진 문서·비슷한 문서를 찾지 못했습니다(아직 색인 중이면 잠시 뒤 다시).', 'info');
     }
     // 폴더 하나의 문서만(최근 수정 순)
     function showFolderSetGraph(path, label) {
@@ -3879,11 +3893,20 @@
       const canvas = document.getElementById('knowledgeGraphCanvas');
       const w = canvas.width / graphDpr, h = canvas.height / graphDpr;
       if (!simNodes.length) { graphCamera = { x: w / 2, y: h / 2, scale: 1 }; if (redraw) drawKnowledgeGraph(); return; }
+      // 보이는 자리에 맞춘다: 오른쪽 결과 목록이 떠 있으면 그 왼쪽까지(예전엔 목록 밑으로 점이 숨었다)
+      let right = w;
+      const panel = document.getElementById('graphResultPanel');
+      if (panel && !panel.classList.contains('hidden')) {
+        const cr = canvas.getBoundingClientRect(), pr = panel.getBoundingClientRect();
+        if (pr.width && pr.left - cr.left > w * 0.4) right = pr.left - cr.left - 8;
+      }
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const p of simNodes) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
-      const pad = graphMode !== 'all' ? 140 : 60;
-      const scale = Math.max(0.12, Math.min(1.6, Math.min(w / (x1 - x0 + pad * 2), h / (y1 - y0 + pad * 2))));
-      graphCamera = { scale, x: w / 2 - ((x0 + x1) / 2) * scale, y: h / 2 - ((y0 + y1) / 2) * scale };
+      // 여백은 화면 픽셀로: 점 이름(가운데 정렬, 화면에서 거의 같은 크기)이 잘리지 않게 좌우를 넉넉히
+      const fsc = appSettings.font_scale || 1;
+      const padX = (graphMode !== 'all' ? 150 : 60) * fsc, padY = 36 * fsc;
+      const scale = Math.max(0.12, Math.min(1.6, Math.min((right - padX * 2) / Math.max(1, x1 - x0), (h - padY * 2) / Math.max(1, y1 - y0))));
+      graphCamera = { scale, x: right / 2 - ((x0 + x1) / 2) * scale, y: h / 2 - ((y0 + y1) / 2) * scale };
       if (redraw) drawKnowledgeGraph();
     }
     function resetGraphCamera() { fitGraph(); saveGraphLayout(); }
@@ -4122,6 +4145,7 @@
         const pt = toWorld(e.clientX, e.clientY);
         const hit = findNodeAt(pt.x, pt.y);
         if (hit && hit.kind === 'note') openNoteByTitleOrPath(hit.id, true);
+        else if (hit && hit.kind === 'query' && graphSearch?.centerPath) openNoteByTitleOrPath(graphSearch.centerPath, true);
       });
 
       // 휠: 마우스가 가리키는 곳을 중심으로 확대·축소
@@ -4155,21 +4179,56 @@
       if (isFolder) {
         document.getElementById('graphCardPath').innerText = `${node.path}  ·  문서 ${node.count || 0}개`;
         document.getElementById('graphCardTags').innerHTML = '';
+        renderGraphCardWhy({});
         document.getElementById('graphNodeCard').classList.remove('hidden');
+        fitGraphPanels();
         drawKnowledgeGraph();
         return;
       }
       document.getElementById('graphCardPath').innerText = node.id + (node.citedBy ? `  ·  인용: ${node.citedBy.map(i => 'Q' + i).join(', ')}` : node.score ? `  ·  관련도 ${Math.round(node.score)}%` : '');
       const tagsEl = document.getElementById('graphCardTags');
       tagsEl.innerHTML = (node.tags || []).map(t => `<span class="tag-chip">#${escapeHtml(t)}</span>`).join('');
+      renderGraphCardWhy(node);
       card.classList.remove('hidden');
+      fitGraphPanels();
       drawKnowledgeGraph();
+    }
+
+    // '이 문서 위주로 보기'에서 고른 문서가 왜 함께 떴는지: 겹치는 말 + 서로 가장 닮은 문단 한 쌍
+    function renderGraphCardWhy(node) {
+      const box = document.getElementById('graphCardWhy');
+      const w = node.why;
+      if (!w && !node.note) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+      const center = graphSearch?.query?.replace(/^🎯\s*/, '') || '가운데 문서';
+      const mark = (t) => {
+        const h = escapeHtml(t || '');
+        const terms = (w?.shared || []).map(s => escapeHtml(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        if (!terms.length) return h;
+        // 한 번에 바꾼다(앞에서 넣은 <mark> 안을 다시 건드리지 않게)
+        return h.replace(new RegExp(terms.join('|'), 'gi'), m => `<mark class="bg-violet-500/30 text-[var(--text-primary)] rounded px-0.5">${m}</mark>`);
+      };
+      box.innerHTML = !w ? `<div class="text-sec">함께 뜬 이유: ${escapeHtml(node.note)}</div>` : `
+        <div class="font-semibold text-violet-300">왜 함께 떴나 — 내용이 비슷함</div>
+        ${w.shared.length ? `<div class="flex flex-wrap gap-1">${w.shared.map(s => `<span class="tag-chip">${escapeHtml(s)}</span>`).join('')}</div>`
+                          : '<div class="text-sec">같은 말은 없지만 뜻이 비슷한 문단입니다(검색 모델 판단).</div>'}
+        <div><span class="text-mut">이 문서:</span> ${mark(w.theirs)}</div>
+        <div><span class="text-mut">${escapeHtml(center)}:</span> ${mark(w.mine)}</div>`;
+      box.classList.remove('hidden');
+    }
+
+    // 카드가 떠 있으면 오른쪽 결과 목록을 카드 위까지만(겹쳐 가리지 않게)
+    function fitGraphPanels() {
+      const card = document.getElementById('graphNodeCard'), panel = document.getElementById('graphResultPanel');
+      if (!panel) return;
+      const open = card && !card.classList.contains('hidden');
+      panel.style.maxHeight = open ? `calc(100% - ${card.offsetHeight + 36}px)` : '';
     }
 
     function closeGraphNodeCard() {
       selectedGraphNode = null;
       document.getElementById('graphNodeCard').classList.add('hidden');
       drawKnowledgeGraph();
+      fitGraphPanels();
     }
 
     function openSelectedGraphNote() {

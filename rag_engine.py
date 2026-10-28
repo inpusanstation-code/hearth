@@ -156,32 +156,55 @@ class HybridRAGEngine:
 
     def similar_documents(self, rel_path: str, k: int = 15) -> List[Dict[str, Any]]:
         """이 문서와 내용이 비슷한 문서들 — 이 문서 조각들의 벡터 평균으로 찾는다(그래프 '이 문서 위주로 보기').
-        이 볼트는 [[위키링크]]가 적어 링크만으로는 이웃이 거의 없다."""
+        이 볼트는 [[위키링크]]가 적어 링크만으로는 이웃이 거의 없다.
+        왜 비슷한지도 함께 돌려준다: 두 문서에서 서로 가장 닮은 조각 한 쌍(mine ↔ theirs)과 둘 다에 나오는 말(shared).
+        예전엔 '비슷한 내용 n위'만 보여 줘서 무엇이 비슷한지 알 수 없었다(사용자 지적)."""
         import numpy as np
         with self._lock:
             try:
-                got = self.collection.get(where={"rel_path": rel_path}, include=["embeddings"])
+                got = self.collection.get(where={"rel_path": rel_path}, include=["embeddings", "documents"])
                 embs = got.get("embeddings")
                 if embs is None or len(embs) == 0:
                     return []
-                v = np.mean(np.array(embs, dtype=np.float32), axis=0)
+                mine_E = np.array(embs, dtype=np.float32)
+                mine_docs = [self._strip_enriched_prefix(d or "") for d in (got.get("documents") or [])]
+                v = mine_E.mean(axis=0)
                 v /= (np.linalg.norm(v) or 1.0)
                 res = self.collection.query(query_embeddings=[v.tolist()], n_results=min(120, max(1, self.collection.count())),
-                                            include=["metadatas", "distances"])
+                                            include=["metadatas", "distances", "embeddings", "documents"])
             except Exception as e:
                 print(f"[RAG] 비슷한 문서 찾기 실패: {e}")
                 return []
         settings = load_settings()
+        metas = res.get("metadatas", [[]])[0]
+        dists = res.get("distances", [[]])[0]
+        cand_E = res.get("embeddings", [[]])[0]
+        cand_docs = [self._strip_enriched_prefix(d or "") for d in res.get("documents", [[]])[0]]
+        # 흔한 말 거르기: 찾은 조각들 사이에서 많이 나오는 말일수록 '왜 비슷한지' 설명이 못 된다
+        df: Dict[str, int] = {}
+        for t in cand_docs:
+            for w in _words(t):
+                df[w] = df.get(w, 0) + 1
         best: Dict[str, Dict[str, Any]] = {}
-        for m, d in zip(res.get("metadatas", [[]])[0], res.get("distances", [[]])[0]):
+        for i, (m, d) in enumerate(zip(metas, dists)):
             rp = (m or {}).get("rel_path")
             if not rp or rp == rel_path:
                 continue
             sim = _calibrate(1.0 - float(d or 0.0), settings)
             if rp not in best or sim > best[rp]["sim"]:
-                best[rp] = {"rel_path": rp, "title": m.get("title") or rp, "sim": sim}
-        out = sorted(best.values(), key=lambda x: -x["sim"])[:k]
-        return [{"rel_path": x["rel_path"], "title": x["title"], "score": round(x["sim"] * 100, 1)} for x in out]
+                best[rp] = {"rel_path": rp, "title": m.get("title") or rp, "sim": sim, "i": i}
+        out = []
+        for x in sorted(best.values(), key=lambda x: -x["sim"])[:k]:
+            theirs = cand_docs[x["i"]]
+            # 이 문서의 조각 중 그 조각과 가장 닮은 것
+            j = int(np.argmax(mine_E @ np.asarray(cand_E[x["i"]], dtype=np.float32))) if len(mine_docs) else 0
+            mine = mine_docs[j] if mine_docs else ""
+            shared = [w for w in _words(mine) & _words(theirs) if df.get(w, 0) <= max(3, len(cand_docs) // 6)]
+            shared.sort(key=lambda w: (not re.match(r"[가-힣]", w), df.get(w, 0), -len(w)))   # 한국어 말 먼저, 드문 말 먼저
+            shared = shared[:6]
+            out.append({"rel_path": x["rel_path"], "title": x["title"], "score": round(x["sim"] * 100, 1),
+                        "shared": shared, "mine": _snip(mine, shared), "theirs": _snip(theirs, shared)})
+        return out
 
     def get_chunks_for_file(self, file_id: str) -> List[Dict[str, Any]]:
         with self._lock:
@@ -1236,6 +1259,35 @@ def _query_terms(question: str) -> List[set]:
             alts.add(stem)
         terms.append(alts)
     return terms
+
+
+_WHY_STOP = {"있다", "했다", "한다", "있는", "하는", "것으로", "이번", "지난", "위해", "통해", "따르면", "밝혔다", "그리고", "하지만",
+             "있습니다", "합니다", "입니다", "때문에", "가장", "또한", "있고", "있으며", "하고", "했고", "되고", "하며", "우리", "여러분", "그것",
+             "이것", "모든", "많은", "새로운", "함께", "오늘", "지금", "다시", "계속"}
+# 영어는 흔한 말이 많아 4글자 이상 + 아래 말 제외
+_WHY_STOP_EN = set("""about above after again also always another because been before being both came come could does doing done down
+each even every from further have having here into just like made make making many more most much must never only other over same
+should since some such than that their them then there these they this those through today under until very want well were what
+when where which while will with within would year years your however still last first next said says just""".split())
+
+
+def _words(text: str) -> set:
+    """'왜 비슷한가'에 쓸 말들: 2글자 이상 한글(조사를 뗀 꼴)·3글자 이상 영어, 흔한 말 제외"""
+    out = set()
+    for tok in re.findall(r"[가-힣]{2,}|[A-Za-z]{4,}", text or ""):
+        w = _PARTICLES.sub("", tok.lower())
+        if len(w) >= 2 and w not in _WHY_STOP and w not in _WHY_STOP_EN and w not in _QUERY_STOPWORDS:
+            out.add(w)
+    return out
+
+
+def _snip(text: str, terms: List[str], n: int = 140) -> str:
+    """겹치는 말이 처음 나오는 자리 둘레를 n자쯤 — 왜 비슷한지 보이게"""
+    t = " ".join((text or "").split())
+    pos = min([p for p in (t.lower().find(w) for w in terms) if p >= 0], default=0)
+    start = max(0, pos - n // 3)
+    piece = t[start:start + n]
+    return ("…" if start > 0 else "") + piece + ("…" if start + n < len(t) else "")
 
 
 def _path_haystack(rel_path: str) -> str:
