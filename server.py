@@ -19,7 +19,7 @@ import llm
 import prompts
 from config import AppSettings, SECRET_FIELDS, load_settings, save_settings, get_active_local_vault_dir
 from cloud_sync import CloudSyncManager, SyncedFileEvent
-from document_extractor import SUPPORTED_EXTENSIONS
+from document_extractor import SUPPORTED_EXTENSIONS, read_document_content
 from rag_engine import HybridRAGEngine, embed_signature, provider_label
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -438,6 +438,33 @@ def annotate_note(req: AnnotateRequest):
     if events:
         last_sync_summary.update(_apply_events(events))
     return {"ok": True, "annotations": items}
+
+
+class UnlinkRequest(BaseModel):
+    source: str                 # 링크가 있는 텍스트 노트(.md·.txt)
+    kind: str                   # link | tag
+    target: str = ""
+    tag: str = ""
+    text: str = ""
+    occ: int = 0                # 같은 링크가 여럿이면 몇 번째(0부터)
+
+
+@app.post("/api/links/remove")
+def remove_link(req: UnlinkRequest):
+    """🔗 링크 구역 우클릭 → 지우기 (텍스트 노트): 링크·태그 표시만 풀고 글은 남긴다"""
+    settings = load_settings()
+    vault = get_active_local_vault_dir(settings)
+    try:
+        path = sync_manager._resolve_safe_note_path(req.source, vault)
+        content = read_document_content(path)
+    except (FileNotFoundError, ValueError, OSError) as e:
+        raise HTTPException(status_code=404, detail=f"노트를 찾을 수 없습니다: {e}")
+    new = link_store.unlink(content, req.kind, req.target, req.tag, req.text, req.occ)
+    if new is None:
+        raise HTTPException(status_code=409, detail="노트가 바뀌어 그 링크를 찾지 못했습니다. 목록을 새로 고친 뒤 다시 해 보세요.")
+    events = sync_manager.save_local_note(req.source, new, settings)
+    last_sync_summary.update(_apply_events(events))
+    return {"ok": True}
 
 
 @app.get("/api/links")

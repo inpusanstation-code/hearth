@@ -40,6 +40,32 @@ def parse_links(content: str) -> List[Dict[str, Any]]:
     return out
 
 
+def _masked(content: str) -> str:
+    """머리말·코드를 같은 길이의 빈칸으로 — 찾은 위치가 원문 위치와 그대로 맞게"""
+    blank = lambda m: re.sub(r"[^\n]", " ", m.group(0))
+    return CODE.sub(blank, FRONTMATTER.sub(blank, content or "", count=1))
+
+
+def unlink(content: str, kind: str, target: str, tag: str, text: str, occ: int = 0):
+    """노트 본문에서 그 링크·태그(같은 것이 여럿이면 occ번째)를 풀어 글만 남긴다.
+    [[대상|글]] → 글, [[대상]] → 대상, #태그 → 태그. 못 찾으면 None"""
+    body = _masked(content)
+    hits = []
+    if kind == "link":
+        for m in WIKILINK.finditer(body):
+            t = m.group(1).strip()
+            if t == target and (m.group(2) or t).strip() == text:
+                hits.append((m.start(), m.end(), (m.group(2) or t).strip()))
+    else:
+        for m in HASHTAG.finditer(body):
+            if m.group(1) == tag:
+                hits.append((m.start(), m.end(), tag))
+    if not 0 <= occ < len(hits):
+        return None
+    start, end, plain = hits[occ]
+    return content[:start] + plain + content[end:]
+
+
 def _key(source: str, it: Dict[str, Any]):
     return (source, it.get("kind") or ("link" if it.get("target") else "tag"), it.get("target") or "", it.get("tag") or "", it.get("text") or "")
 
@@ -107,11 +133,14 @@ def collect(notes: List[Dict[str, Any]], sync_manager, settings) -> Dict[str, An
             content = read_document_content(vault / rel)
         except Exception:
             continue
+        occ: Counter = Counter()
         for it in parse_links(content):
+            k = _key(rel, it)
+            occ[k] += 1   # 같은 링크가 여럿일 때 몇 번째인지(지울 때 그 자리만)
             # 텍스트 노트의 태그는 앱에서 단 것만(원래 있던 #태그는 태그 구역에서 본다)
-            if it["kind"] == "tag" and _key(rel, it) not in logged_ts:
+            if it["kind"] == "tag" and k not in logged_ts:
                 continue
-            current.append({"source": rel, **it, "editable": True})
+            current.append({"source": rel, **it, "editable": True, "occ": occ[k] - 1})
 
     recent, others, seen = [], [], set()
     for it in current:
