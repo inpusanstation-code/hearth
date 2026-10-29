@@ -220,6 +220,8 @@ class ChatRequest(BaseModel):
     tag_filter: Optional[str] = None
     history: Optional[List[Dict[str, str]]] = None
     chat_id: Optional[str] = None      # 이 대화에 질문·답을 저장한다(없으면 저장하지 않음)
+    scope: Optional[Dict[str, Any]] = None   # 💡 아이디어 발굴 범위 {folders, tags, paths}
+    temperature: Optional[float] = None      # 💡 아이디어 발굴 창의성
 
 
 class SyncRequest(BaseModel):
@@ -689,7 +691,8 @@ def chat_stream(req: ChatRequest):
         sources, parts = [], []
         try:
             for ev in rag_engine.stream_query(req.question, top_k=req.top_k, history=history,
-                                              mode=req.mode, tag_filter=req.tag_filter, stop=stop):
+                                              mode=req.mode, tag_filter=req.tag_filter, stop=stop,
+                                              scope=req.scope, temperature=req.temperature):
                 if ev["type"] == "meta":
                     sources = ev.get("sources") or []
                 elif ev["type"] == "chunk":

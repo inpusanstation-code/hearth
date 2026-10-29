@@ -87,6 +87,15 @@
 ## 그래프: 문서를 연 뒤 그래프로 오면 그 문서 위주 (2026-10-29)
 - `graphFocusPending`: 사용자가 문서를 열면(remember=true) 켜지고, 그래프 탭으로 오면 `showDocFocusGraph(지금 문서)`. [전체] 등을 누르면 그대로 바뀌고, 다시 문서를 열기 전까지는 유지.
 
+## 💡 아이디어 발굴 (mode `idea`, 2026-10-29)
+- 범위 `scope` {folders, tags, paths}(합집합, 비면 볼트 전체) + 창의성 `temperature`(0.3~1.4, 기본 1.0 — 보통 답은 0.3). `/api/chat/stream`에 같이 보낸다.
+- `rag_engine.idea_retrieve`: 범위 안에서 요청과 가까운 조각 8개(파일마다 2개까지) + 이미 고른 것들과 **가장 덜 닮은 다른 문서의 조각** 6개(무작위 600개 안에서 하나씩) —
+  비슷한 것만 모으면 아는 얘기만 나와서 '먼 자료(발상 전환용)'를 섞는다. 출처 match_type = 관련/먼 자료.
+- 프롬프트 `prompts.IDEA_SYSTEM/IDEA_FORMAT`(VERSION 5): 먼 자료를 엮은 조합 2개 이상, 아이디어마다 근거 [[문서]]·첫 단계, 마지막에 가장 해 볼 만한 것. 자료에 없는 건 '가정:'.
+- 화면: 모드 버튼 💡, 입력칸 위 `#ideaBar`(범위 칩·＋폴더/태그/문서 = 팔레트 `folder/scopetag/scopedoc`·문서 수·[🕸️ 범위 그래프]·창의성 밀대).
+  바로 시작(`startIdeaWithScope`): 태그 우클릭, 그래프 폴더 점 우클릭, 그래프 목록 [💡 이 문서들로](`ideaFromGraphSet`), 팔레트.
+  시험: 'The Korea Times' 폴더(64개)로 "번역 학습 콘텐츠 아이디어" → 관련 8 + 먼 자료 6, 먼 자료를 엮은 아이디어 포함(36초).
+
 ## 찾기 보강 (2026-10-28, LangChain 등 프레임워크 대신 개념만 들여옴)
 - **한국어 임베딩 `local_ko`(새 설치 기본)**: Xenova/multilingual-e5-small 양자화 ONNX(리비전 고정, 135MB, `~/.cache/hearth/`)를
   `embedder.py`가 onnxruntime·tokenizers로 직접 돌린다(torch 없음). 문서 "passage: ", 질문 "query: ", 256토큰에서 자름(512와 정확도 같고 3배 빠름).

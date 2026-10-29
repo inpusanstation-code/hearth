@@ -164,13 +164,109 @@ class HybridRAGEngine:
                     E /= np.clip(np.linalg.norm(E, axis=1, keepdims=True), 1e-12, None)
                 paths: Dict[str, List[int]] = {}
                 imports: Dict[str, List[str]] = {}   # 코드 파일 → 가져온 라이브러리(소문자)
+                tags_of: Dict[str, set] = {}         # 경로 → 태그(소문자)
                 for i, m in enumerate(g.get("metadatas") or []):
                     rp = (m or {}).get("rel_path", "")
                     paths.setdefault(rp, []).append(i)
+                    if rp not in tags_of:
+                        tags_of[rp] = {t.strip().lower() for t in ((m or {}).get("tags") or "").split(",") if t.strip()}
                     if rp not in imports and (m or {}).get("imports"):
                         imports[rp] = [x.strip().lower() for x in m["imports"].split(",") if x.strip()]
-                self._vec = {"ids": list(g.get("ids") or []), "E": E, "paths": paths, "imports": imports}
+                self._vec = {"ids": list(g.get("ids") or []), "E": E, "paths": paths, "imports": imports, "tags": tags_of}
             return self._vec
+
+    # ---------- 💡 아이디어 발굴: 정한 범위 안에서, 관련 깊은 조각 + 서로 먼 조각을 섞어 높은 temperature로 ----------
+    def scope_paths(self, scope: Optional[Dict[str, Any]]) -> List[str]:
+        """범위(폴더·태그·문서)에 드는 색인된 문서 경로. 범위가 비면 전체.
+        폴더는 그 아래 전부, 태그는 그 태그가 달린 문서, 문서는 그대로 — 여러 개면 합친다(합집합)"""
+        vc = self._vector_cache()
+        allp = [p for p in vc["paths"] if p]
+        scope = scope or {}
+        folders = [f.strip().strip("/") for f in scope.get("folders") or [] if f and f.strip()]
+        tags = [t.strip().lstrip("#").lower() for t in scope.get("tags") or [] if t and t.strip()]
+        docs = set(scope.get("paths") or [])
+        if not (folders or tags or docs):
+            return allp
+        out = []
+        for p in allp:
+            if p in docs or any(p == f or p.startswith(f + "/") for f in folders) or (tags and vc["tags"].get(p, set()) & set(tags)):
+                out.append(p)
+        return out
+
+    def idea_retrieve(self, question: str, scope: Optional[Dict[str, Any]], settings: AppSettings,
+                      n_related: int = 8, n_far: int = 6) -> Dict[str, Any]:
+        """요청과 가까운 조각(파일마다 2개까지) + 범위 안에서 그것들과 가장 먼, 다른 문서의 조각 —
+        비슷한 것만 모으면 아는 얘기만 나온다. 서로 먼 자료를 엮어야 새 조합이 나온다"""
+        base = {"sources": [], "provider": provider_label(settings), "mode": "idea", "llm_error": False}
+        need = model_setup.wanted(settings.embedding_provider)
+        if need and not model_setup.model_ready(need):
+            return {**base, "answer": "⏳ 검색 모델을 내려받는 중입니다. 다 받은 뒤 다시 해 주세요."}
+        q_emb = self._compute_embeddings([question], query=True)
+        if q_emb is None:
+            return {**base, "answer": "아이디어 발굴은 한국어 임베딩(설정 → 검색)이나 Ollama·OpenAI 임베딩에서 됩니다."}
+        paths = self.scope_paths(scope)
+        vc = self._vector_cache()
+        idx = np.array([i for p in paths for i in vc["paths"].get(p, [])], dtype=np.int64)
+        if not len(idx):
+            return {**base, "answer": "정한 범위에 색인된 문서가 없습니다. 범위를 바꾸거나 색인이 끝난 뒤 다시 해 주세요."}
+        E = vc["E"]
+        qv = np.asarray(q_emb[0], dtype=np.float32)
+        qv /= (np.linalg.norm(qv) or 1.0)
+        sims = E[idx] @ qv
+        ids = vc["ids"]
+        path_of = {i: p for p in paths for i in vc["paths"].get(p, [])}
+        picked, per_file = [], {}
+        for j in np.argsort(-sims):
+            i = int(idx[j])
+            if per_file.get(path_of[i], 0) >= 2:
+                continue
+            picked.append(i)
+            per_file[path_of[i]] = per_file.get(path_of[i], 0) + 1
+            if len(picked) >= n_related:
+                break
+        # 서로 먼 조각: 아직 안 고른 문서에서, 이미 고른 것들과 가장 덜 닮은 조각을 하나씩(무작위 600개 안에서)
+        rng = np.random.default_rng()
+        pool = [int(i) for i in idx if path_of[int(i)] not in per_file]
+        if pool:
+            pool = list(rng.choice(pool, size=min(600, len(pool)), replace=False))
+            used_files = set(per_file)
+            for _ in range(n_far):
+                cand = [i for i in pool if path_of[i] not in used_files]
+                if not cand or not picked:
+                    break
+                C = E[cand]
+                closest = (C @ E[picked].T).max(axis=1)   # 이미 고른 것 중 가장 닮은 정도
+                i = cand[int(np.argmin(closest))]
+                picked.append(i)
+                used_files.add(path_of[i])
+        sel = [ids[i] for i in picked]
+        with self._lock:
+            got = self.collection.get(ids=sel, include=["documents", "metadatas"])
+        by = {cid: (d, m) for cid, d, m in zip(got.get("ids") or [], got.get("documents") or [], got.get("metadatas") or [])}
+        top_items, sources = [], []
+        for n, i in enumerate(picked):
+            cid = ids[i]
+            if cid not in by:
+                continue
+            d, m = by[cid]
+            far = n >= n_related
+            clean = strip_enriched_prefix(m.get("clean_snippet") or d)
+            src = {"chunk_id": cid, "file_id": m.get("file_id", ""), "file_name": m.get("file_name", ""),
+                   "rel_path": m.get("rel_path", ""), "title": m.get("title", ""), "header_path": m.get("header_path", "본문"),
+                   "tags": m.get("tags", ""), "wikilinks": m.get("wikilinks", ""),
+                   "score": round(_calibrate(float(E[i] @ qv), settings) * 100, 1),
+                   "match_type": "먼 자료" if far else "관련", "snippet": clean[:260]}
+            top_items.append({"doc": d, "source": src, "clean_body": strip_enriched_prefix(d)})
+            sources.append(src)
+        per_chunk = 1500 if llm.is_local(settings.llm_config()) else 4000
+        blocks = []
+        for n, it in enumerate(top_items):
+            kind = "먼 자료(발상 전환용)" if it["source"]["match_type"] == "먼 자료" else "관련 자료"
+            blocks.append(f"### 자료 {n + 1} · {kind} · [[{it['source']['title']}]]\n{(it['doc'] or '')[:per_chunk]}")
+        scope_desc = describe_scope(scope, len(paths))
+        return {**base, "sources": sources, "top_items": top_items, "scope_docs": len(paths),
+                "system": prompts.idea_system(settings.system_prompt),
+                "user": prompts.idea_user("\n\n---\n\n".join(blocks), question, scope_desc)}
 
     def _library_files(self, q_terms: List[set]) -> Dict[str, Any]:
         """질문에 나온 라이브러리 이름(영문)을 가져다 쓰는 코드 파일들 — {"term", "files": {경로: [맞은 import]}}.
@@ -724,11 +820,18 @@ class HybridRAGEngine:
         mode: str = "rag",
         tag_filter: Optional[str] = None,
         stop: Optional[threading.Event] = None,
+        scope: Optional[Dict[str, Any]] = None,
+        temperature: Optional[float] = None,
     ):
         """답변을 조각으로 내보낸다: {"type": "meta"} → {"type": "chunk", "text"}… → {"type": "done"}.
         AI가 첫 조각도 못 보내고 실패하면 노트 원문 요약(폴백)을 {"type": "replace"}로 보낸다."""
         settings = load_settings()
-        r = self.retrieve(question, top_k, mode, tag_filter, settings, history=history)
+        if mode == "idea":
+            r = self.idea_retrieve(question, scope, settings)
+            temp = max(0.2, min(1.5, float(temperature if temperature is not None else 1.0)))
+        else:
+            r = self.retrieve(question, top_k, mode, tag_filter, settings, history=history)
+            temp = 0.3
         yield {"type": "meta", "sources": r["sources"], "provider": r["provider"], "mode": r["mode"],
                "search_query": r.get("search_query", ""), "reranked": r.get("reranked", False)}
         if "answer" in r:
@@ -737,8 +840,8 @@ class HybridRAGEngine:
             return
         got, parts = False, []
         try:
-            for piece in make_llm(settings).stream(r["system"], r["user"], max_tokens=2000, temperature=0.3,
-                                                   timeout=180, history=_trim_history(history), stop=stop):
+            for piece in make_llm(settings).stream(r["system"], r["user"], max_tokens=2600 if mode == "idea" else 2000,
+                                                   temperature=temp, timeout=180, history=_trim_history(history), stop=stop):
                 got = True
                 parts.append(piece)
                 yield {"type": "chunk", "text": piece}
@@ -1346,6 +1449,18 @@ def _snip(text: str, terms: List[str], n: int = 140) -> str:
     start = max(0, pos - n // 3)
     piece = t[start:start + n]
     return ("…" if start > 0 else "") + piece + ("…" if start + n < len(t) else "")
+
+
+def describe_scope(scope: Optional[Dict[str, Any]], n_docs: int) -> str:
+    scope = scope or {}
+    parts = []
+    if scope.get("folders"):
+        parts.append("폴더 " + ", ".join(f"'{f}'" for f in scope["folders"]))
+    if scope.get("tags"):
+        parts.append("태그 " + ", ".join("#" + t.lstrip("#") for t in scope["tags"]))
+    if scope.get("paths"):
+        parts.append(f"문서 {len(scope['paths'])}개")
+    return (" + ".join(parts) or "볼트 전체") + f" (문서 {n_docs}개)"
 
 
 def strip_enriched_prefix_code(text: str) -> str:

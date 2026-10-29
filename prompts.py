@@ -3,7 +3,7 @@
 프롬프트를 고치면 VERSION을 올린다. AI 결과를 캐시할 때는 캐시 키에 VERSION을 넣어
 옛 프롬프트로 만든 결과가 섞이지 않게 한다.
 """
-VERSION = 4
+VERSION = 5
 
 # 설정 화면의 "기본값 복원"도 이 값을 쓴다(/api/status → default_system_prompt)
 DEFAULT_RAG_SYSTEM = (
@@ -32,6 +32,30 @@ def rag_user(context_text: str, question: str, note: str = "") -> str:
     """note: 이 참고 자료를 어떻게 모았는지(예: 그 라이브러리를 쓰는 코드 파일마다 사용 부분) — 답을 어떻게 정리할지 알려 준다"""
     head = f"[참고 자료에 대해]\n{note}\n\n" if note else ""
     return f"{head}[참고 노트]\n{context_text}\n\n[질문]\n{question}"
+
+
+# 💡 아이디어 발굴 (v5): 정한 범위의 자료로 새 아이디어 — 높은 temperature로 부른다
+IDEA_SYSTEM = (
+    "당신은 사용자의 노트·문서를 재료로 새로운 아이디어를 떠올리는 기획 파트너입니다.\n"
+    "주어진 [자료]만을 재료로, 사용자의 요청에 맞는 참신한 아이디어를 내세요. 뻔한 요약이나 자료 반복은 하지 마세요.\n"
+    "'관련 자료'뿐 아니라 일부러 섞은 '먼 자료(발상 전환용)'를 엮어, 서로 다른 자료를 연결한 의외의 조합을 적어도 두 개 포함하세요.\n"
+    "자료에 없는 사실을 지어내지 말고, 추측이나 확장은 '가정:'으로 밝히세요."
+)
+IDEA_FORMAT = (
+    "\n\n[형식]\n"
+    "- 요청에 개수가 없으면 아이디어 5~7개.\n"
+    "- 아이디어마다: ### 번호. 한 줄 제목 → 무엇인가(2~3문장) → 근거 자료([[문서 제목]], 여러 개면 모두) → 바로 해 볼 첫 단계 한 줄.\n"
+    "- 마지막에 '가장 해 볼 만한 것' 하나를 골라 이유를 한두 문장으로.\n"
+    "- 마크다운만 쓰고 HTML 태그는 쓰지 마세요."
+)
+
+
+def idea_system(custom: str = "") -> str:
+    return IDEA_SYSTEM + IDEA_FORMAT
+
+
+def idea_user(context_text: str, request: str, scope_desc: str) -> str:
+    return f"[범위]\n{scope_desc}\n\n[자료]\n{context_text}\n\n[요청]\n{request}"
 
 
 # 찾기 보강 1: 이어 묻는 질문 → 혼자서도 뜻이 통하는 검색 질문 (v3)
