@@ -38,9 +38,18 @@ def provider_label(settings: AppSettings) -> str:
 INDEX_INFO_FILE = CHROMA_DB_DIR / "hearth_index.json"
 
 
+MAX_CHUNKS_PER_FILE = 300
+
+
 def embed_signature(settings: AppSettings) -> str:
-    """색인을 만든 임베딩의 이름. 바뀌면 전체를 다시 색인해야 한다
-    (예전 모델과 한국어 모델은 둘 다 384차원이라 섞여도 오류 없이 엉뚱한 결과만 나온다)."""
+    """색인을 만든 임베딩·조각 나누기의 이름. 바뀌면 전체를 다시 색인해야 한다
+    (예전 모델과 한국어 모델은 둘 다 384차원이라 섞여도 오류 없이 엉뚱한 결과만 나온다).
+    조각 나누기 판(NoteParser.CHUNKER_VERSION)을 붙인다 — 판이 바뀌면 다음 색인이 한 번 전체 재색인"""
+    from note_parser import NoteParser
+    return _embed_name(settings) + f"|chunk{NoteParser.CHUNKER_VERSION}"
+
+
+def _embed_name(settings: AppSettings) -> str:
     p = settings.embedding_provider
     if p == "chromadb_default":
         p = "local"
@@ -306,9 +315,9 @@ class HybridRAGEngine:
                         pass
                 continue
 
-            # 대용량 단일 문서(전자책/매뉴얼 등)가 동기화를 독점하지 않도록 파일당 최대 60청크로 제한
-            if len(chunks) > 60:
-                chunks = chunks[:60]
+            # 파일당 조각 상한(전자책 등): 예전 60개(약 4만 자)는 문서 78개의 뒷부분을 검색에서 뺐다 → 300개(약 18만 자)
+            if len(chunks) > MAX_CHUNKS_PER_FILE:
+                chunks = chunks[:MAX_CHUNKS_PER_FILE]
 
             ids = [c.chunk_id for c in chunks]
             documents = [c.text for c in chunks]
@@ -411,7 +420,7 @@ class HybridRAGEngine:
             return {**base, "answer": f"⏳ 검색 모델을 내려받는 중입니다{pct}. 다 받으면 문서를 색인하고 바로 질문할 수 있어요. "
                                       "진행 상황은 화면 맨 아래 줄에 보입니다."}
         if self.index_signature() != embed_signature(settings):
-            return {**base, "answer": "⏳ 바꾼 검색 모델로 색인을 다시 만들기 시작하는 중입니다. 잠시 뒤 다시 물어봐 주세요. "
+            return {**base, "answer": "⏳ 검색 색인을 새로 만들기 시작하는 중입니다(검색 모델이나 조각 나누기 방식이 바뀜). 잠시 뒤 다시 물어봐 주세요. "
                                       "진행 상황은 화면 맨 아래 줄에 보입니다."}
         if db_count == 0:
             return {**base, "answer": "아직 색인된 노트가 없습니다. 색인이 진행 중이면 화면 맨 아래 줄에 진행 상황이 보입니다. "

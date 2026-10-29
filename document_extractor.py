@@ -579,7 +579,7 @@ def _extract_xlsx(path: Path) -> str:
             ws = wb[sheet_name]
             rows: List[List[str]] = []
             for row_idx, row in enumerate(ws.iter_rows(values_only=True)):
-                if row_idx >= 2000:
+                if row_idx >= 10000:   # 예전 2,000행 — 큰 표의 뒷부분이 빠졌다
                     break
                 str_row = [
                     "" if cell is None else str(cell).strip()
@@ -623,22 +623,53 @@ def _extract_xlsx(path: Path) -> str:
 # 5. PDF 추출기
 # =====================================================================
 
-def _extract_pdf(path: Path, max_pages: int = 50, max_chars: int = 80000) -> str:
+def _pdf_pages_pdfium(path: Path, max_pages: int):
+    """pypdfium2(크롬의 PDF 엔진, C): pypdf보다 수 배~수십 배 빠르다(930쪽 사전 50쪽: 28.7초 → 1초)"""
+    import pypdfium2 as pdfium
+    doc = pdfium.PdfDocument(str(path))
+    try:
+        total = len(doc)
+        for i in range(min(total, max_pages)):
+            page = doc[i]
+            try:
+                tp = page.get_textpage()
+                try:
+                    yield total, i, (tp.get_text_bounded() or "").replace("\r\n", "\n").replace("\r", "\n")
+                finally:
+                    tp.close()
+            finally:
+                page.close()
+    finally:
+        doc.close()
+
+
+def _pdf_pages_pypdf(path: Path, max_pages: int):
     logging.getLogger("pypdf").setLevel(logging.ERROR)
     from pypdf import PdfReader
-
     reader = PdfReader(str(path), strict=False)
-    page_blocks: List[str] = []
-    total_pages = len(reader.pages)
-    limit_pages = min(total_pages, max_pages)
-    accumulated_chars = 0
-
-    for idx in range(limit_pages):
-        page_num = idx + 1
+    total = len(reader.pages)
+    for i in range(min(total, max_pages)):
         try:
-            txt = (reader.pages[idx].extract_text() or "").strip()
+            txt = reader.pages[i].extract_text() or ""
         except Exception as exc:
-            txt = f"*(페이지 {page_num} 텍스트 추출 오류: {exc})*"
+            txt = f"*(페이지 {i + 1} 텍스트 추출 오류: {exc})*"
+        yield total, i, txt
+
+
+def _extract_pdf(path: Path, max_pages: int = 300, max_chars: int = 400000) -> str:
+    """쪽마다 '## [페이지 n / 전체]' 제목을 붙인다(조각 나누기가 쪽 경계·머리말을 다룬다 — note_parser).
+    예전 한도(50쪽·8만 자)는 긴 PDF의 뒷부분을 아예 검색에서 뺐다"""
+    page_blocks: List[str] = []
+    total_pages = 0
+    try:
+        pages = list(_pdf_pages_pdfium(path, max_pages))
+    except Exception as exc:   # pypdfium2가 못 여는 PDF는 예전 방식으로
+        logger.warning(f"pypdfium2로 열지 못해 pypdf로 읽습니다 ({path.name}): {exc}")
+        pages = list(_pdf_pages_pypdf(path, max_pages))
+    accumulated_chars = 0
+    for total_pages, idx, txt in pages:
+        page_num = idx + 1
+        txt = txt.strip()
         if txt:
             page_blocks.append(f"## [페이지 {page_num} / {total_pages}]\n\n{txt}")
             accumulated_chars += len(txt)
@@ -649,9 +680,9 @@ def _extract_pdf(path: Path, max_pages: int = 50, max_chars: int = 80000) -> str
                     )
                 break
     else:
-        if total_pages > limit_pages:
+        if total_pages > max_pages:
             page_blocks.append(
-                f"> *(참고: 빠른 인덱싱을 위해 전체 {total_pages}페이지 중 앞부분 {limit_pages}페이지까지만 추출되었습니다.)*"
+                f"> *(참고: 빠른 인덱싱을 위해 전체 {total_pages}페이지 중 앞부분 {max_pages}페이지까지만 추출되었습니다.)*"
             )
 
     return _wrap_with_frontmatter(
@@ -949,6 +980,10 @@ def _extract_pptx(path: Path) -> str:
 # 통합 추출 및 디스크 캐시 매니저
 # =====================================================================
 
+# 형식별 추출 판 — 추출 방식이나 한도를 바꾸면 올린다(그 형식의 예전 캐시는 다시 뽑는다)
+EXTRACT_VERSION = {".pdf": 2, ".xlsx": 2, ".xlsm": 2, ".xls": 2}
+
+
 class DocumentExtractionCache:
     """바이너리 문서의 텍스트 추출 결과를 mtime/size 기반으로 캐싱하여 반복 조회 및 동기화 속도를 높입니다."""
 
@@ -1005,7 +1040,8 @@ class DocumentExtractionCache:
                     disk_path.unlink(missing_ok=True)
                     return None
                 payload = json.loads(disk_path.read_text(encoding="utf-8"))
-                if payload.get("mtime_ns") == mtime_ns and payload.get("size") == size:
+                if (payload.get("mtime_ns") == mtime_ns and payload.get("size") == size
+                        and payload.get("v", 1) == EXTRACT_VERSION.get(ext, 1)):
                     content = payload.get("content", "")
                     if content:
                         content = re.sub(r"[\ud800-\udfff]", "", content)
@@ -1041,6 +1077,7 @@ class DocumentExtractionCache:
                             "path": abs_key,
                             "mtime_ns": mtime_ns,
                             "size": size,
+                            "v": EXTRACT_VERSION.get(ext, 1),
                             "content": content,
                         },
                         ensure_ascii=False,
