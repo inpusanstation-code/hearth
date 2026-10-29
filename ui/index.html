@@ -402,6 +402,11 @@
     @keyframes workSpin { to { transform: rotate(360deg); } }
     .work-spin, #syncIcon.working { display: inline-block; animation: workSpin 1.2s linear infinite; }
     #topWorkPill:not(.hidden) { display: inline-flex; }
+    /* 코드 파일 읽기 화면 */
+    .code-view { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.8125rem; line-height: 1.55; }
+    .code-view .code-lang { font-size: 0.6875rem; color: var(--text-muted); margin-bottom: 0.5rem; }
+    .code-view pre { background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 0.75rem 0.75rem 0.75rem 0; overflow-x: auto; white-space: pre; }
+    .code-view .code-ln { display: inline-block; width: 3.2em; padding-right: 0.9em; text-align: right; color: var(--text-muted); opacity: 0.6; user-select: none; }
     .model-picker { background: var(--bg-elevated); border-color: var(--border-strong); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
     .model-pick-row { padding: 5px 12px; font-family: ui-monospace, Consolas, monospace; font-size: 0.75rem; cursor: pointer; white-space: nowrap; display: flex; gap: 8px; }
     .model-pick-row:hover, .model-pick-row.hi { background: var(--accent-soft); }
@@ -596,6 +601,26 @@
     </div>
 
     <!-- AI 서버 붐빔(503 등)으로 다시 연결을 기다리는 동안 안내 + [취소] -->
+    <!-- 색인·모델 받기 진행(처음 설치·볼트 지정 때 눈에 잘 띄게) / 폴더를 찾을 수 없을 때 안내 -->
+    <div id="indexBanner" class="hidden shrink-0 px-4 py-3 border-b" style="background: var(--accent-soft); border-color: var(--border-accent);">
+      <div class="flex items-center gap-3 max-w-5xl mx-auto">
+        <span id="ibIcon" class="text-xl shrink-0">⟳</span>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-baseline gap-2.5 flex-wrap">
+            <span id="ibTitle" class="text-sm font-bold"></span>
+            <span id="ibCount" class="text-sm font-mono font-semibold" style="color: var(--accent-primary);"></span>
+            <span id="ibEta" class="text-xs text-sec"></span>
+          </div>
+          <div id="ibBarWrap" class="h-2.5 rounded-full mt-2 overflow-hidden" style="background: var(--bg-hover);">
+            <div id="ibBar" class="h-full rounded-full" style="width: 0%; background: var(--accent-primary); transition: width 0.6s ease;"></div>
+          </div>
+          <div id="ibDetail" class="text-xs text-sec mt-1.5 truncate"></div>
+        </div>
+        <button id="ibAction" type="button" class="hidden btn-ghost px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0"></button>
+        <button type="button" onclick="hideIndexBanner()" class="text-[0.6875rem] text-mut hover:text-[var(--text-primary)] shrink-0" title="이번 색인이 끝날 때까지 숨깁니다(위쪽 작은 표시는 그대로)">숨기기</button>
+      </div>
+    </div>
+
     <div id="aiWaitBar" class="hidden shrink-0 px-4 py-2 text-xs flex items-center justify-center gap-3 border-b">
       <span>⏳</span>
       <span id="aiWaitText">AI 서버가 붐벼 다시 연결을 기다리는 중...</span>
@@ -1802,6 +1827,7 @@
     }
     window.addEventListener('resize', () => fitTabs());
 
+    let graphFocusPending = false;   // 마지막 그래프 뒤에 사용자가 문서를 열었나
     function switchMainTab(tab, autoLoadFirstNote = true) {
       if (activeMainTab === 'graph' && tab !== 'graph') saveGraphLayout();
       activeMainTab = tab;
@@ -1821,6 +1847,11 @@
 
       if (tab === 'graph') {
         initGraphSimulation();
+        // 문서를 열어 본 뒤 그래프로 오면 그 문서 위주로(사용자 요청) — [전체] 등을 누르면 그대로 바뀐다
+        if (graphFocusPending && currentNoteDetail && !currentNoteDetail.companion_of) {
+          graphFocusPending = false;
+          showDocFocusGraph(currentNoteDetail.rel_path);
+        }
       } else if (tab === 'settings') {
         autoLoadModels();
       } else if (tab === 'note' && autoLoadFirstNote && !currentNoteDetail && !isLoadingNote) {
@@ -2968,7 +2999,7 @@
         renderNoteLivePreview();
         renderNoteMetadataAndInspectors(detail);
         // 사용자가 연 노트만 탐색기에서 펼쳐 보여 준다 — 앱 시작 때 '마지막 노트' 자동 열기·저장 뒤 다시 읽기는 폴더를 펼치지 않는다
-        if (remember) revealNoteInSidebar(detail.rel_path);
+        if (remember) { revealNoteInSidebar(detail.rel_path); graphFocusPending = true; }
         pushPageHistoryState({ tab: activeMainTab, notePath: detail.rel_path });
       } catch (err) {
         showToast(`노트를 불러오지 못했습니다: ${err}`, 'error');
@@ -3055,6 +3086,16 @@
     function renderNoteLivePreview() {
       const raw = document.getElementById('noteContentTextarea').value || '';
       document.getElementById('noteCharCount').innerText = `${raw.length.toLocaleString()}자`;
+      const lang = currentNoteDetail?.language;
+      if (lang) {
+        // 코드 파일: '# 주석'이 제목으로, '*'가 굵게로 바뀌지 않게 그대로(줄 번호와 함께)
+        const lines = raw.split('\n');
+        document.getElementById('notePreviewBody').innerHTML = `
+          <div class="code-view"><div class="code-lang">${escapeHtml(lang)} · ${lines.length.toLocaleString()}줄</div><pre><code>${
+            lines.map((ln, i) => `<span class="code-ln" id="L${i + 1}">${i + 1}</span>${escapeHtml(ln) || ' '}`).join('\n')
+          }</code></pre></div>`;
+        return;
+      }
       document.getElementById('notePreviewBody').innerHTML = renderMarkdown(raw);
       applyAnnotations();
     }
@@ -3070,6 +3111,14 @@
       // 나가는 위키링크
       const wlEl = document.getElementById('noteMetaWikilinks');
       const wls = detail.wikilinks || [];
+      const wlLabel = wlEl.previousElementSibling;
+      if (wlLabel) wlLabel.innerText = detail.language ? '가져온 것(import):' : '나가는 [[위키링크]]:';
+      if (detail.language) {
+        const imps = detail.imports || [];
+        wlEl.innerHTML = imps.length
+          ? imps.slice(0, 30).map(x => `<span class="tag-chip font-mono" title="이 라이브러리를 쓰는 다른 코드도 물어보세요: '${escapeHtml(x)}를 쓰는 코드 정리해줘'">${escapeHtml(x)}</span>`).join('') + (imps.length > 30 ? `<span class="text-mut">… ${imps.length - 30}개 더</span>` : '')
+          : '<span class="text-mut">없음</span>';
+      } else
       wlEl.innerHTML = wls.length
         ? wls.map(w => {
             const enc = encodeURIComponent(w);
@@ -5055,6 +5104,15 @@
       b.title = `지금 연결된 AI: ${label || '없음'} — 누르면 AI 설정이 열립니다`;
     }
 
+    // 설정 화면을 열고 그 칸이 있는 카드로(폴더를 찾을 수 없을 때 [폴더 다시 고르기] 등)
+    function openSettingsCard(inputId) {
+      switchMainTab('settings');
+      const el = document.getElementById(inputId);
+      if (el) {
+        setTimeout(() => { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus(); }, 150);
+      }
+    }
+
     function openAiSettings() {
       switchMainTab('settings');
       const sel = document.getElementById('set_llm_provider');
@@ -5131,7 +5189,7 @@
       { name: '문서 가져오기 (PDF·HWP·DOCX…)', run: () => document.getElementById('mdFileUpload').click() },
       { name: '화면: AI 대화', key: '1', run: () => switchMainTab('chat') },
       { name: '화면: 노트', key: '2', run: () => switchMainTab('note') },
-      { name: '화면: 지식 그래프 (전체)', key: '3', run: () => { switchMainTab('graph'); setGraphMode('all'); } },
+      { name: '화면: 지식 그래프 (전체)', key: '3', run: () => { graphFocusPending = false; switchMainTab('graph'); setGraphMode('all'); } },
       { name: '지식 그래프: 검색 결과만 보기', run: () => { switchMainTab('graph'); setGraphMode('search'); document.getElementById('graphQueryInput').focus(); } },
       { name: '지식 그래프: 지금 대화에서 인용된 노트', run: () => currentChatId ? showChatGraph(currentChatId) : (switchMainTab('graph'), setGraphMode('chat')) },
       { name: '지식 그래프: 지금 노트 위주로 보기 (링크·비슷한 내용)', run: () => currentNoteDetail ? showDocFocusGraph(currentNoteDetail.rel_path) : showToast('먼저 노트를 여세요.', 'info') },
@@ -5660,6 +5718,7 @@
     // 상태 확인: 검색 모델 내려받기·색인 진행을 화면 아래 줄에 보여 준다 (일하는 중엔 1.5초, 평소엔 5초마다)
     let wasWorking = false, lastNoteCount = null;
     const workHist = [];   // 색인 속도(남은 시간 계산): [{t, done}]
+    let doneHigh = 0, doneHighTotal = 0;
     function etaText(done, left) {
       const now = Date.now();
       if (workHist.length && done < workHist[workHist.length - 1].done) workHist.length = 0;   // 새로 시작
@@ -5691,8 +5750,13 @@
         tip = `${m.label || '검색 모델'}(약 ${m.size_mb || ''}MB)을 처음 한 번 받습니다. 다 받으면 문서 색인이 저절로 시작됩니다.` + (m.error ? `\n${m.error}` : '');
       } else if (sy.syncing || (sy.pending_files || 0) > 0) {
         working = true;
-        const total = sy.total_files || 0, left = sy.pending_files || 0;
-        text = total ? `⟳ 색인 중 ${Math.max(0, total - left)}/${total}${etaText(total - left, left)}` : '⟳ 색인 중…';
+        const total = wk.total || sy.total_files || 0;
+        // 묶음 단계가 바뀔 때 잠깐 줄어 보이지 않게 — 이번 색인 동안 본 가장 큰 수
+        doneHigh = (total === doneHighTotal) ? Math.max(doneHigh, wk.total ? wk.done : 0) : (wk.total ? wk.done : 0);
+        doneHighTotal = total;
+        const done = wk.total ? doneHigh : Math.max(0, total - (sy.pending_files || 0));
+        wk.done = done;
+        text = total ? `⟳ 색인 중 ${done}/${total}${etaText(done, total - done)}` : '⟳ 색인 중…';
         tip = '문서를 읽어 검색할 수 있게 만드는 중입니다. 그동안에도 앱을 쓸 수 있고, 다 된 문서부터 검색됩니다.'
           + (wk.indexing_file ? `\n지금 읽는 문서: ${wk.indexing_file}` : '')
           + '\n처음엔 PDF·HWP 등에서 글을 뽑느라 오래 걸리고, 한 번 뽑은 글은 저장해 두어 다음부터 빠릅니다.';
@@ -5700,6 +5764,7 @@
         text = '⚠ 동기화 오류';
         tip = sy.last_error;
       }
+      if (!(sy.syncing || (sy.pending_files || 0) > 0)) doneHigh = 0;   // 색인이 끝나면 다음 색인은 0부터
       el.classList.toggle('hidden', !text);
       el.innerText = text;
       el.title = tip;
@@ -5715,8 +5780,81 @@
         pill.title = tip || top;
       }
       document.getElementById('syncIcon')?.classList.toggle('working', working);
+      renderIndexBanner(data, text);
       return working;
     }
+    let bannerShown = '', bannerHidden = false, bannerDoneTimer = null;
+    function renderIndexBanner(data, statusText) {
+      const box = document.getElementById('indexBanner');
+      if (!box) return;
+      const m = data.model || {}, sy = data.sync || {}, wk = data.work || {};
+      const set = (id, v) => { document.getElementById(id).innerText = v; };
+      const action = document.getElementById('ibAction');
+      const show = (kind) => { box.classList.toggle('hidden', bannerHidden && kind !== 'done'); bannerShown = kind; };
+      action.classList.add('hidden');
+      const missing = data.missing_folders || [];
+      if (data.vault_missing || missing.length) {
+        // 폴더가 안 보임(드라이브 연결 전 등): 색인은 지우지 않고 기다린다
+        document.getElementById('ibIcon').className = 'text-xl shrink-0 text-amber-400';
+        document.getElementById('ibIcon').innerText = '⚠';
+        set('ibTitle', '폴더를 찾을 수 없습니다');
+        set('ibCount', (missing.length ? missing : [data.vault_path]).join(', '));
+        set('ibEta', '');
+        document.getElementById('ibBarWrap').classList.add('hidden');
+        set('ibDetail', 'Google Drive·외장·네트워크 드라이브가 아직 연결되지 않았거나 폴더가 옮겨졌을 수 있어요. 만들어 둔 색인은 그대로 두고, 폴더가 보이면 저절로 이어서 색인합니다.');
+        action.innerText = '📁 폴더 다시 고르기';
+        action.onclick = () => openSettingsCard('set_local_vault_path');
+        action.classList.remove('hidden');
+        clearTimeout(bannerDoneTimer);
+        return show('missing');
+      }
+      document.getElementById('ibBarWrap').classList.remove('hidden');
+      document.getElementById('ibIcon').className = 'work-spin text-xl shrink-0 text-violet-400';
+      document.getElementById('ibIcon').innerText = '⟳';
+      if (m.needed && !m.ready) {
+        const pct = m.total ? Math.floor(m.done / m.total * 100) : 0;
+        set('ibTitle', `${m.label || '검색 모델'} 받는 중 (처음 한 번, 약 ${m.size_mb || ''}MB)`);
+        set('ibCount', m.total ? `${pct}% · ${(m.done / 1e6).toFixed(0)}/${(m.total / 1e6).toFixed(0)}MB` : '');
+        set('ibEta', m.speed ? `${(m.speed / 1e6).toFixed(1)}MB/s` : '');
+        document.getElementById('ibBar').style.width = `${pct}%`;
+        set('ibDetail', '다 받으면 문서 색인이 저절로 시작됩니다. 그동안에도 문서 목록은 볼 수 있어요.');
+        clearTimeout(bannerDoneTimer);
+        return show('model');
+      }
+      const total = wk.total || sy.total_files || 0, done = Math.min(total, wk.done || 0), left = total - done;
+      const indexing = (sy.syncing || (sy.pending_files || 0) > 0) && total > 0;
+      if (indexing && (left >= 5 || bannerShown === 'index')) {
+        const pct = total ? Math.floor(done / total * 100) : 0;
+        set('ibTitle', '문서 색인 중');
+        set('ibCount', `${done.toLocaleString()} / ${total.toLocaleString()} 문서 (${pct}%)`);
+        set('ibEta', (statusText.match(/·\s*(약 .+ 남음|1분 안쪽 남음)/) || [])[1] || '남은 시간 계산 중…');
+        document.getElementById('ibBar').style.width = `${pct}%`;
+        const name = (wk.file || '').split('/').pop();
+        const what = wk.phase === 'reading' ? `📖 글 읽는 중 · ${name}` : wk.phase === 'indexing' ? `🧩 색인하는 중 · ${name}` : '다음 문서를 준비하는 중';
+        set('ibDetail', `${what}  ·  조각 ${Number(wk.chunks || 0).toLocaleString()}개  ·  다 된 문서부터 검색됩니다. 그동안에도 앱을 쓸 수 있어요.`);
+        clearTimeout(bannerDoneTimer);
+        return show('index');
+      }
+      if (bannerShown === 'index' || bannerShown === 'model') {
+        // 방금 끝남 → 몇 초 '색인 완료'
+        document.getElementById('ibIcon').className = 'text-xl shrink-0 text-teal-400';
+        document.getElementById('ibIcon').innerText = '✅';
+        set('ibTitle', '색인 완료');
+        set('ibCount', `${total.toLocaleString()}개 문서 · 조각 ${Number(wk.chunks || sy.total_db_chunks || 0).toLocaleString()}개`);
+        set('ibEta', '');
+        document.getElementById('ibBar').style.width = '100%';
+        set('ibDetail', '이제 모든 문서에서 검색·질문할 수 있습니다.');
+        bannerHidden = false;
+        show('done');
+        clearTimeout(bannerDoneTimer);
+        bannerDoneTimer = setTimeout(() => { if (bannerShown === 'done') { box.classList.add('hidden'); bannerShown = ''; } }, 6000);
+        return;
+      }
+      if (bannerShown !== 'done') { box.classList.add('hidden'); bannerShown = ''; }
+      bannerHidden = false;   // 다음 색인 때는 다시 보인다
+    }
+    window.hideIndexBanner = () => { bannerHidden = true; document.getElementById('indexBanner').classList.add('hidden'); };
+
     async function pollStatus() {
       let working = false;
       try {

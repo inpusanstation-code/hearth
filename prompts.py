@@ -28,8 +28,10 @@ def rag_system(custom: str = "") -> str:
     return ((custom or "").strip() or DEFAULT_RAG_SYSTEM) + FORMAT_RULES
 
 
-def rag_user(context_text: str, question: str) -> str:
-    return f"[참고 노트]\n{context_text}\n\n[질문]\n{question}"
+def rag_user(context_text: str, question: str, note: str = "") -> str:
+    """note: 이 참고 자료를 어떻게 모았는지(예: 그 라이브러리를 쓰는 코드 파일마다 사용 부분) — 답을 어떻게 정리할지 알려 준다"""
+    head = f"[참고 자료에 대해]\n{note}\n\n" if note else ""
+    return f"{head}[참고 노트]\n{context_text}\n\n[질문]\n{question}"
 
 
 # 찾기 보강 1: 이어 묻는 질문 → 혼자서도 뜻이 통하는 검색 질문 (v3)

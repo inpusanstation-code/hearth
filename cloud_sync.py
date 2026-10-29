@@ -12,6 +12,7 @@ from extract_worker import CHEAP as CHEAP_EXTS, ExtractWorker
 from note_parser import NoteParser
 from document_extractor import (
     configure_extraction_cache,
+    is_code_document,
     get_document_format_label,
     has_cached_document_content,
     is_editable_text_document,
@@ -21,7 +22,13 @@ from document_extractor import (
 )
 
 
-IGNORED_DIRS = {".obsidian", ".git", ".trash", ".venv", "venv", "node_modules", "__pycache__"}
+IGNORED_DIRS = {".obsidian", ".git", ".trash", ".venv", "venv", "node_modules", "__pycache__",
+                # 코드 폴더의 의존성·빌드 결과물(색인해 봐야 남의 코드·생성물이라 답을 흐린다)
+                "site-packages", "dist", "build", "out", "target", ".next", ".nuxt", ".gradle", ".idea", ".vs",
+                ".mypy_cache", ".pytest_cache", ".tox", "bower_components", "vendor", "Pods", "DerivedData"}
+# 잠금 파일·압축(minified) 파일 — 크고 쓸모없다
+IGNORED_FILES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "Pipfile.lock", "Cargo.lock",
+                 "uv.lock", "composer.lock", "Gemfile.lock", "go.sum"}
 SOURCE_MARK = "@"   # 추가 자료 소스의 문서 경로는 '@이름/…' — 기본 볼트의 경로(접두사 없음)는 그대로라 예전 색인·대화·링크 기록이 맞는다
 
 
@@ -83,6 +90,8 @@ class CloudSyncManager:
         self._notes_cache = None          # (시각, 볼트·소스, 목록) — 문서 열기·상태 확인마다 600여 개 파일을 다시 훑지 않게(10초)
         self.priority: set = set()        # 사용자가 연 문서 — 색인 대기열 맨 앞으로
         self.current_file = ""            # 지금 색인하려고 읽는 문서(화면 진행 표시)
+        self.missing_folders: List[str] = []   # 지금 안 보이는 볼트·자료 소스 폴더
+        self.batch = {"n": 0, "read": 0}       # 지금 묶음의 문서 수·글을 다 읽은 수(실시간 진행)
         # 문서 글 뽑기는 별도 프로세스에서(extract_worker.py): 문서 열기(fg)와 백그라운드 색인(bg)을 나눈다
         self.fg_worker = ExtractWorker("fg", DATA_DIR / "extracted_cache", LOGS_DIR)
         self.bg_worker = ExtractWorker("bg", DATA_DIR / "extracted_cache", LOGS_DIR)
@@ -201,7 +210,7 @@ class CloudSyncManager:
         """문서의 글. 가벼운 글 파일·이미 뽑아 둔 문서는 바로, 그 밖(PDF·HWP·DOCX…)은 작업 프로세스에서 뽑는다.
         실패하면(시간 초과 등) 오류 안내 글을 돌려준다 — 같은 문서를 계속 다시 뽑으며 색인이 멈추지 않게"""
         p = Path(path)
-        if p.suffix.lower() in CHEAP_EXTS:
+        if p.suffix.lower() in CHEAP_EXTS or (is_code_document(p) and p.suffix.lower() != ".ipynb"):
             return read_document_content(p)
         cached = peek_cached_document_content(p)
         if cached is not None:
@@ -268,7 +277,8 @@ class CloudSyncManager:
             return []
         results: List[Path] = []
         for p in root.rglob("*"):
-            if p.is_file() and is_supported_document(p) and not self._is_ignored(p, root):
+            if (p.is_file() and is_supported_document(p) and not self._is_ignored(p, root)
+                    and p.name not in IGNORED_FILES and not p.name.endswith((".min.js", ".min.css", ".map"))):
                 results.append(p)
         return results
 
@@ -331,8 +341,13 @@ class CloudSyncManager:
         prev_mtimes: Dict[str, float] = dict(self.state.get("local_mtimes", {}))
         prev_vault_path = self.state.get("active_local_path", "")
 
-        # 볼트 경로가 변경되었으면 이전 볼트의 파일들을 삭제 이벤트로 처리(추가 소스 문서는 그대로)
-        if prev_vault_path and prev_vault_path != vault_dir_str:
+        try:
+            vault_ok = vault_dir.is_dir()
+        except OSError:
+            vault_ok = False
+        # 볼트 경로가 변경되었으면 이전 볼트의 파일들을 삭제 이벤트로 처리(추가 소스 문서는 그대로).
+        # 지금 볼트가 안 보이면(드라이브 연결 전) 바뀐 걸로 보지 않는다 — 다시 보이면 그대로 이어서
+        if vault_ok and prev_vault_path and prev_vault_path != vault_dir_str:
             for old_id in [k for k in prev_mtimes if k.startswith("local::")]:
                 events.append(
                     SyncedFileEvent(
@@ -347,18 +362,28 @@ class CloudSyncManager:
         if force_full:
             prev_mtimes = {}
 
-        if not vault_dir.exists():
-            self.last_error = f"로컬 볼트 폴더를 찾을 수 없습니다: {vault_dir_str}"
-            self.pending_local_count = 0
-            return events
-
         all_disk_mtimes: Dict[str, float] = {}
         updated_mtimes: Dict[str, float] = {}
         pending_candidates = []
 
-        files = []
-        for prefix, root, _name in self._roots(settings):
+        files, missing = [], []
+        for prefix, root, name in self._roots(settings):
+            try:
+                ok = root.is_dir()
+            except OSError:
+                ok = False
+            if not ok:
+                # 폴더가 지금 안 보이면(드라이브 연결 전 등) 그 폴더의 색인은 지우지 않고 그대로 둔다 — 다시 보이면 이어서
+                id_prefix = "local::" if name is None else f"src:{name}::"
+                for k, v in prev_mtimes.items():
+                    if k.startswith(id_prefix):
+                        all_disk_mtimes[k] = updated_mtimes[k] = v
+                missing.append(str(root))
+                continue
             files.extend((doc_path, prefix + doc_path.relative_to(root).as_posix()) for doc_path in self._iter_supported_files(root))
+        self.missing_folders = missing
+        if missing:
+            self.last_error = "폴더를 찾을 수 없습니다(연결되면 저절로 이어서 색인): " + ", ".join(missing)
         for doc_path, rel_posix in files:
             rel_id = self._file_id(rel_posix)
             stat = doc_path.stat()
@@ -388,10 +413,12 @@ class CloudSyncManager:
         batch_items = pending_candidates[:max_batch_files]
         self.pending_local_count = max(0, len(pending_candidates) - len(batch_items))
 
+        self.batch = {"n": len(batch_items), "read": 0}
         for _, _, doc_path, rel_posix, rel_id, mtime in batch_items:
             self.current_file = rel_posix
             content = self.read_doc(doc_path)
             self.priority.discard(rel_posix)
+            self.batch["read"] += 1
             events.append(
                 SyncedFileEvent(
                     file_id=rel_id,
@@ -420,7 +447,8 @@ class CloudSyncManager:
                     )
                 )
 
-        self.state["active_local_path"] = vault_dir_str
+        if vault_ok:
+            self.state["active_local_path"] = vault_dir_str
         self.state["local_mtimes"] = updated_mtimes
         return events
 
@@ -789,6 +817,8 @@ class CloudSyncManager:
             "tags": (merged or meta)["tags"],
             "wikilinks": (merged or meta)["wikilinks"],
             "frontmatter": meta["frontmatter"],
+            "language": meta.get("language", ""),      # 코드 파일이면 언어(화면이 코드로 보여 준다)
+            "imports": meta.get("imports", []),        # 코드 파일이 가져다 쓰는 라이브러리
             "backlinks": backlinks,
             "content": content,
             "size_bytes": stat.st_size,

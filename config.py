@@ -127,16 +127,24 @@ def get_active_local_vault_dir(settings: AppSettings | None = None) -> Path:
         settings = load_settings()
     custom_path = (settings.local_vault_path or "").strip()
     if custom_path:
+        # 지정한 폴더가 지금 안 보여도(Drive 데스크톱·외장·네트워크 드라이브가 아직 연결 전) 기본 폴더로 바꾸지 않는다.
+        # 예전엔 조용히 data/vault_cache로 넘어가 '설정이 초기화'된 것처럼 보였고, 색인도 볼트가 바뀐 줄 알고 다 지웠다(2026-10-29)
         p = Path(custom_path).expanduser()
-        if p.exists() and p.is_dir():
-            return p.resolve()
         try:
-            p.mkdir(parents=True, exist_ok=True)
-            return p.resolve()
-        except Exception:
-            pass
+            return p.resolve() if p.exists() else p
+        except OSError:
+            return p
     VAULT_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     return VAULT_CACHE_DIR.resolve()
+
+
+def vault_missing(settings: "AppSettings | None" = None) -> bool:
+    """지정한 볼트 폴더가 지금 안 보이나"""
+    p = get_active_local_vault_dir(settings)
+    try:
+        return not p.is_dir()
+    except OSError:
+        return True
 
 
 def _fix_moved_paths(data: dict) -> bool:

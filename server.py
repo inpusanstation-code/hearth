@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import threading
 import uuid
-from typing import List, Dict, Optional
+from typing import Any, List, Dict, Optional
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel
@@ -17,7 +17,7 @@ import model_setup
 import link_store
 import llm
 import prompts
-from config import DATA_DIR, AppSettings, SECRET_FIELDS, load_settings, save_settings, get_active_local_vault_dir
+from config import DATA_DIR, AppSettings, SECRET_FIELDS, load_settings, save_settings, get_active_local_vault_dir, vault_missing
 from cloud_sync import CloudSyncManager, SyncedFileEvent
 from document_extractor import SUPPORTED_EXTENSIONS, read_document_content
 from rag_engine import HybridRAGEngine, embed_signature, provider_label
@@ -261,6 +261,28 @@ def serve_ui():
     return HTMLResponse(content="<h1>UI file not found</h1>", status_code=404)
 
 
+def _live_work() -> Dict[str, Any]:
+    """색인 진행을 문서 한 개 단위로: 묶음(10개)이 끝날 때만 바뀌던 수를 읽기·색인 단계마다 바로 센다"""
+    total = getattr(sync_manager, "total_local_count", 0) or last_sync_summary.get("total_files", 0)
+    outside = getattr(sync_manager, "pending_local_count", 0)
+    syncing = bool(last_sync_summary.get("syncing"))
+    b = sync_manager.batch
+    prog = rag_engine.progress
+    phase, file = "", ""
+    if syncing and sync_manager.current_file:
+        phase, file = "reading", sync_manager.current_file
+    elif syncing and prog.get("file"):
+        phase, file = "indexing", prog["file"]
+    if syncing:
+        in_batch_done = prog.get("i", 0) if phase == "indexing" else 0
+        done = max(0, total - outside - b.get("n", 0) + in_batch_done)
+    else:
+        done = max(0, total - last_sync_summary.get("pending_files", 0))
+    return {"phase": phase, "file": file, "done": min(done, total), "total": total,
+            "chunks": rag_engine._cached_chunk_count,
+            "indexing_file": sync_manager.current_file, "opening_file": sync_manager.fg_worker.current}
+
+
 @app.get("/api/status")
 def get_status():
     settings = load_settings()
@@ -275,8 +297,10 @@ def get_status():
         "ai_local": llm.is_local(settings.llm_config()),
         "model": {**model_setup.STATE, "needed": _needs_local_model(settings), "ready": model_setup.model_ready()},
         "mobile_index": {**EXPORT_STATE, "target": str(mobile_index_path(settings))},
-        # 지금 뒤에서 하는 일(화면 위쪽 진행 표시): 색인하려고 읽는 문서, 사용자가 열어 글을 뽑는 중인 문서
-        "work": {"indexing_file": sync_manager.current_file, "opening_file": sync_manager.fg_worker.current},
+        # 지금 뒤에서 하는 일(화면 진행 표시): 문서마다 바로 바뀌는 진행 수, 읽는 중/색인 중인 문서, 사용자가 열어 글을 뽑는 중인 문서
+        "work": _live_work(),
+        "vault_missing": vault_missing(settings),
+        "missing_folders": sync_manager.missing_folders,
         "keys": keystore.status(),
         "keyring": keystore.available(),
         "default_system_prompt": prompts.DEFAULT_RAG_SYSTEM,

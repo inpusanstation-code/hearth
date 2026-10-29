@@ -73,6 +73,7 @@ class HybridRAGEngine:
         self._cached_chunk_count: int = 0
         self._paths: Optional[Dict[str, int]] = None   # rel_path → 청크 수 (폴더·파일 이름 검색용, 색인이 바뀌면 비움)
         self._vec: Optional[Dict[str, Any]] = None     # 정확 검색용 벡터 전체(메모리, 색인이 바뀌면 비움)
+        self.progress: Dict[str, Any] = {"file": "", "i": 0, "n": 0}
         self.parser = NoteParser()
         self.chroma_client = chromadb.PersistentClient(path=str(CHROMA_DB_DIR))
         self.collection = self._get_or_create_collection()
@@ -162,10 +163,55 @@ class HybridRAGEngine:
                 if len(E):
                     E /= np.clip(np.linalg.norm(E, axis=1, keepdims=True), 1e-12, None)
                 paths: Dict[str, List[int]] = {}
+                imports: Dict[str, List[str]] = {}   # 코드 파일 → 가져온 라이브러리(소문자)
                 for i, m in enumerate(g.get("metadatas") or []):
-                    paths.setdefault((m or {}).get("rel_path", ""), []).append(i)
-                self._vec = {"ids": list(g.get("ids") or []), "E": E, "paths": paths}
+                    rp = (m or {}).get("rel_path", "")
+                    paths.setdefault(rp, []).append(i)
+                    if rp not in imports and (m or {}).get("imports"):
+                        imports[rp] = [x.strip().lower() for x in m["imports"].split(",") if x.strip()]
+                self._vec = {"ids": list(g.get("ids") or []), "E": E, "paths": paths, "imports": imports}
             return self._vec
+
+    def _library_files(self, q_terms: List[set]) -> Dict[str, Any]:
+        """질문에 나온 라이브러리 이름(영문)을 가져다 쓰는 코드 파일들 — {"term", "files": {경로: [맞은 import]}}.
+        'langchain' → langchain, langchain_core.prompts, langchain_openai … 처럼 이름 앞부분이 같으면 같은 라이브러리로 본다"""
+        imports = self._vector_cache().get("imports", {})
+        if not imports:
+            return {}
+        best = {}
+        for alts in q_terms:
+            for t in alts:
+                if not re.fullmatch(r"[a-z][a-z0-9_.\-]{2,}", t):
+                    continue
+                files = {}
+                for rp, names in imports.items():
+                    hit = [n for n in names if n == t or re.split(r"[./:\\]", n)[0] == t or n.startswith(t + "_") or n.startswith(t + ".")
+                           or n.startswith(t + "-") or n.startswith(t + "/")]
+                    if hit:
+                        files[rp] = hit
+                if len(files) > len(best.get("files", {})):
+                    best = {"term": t, "files": files}
+        return best
+
+    def _library_candidates(self, lib: Dict[str, Any], settings: AppSettings, max_files: int = 16) -> Dict[str, Dict[str, Any]]:
+        """라이브러리를 쓰는 파일마다 그 이름이 가장 많이 나오는 조각 2개씩(가져오기 줄만 있는 첫 조각은 뒤로)"""
+        term = lib["term"]
+        files = sorted(lib["files"], key=lambda rp: (-len(lib["files"][rp]), rp))[:max_files]
+        with self._lock:
+            got = self.collection.get(where={"rel_path": {"$in": files}}, include=["documents", "metadatas"])
+        per: Dict[str, List[tuple]] = {}
+        for cid, d, m in zip(got.get("ids") or [], got.get("documents") or [], got.get("metadatas") or []):
+            body = strip_enriched_prefix_code(d or "")
+            n = len(re.findall(re.escape(term), body, re.IGNORECASE))
+            if not n:
+                continue
+            only_imports = all(re.match(r"\s*(?:import|from|#\s*include|using|use|require)\b", ln) or not ln.strip() for ln in body.splitlines())
+            per.setdefault(m.get("rel_path", ""), []).append((only_imports, -n, cid, d, m))
+        out: Dict[str, Dict[str, Any]] = {}
+        for rp in files:
+            for _, _, cid, d, m in sorted(per.get(rp, []))[:2]:
+                out[cid] = {"chunk_id": cid, "doc": d, "meta": m or {}, "vec_sim": 0.9}
+        return out
 
     def _exact_candidates(self, q, fetch_k: int, q_terms: List[set], settings: AppSettings) -> Dict[str, Dict[str, Any]]:
         """질문 벡터와 가장 가까운 조각 fetch_k개 + 폴더·파일 이름이 맞는 노트 안에서 가까운 조각(portable_index.search와 같은 규칙)"""
@@ -288,8 +334,10 @@ class HybridRAGEngine:
         if events:
             self._paths = None
             self._vec = None
+        self.progress = {"file": "", "i": 0, "n": len(events)}   # 화면 진행 표시(지금 색인하는 문서·몇 번째)
 
         for ev in events:
+            self.progress["file"] = ev.rel_path or ev.file_name
             if ev.action == "delete":
                 with self._lock:
                     try:
@@ -351,8 +399,10 @@ class HybridRAGEngine:
 
             upserted_files += 1
             total_chunks += len(chunks)
+            self.progress["i"] += 1
             time.sleep(0.01)
 
+        self.progress["file"] = ""
         return {
             "upserted_files": upserted_files,
             "deleted_files": deleted_files,
@@ -525,10 +575,30 @@ class HybridRAGEngine:
                 pass
 
         # 점수 매기기는 모바일용 색인 검색(portable_index.py)과 같은 함수 — 데스크톱과 결과가 같게
+        # 코드 질문: "langchain을 import한 코드들이 어디에 썼나" → 그 라이브러리를 쓰는 파일마다 사용 부분을 고루 모은다
+        # (보통 검색은 비슷한 조각 몇 개만 골라 여러 파일을 두루 정리할 수 없었다)
+        lib = self._library_files(q_terms)
+        lib_note = ""
+        if lib.get("files"):
+            try:
+                extra = self._library_candidates(lib, settings)
+            except Exception as e:
+                print(f"[RAG] 라이브러리 사용 부분 모으기 실패(무시): {e}")
+                extra = {}
+            if extra:
+                for cid, it in extra.items():
+                    candidates.setdefault(cid, it)
+                n_all, n_shown = len(lib["files"]), len({it["meta"].get("rel_path") for it in extra.values()})
+                top_k = max(top_k, min(24, n_shown * 2))
+                lib_note = (f"질문에 나온 '{lib['term']}'을(를) 가져다 쓰는 코드 파일 {n_all}개 중 {n_shown}개의 사용 부분입니다(파일마다 최대 2조각). "
+                            "파일별로 무엇을 위해 어떻게 쓰는지 정리하고, 공통된 쓰임새가 있으면 묶어 설명하세요.")
+                base["search_query"] = (base.get("search_query") or question) + f" — '{lib['term']}'을(를) 쓰는 파일 {n_all}개에서"
+                q_terms = q_terms + [{lib["term"]}]
+
         scored_items = score_candidates(question, candidates, tag_filter, q_terms)
         clean_tag_filter = (tag_filter or "").strip().lstrip("#").lower()
         top_items = None
-        if mode == "rag" and self._rerank_on(settings):
+        if mode == "rag" and self._rerank_on(settings) and not lib_note:   # 라이브러리 정리는 고루 봐야 해서 순위 다시 매기기로 줄이지 않는다
             top_items = self._rerank(settings, question, _pick_diverse(scored_items, max(top_k * 3, 12), q_terms), top_k)
             if top_items:
                 base["reranked"] = True
@@ -567,7 +637,7 @@ class HybridRAGEngine:
             "mode": "rag",
             "top_items": top_items,
             "system": prompts.rag_system(settings.system_prompt),
-            "user": prompts.rag_user(context_text, asked),
+            "user": prompts.rag_user(context_text, asked, lib_note),
         }
 
     def _rewrite_query(self, settings: AppSettings, question: str, history: List[Dict[str, str]]) -> Optional[str]:
@@ -1278,10 +1348,15 @@ def _snip(text: str, terms: List[str], n: int = 140) -> str:
     return ("…" if start > 0 else "") + piece + ("…" if start + n < len(t) else "")
 
 
+def strip_enriched_prefix_code(text: str) -> str:
+    """코드 조각 앞의 [코드: …]·[가져온 것: …]·[위치: …] 줄을 뗀 본문"""
+    return "\n".join(ln for ln in (text or "").splitlines() if not re.match(r"^\[(코드|가져온 것|위치):", ln))
+
+
 def strip_enriched_prefix(text: str) -> str:
     """색인 조각 앞의 [태그:…]·[문서:…] 줄을 뗀 본문"""
     lines = (text or "").splitlines()
-    body_lines = [ln for ln in lines if not (ln.startswith("[태그:") or ln.startswith("[문서:"))]
+    body_lines = [ln for ln in lines if not ln.startswith(("[태그:", "[문서:", "[코드:", "[가져온 것:", "[위치:"))]
     return "\n".join(body_lines).strip() or (text or "").strip()
 
 
@@ -1291,7 +1366,7 @@ def lexical_score(question: str, q_tokens: List[str], doc: str, meta: Dict[str, 
         return 0.0
     haystack_body = (doc or "").lower()
     haystack_title = (meta.get("title", "") + " " + meta.get("header_path", "")).lower()
-    haystack_tags = (meta.get("tags", "") + " " + meta.get("wikilinks", "")).lower()
+    haystack_tags = (meta.get("tags", "") + " " + meta.get("wikilinks", "") + " " + meta.get("imports", "")).lower()
     haystack_path = _path_haystack(meta.get("rel_path", ""))
     terms = _query_terms(question)
     if not terms:

@@ -14,6 +14,33 @@ import xml.etree.ElementTree as ET
 
 logger = logging.getLogger("PrivateRAG.DocExtractor")
 
+# 프로그래밍·설정 파일(2026-10-29): 글 그대로 읽고, 조각은 함수·클래스 단위로(note_parser), 가져온 라이브러리를 기록한다.
+# .env처럼 비밀이 들어 있을 수 있는 파일은 넣지 않는다
+CODE_LANGUAGES: Dict[str, str] = {
+    ".py": "python", ".pyw": "python", ".ipynb": "python",
+    ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".jsx": "javascript",
+    ".ts": "typescript", ".tsx": "typescript", ".vue": "vue", ".svelte": "svelte",
+    ".java": "java", ".kt": "kotlin", ".kts": "kotlin", ".scala": "scala", ".groovy": "groovy", ".gradle": "groovy",
+    ".c": "c", ".h": "c", ".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".hpp": "cpp", ".hh": "cpp",
+    ".cs": "csharp", ".go": "go", ".rs": "rust", ".rb": "ruby", ".php": "php", ".swift": "swift",
+    ".m": "objectivec", ".r": "r", ".lua": "lua", ".dart": "dart", ".pl": "perl",
+    ".sh": "bash", ".bash": "bash", ".zsh": "bash", ".ps1": "powershell", ".bat": "batch", ".cmd": "batch",
+    ".sql": "sql", ".css": "css", ".scss": "scss", ".less": "less",
+    ".xml": "xml", ".toml": "toml", ".cfg": "ini", ".conf": "ini", ".properties": "ini",
+    ".proto": "protobuf", ".graphql": "graphql", ".tf": "terraform",
+    # 원래 글로 읽던 설정 형식도 조각은 코드처럼(# 줄이 머리말·태그로 잘못 읽히지 않게)
+    ".json": "json", ".yaml": "yaml", ".yml": "yaml", ".ini": "ini",
+}
+CODE_MAX_BYTES = 1_500_000   # 이보다 큰 코드 파일은 생성물일 가능성이 커서 앞부분만
+
+
+def is_code_document(path_or_name: "str | Path") -> bool:
+    return Path(path_or_name).suffix.lower() in CODE_LANGUAGES
+
+
+def code_language(path_or_name: "str | Path") -> str:
+    return CODE_LANGUAGES.get(Path(path_or_name).suffix.lower(), "")
+
 # 마크다운처럼 직접 텍스트로 편집/저장 가능한 확장자
 EDITABLE_TEXT_EXTENSIONS = {
     ".md",
@@ -65,6 +92,8 @@ SUPPORTED_DOCUMENT_EXTENSIONS = {
     ".ini",
 }
 
+SUPPORTED_DOCUMENT_EXTENSIONS |= set(CODE_LANGUAGES)
+EDITABLE_TEXT_EXTENSIONS |= {e for e in CODE_LANGUAGES if e != ".ipynb"}
 SUPPORTED_EXTENSIONS = SUPPORTED_DOCUMENT_EXTENSIONS
 
 FORMAT_LABELS: Dict[str, str] = {
@@ -98,6 +127,8 @@ FORMAT_LABELS: Dict[str, str] = {
     ".log": "LOG",
     ".ini": "INI",
 }
+for _ext in CODE_LANGUAGES:
+    FORMAT_LABELS.setdefault(_ext, _ext.lstrip(".").upper())
 
 
 def is_supported_document(path_or_name: str | Path) -> bool:
@@ -1178,9 +1209,42 @@ def _extract_legacy_ole_office(path: Path) -> str:
     return _wrap_with_frontmatter(path.stem, get_document_format_label(path), body)
 
 
+def _extract_code(path: Path) -> str:
+    """코드는 그대로(머리말을 붙이지 않는다 — 화면이 코드로 보여 주고, 조각은 note_parser가 함수 단위로 나눈다)"""
+    raw = path.read_bytes()
+    cut = len(raw) > CODE_MAX_BYTES
+    text = decode_bytes_with_fallback(raw[:CODE_MAX_BYTES])
+    lines = text.splitlines()
+    if lines and sum(len(l) for l in lines) / len(lines) > 400:   # 한 줄이 아주 긴 압축(minified) 파일
+        text = text[:4000]
+        cut = True
+    if cut:
+        text += "\n\n# … (파일이 커서 앞부분만 읽었습니다)\n"
+    return text
+
+
+def _extract_ipynb(path: Path) -> str:
+    """주피터 노트북: 셀을 순서대로(마크다운 셀은 주석으로) — 파이썬 코드처럼 조각낸다"""
+    data = json.loads(decode_bytes_with_fallback(path.read_bytes()))
+    out = []
+    for i, cell in enumerate(data.get("cells", []), 1):
+        src = "".join(cell.get("source", [])) if isinstance(cell.get("source"), list) else str(cell.get("source", ""))
+        if not src.strip():
+            continue
+        if cell.get("cell_type") == "code":
+            out.append(f"# %% [셀 {i}]\n{src}")
+        else:
+            out.append(f"# %% [셀 {i} · 설명]\n" + "\n".join("# " + ln for ln in src.splitlines()))
+    return "\n\n".join(out)
+
+
 def extract_document_to_markdown(path: Path) -> str:
     ext = path.suffix.lower()
     try:
+        if ext == ".ipynb":
+            return _extract_ipynb(path)
+        if ext in CODE_LANGUAGES:
+            return _extract_code(path)
         if ext in {".md", ".markdown", ".txt", ".json", ".yaml", ".yml", ".log", ".ini"}:
             return _extract_txt(path)
         if ext in {".smi", ".srt"}:

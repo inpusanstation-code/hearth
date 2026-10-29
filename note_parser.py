@@ -4,6 +4,47 @@ import yaml
 from dataclasses import dataclass
 from typing import List, Dict, Any
 
+from document_extractor import code_language, is_code_document
+
+# ---------- 코드 파일: 가져온 라이브러리(import) · 함수·클래스 위치 ----------
+_IMPORT_RES = {
+    "python": [r"^\s*import\s+([\w\.]+(?:\s*,\s*[\w\.]+)*)", r"^\s*from\s+([\w\.]+)\s+import\b"],
+    "js": [r"\bimport\s+(?:[^'\"]*?\s+from\s+)?['\"]([^'\"]+)['\"]", r"\brequire\(\s*['\"]([^'\"]+)['\"]\s*\)",
+           r"\bimport\(\s*['\"]([^'\"]+)['\"]\s*\)"],
+    "jvm": [r"^\s*import\s+(?:static\s+)?([\w\.\*]+)"],
+    "c": [r"^\s*#\s*include\s*[<\"]([^>\"]+)[>\"]"],
+    "go": [r"^\s*import\s+(?:\w+\s+)?\"([^\"]+)\"", r"^\s+(?:\w+\s+)?\"([^\"]+)\"\s*$"],
+    "rust": [r"^\s*(?:pub\s+)?use\s+([\w:]+)", r"^\s*extern\s+crate\s+(\w+)"],
+    "csharp": [r"^\s*using\s+(?:static\s+)?([\w\.]+)\s*;"],
+    "php": [r"^\s*use\s+([\w\\\\]+)", r"\b(?:require|include)(?:_once)?\s*\(?\s*['\"]([^'\"]+)['\"]"],
+    "ruby": [r"^\s*require(?:_relative)?\s+['\"]([^'\"]+)['\"]"],
+}
+_IMPORT_GROUP = {"python": "python", "javascript": "js", "typescript": "js", "vue": "js", "svelte": "js",
+                 "java": "jvm", "kotlin": "jvm", "scala": "jvm", "groovy": "jvm", "c": "c", "cpp": "c", "objectivec": "c",
+                 "go": "go", "rust": "rust", "csharp": "csharp", "php": "php", "ruby": "ruby"}
+# 함수·클래스 정의 줄(대부분의 언어) / C·자바식 메서드 머리
+_DEF_LINE = re.compile(r"^(\s*)(?:export\s+)?(?:default\s+)?(?:(?:public|private|protected|internal|static|final|abstract|async|override|"
+                       r"virtual|inline|sealed|open|suspend|pub(?:\(crate\))?)\s+)*(def|class|function|func|fn|interface|struct|enum|"
+                       r"trait|impl|module|object|namespace|record)\s+([A-Za-z_$][\w$]*)")
+_CLIKE_METHOD = re.compile(r"^(\s*)[\w:<>\[\],\*&\s]*?[\w>\]\*&]\s+\**([A-Za-z_]\w*)\s*\([^;{}]*\)\s*(?:const\s*)?(?:->\s*[\w:<>\s]+)?\{?\s*$")
+_NOT_DEF = {"if", "for", "while", "switch", "return", "catch", "else", "do", "sizeof", "new", "elif", "with", "foreach"}
+
+
+def extract_imports(lang: str, text: str) -> List[str]:
+    """그 파일이 가져다 쓰는 라이브러리·모듈 이름들(앞쪽 400줄만 본다 — 가져오기는 대개 위에 있다)"""
+    group = _IMPORT_GROUP.get(lang)
+    if not group:
+        return []
+    head = "\n".join(text.splitlines()[:400])
+    found: List[str] = []
+    for pat in _IMPORT_RES[group]:
+        for m in re.finditer(pat, head, re.MULTILINE):
+            for name in re.split(r"\s*,\s*", m.group(1)):
+                name = name.strip().strip(";")
+                if name and name not in found and len(name) < 120:
+                    found.append(name)
+    return found[:80]
+
 
 @dataclass
 class NoteChunk:
@@ -22,7 +63,7 @@ class NoteParser:
       600자 안쪽(검색 모델 e5가 읽는 256토큰 ≈ 680자 — 예전 800자 조각은 96%가 뒷부분이 잘려 검색에 안 쓰였다),
       PDF는 페이지 경계를 넘어 문단을 이어 붙이고, 페이지마다 되풀이되는 머리말·쪽 번호를 빼고, 짧은 조각은 이웃과 합친다
     """
-    CHUNKER_VERSION = 2   # 바꾸면 rag_engine.embed_signature가 달라져 전체 재색인
+    CHUNKER_VERSION = 3   # 바꾸면 rag_engine.embed_signature가 달라져 전체 재색인 (3: 코드 파일 함수 단위·가져온 라이브러리)
     PAGE_HEADING = re.compile(r"^##\s*\[페이지\s*(\d+)\s*/\s*\d+\]\s*$", re.MULTILINE)
     PAGE_NUMBER_LINE = re.compile(r"^\s*(?:[-–—]?\s*\d{1,4}\s*[-–—]?|(?:page|p\.)\s*\d+(?:\s*(?:of|/)\s*\d+)?|\d+\s*/\s*\d+)\s*$", re.IGNORECASE)
     SENTENCE_END = re.compile(r"(?<=[.!?。…])\s+|(?<=[다요죠음함임]\.)\s*")
@@ -37,6 +78,18 @@ class NoteParser:
 
     def extract_note_metadata(self, file_name: str, raw_content: str) -> Dict[str, Any]:
         raw_content = re.sub(r"[\ud800-\udfff]", "", raw_content or "")
+        if is_code_document(file_name):
+            # 코드: '#include'·'# 주석'을 태그로, 머리말로 읽지 않는다. 태그 = 언어, 가져온 라이브러리는 따로
+            lang = code_language(file_name)
+            return {
+                "title": file_name,
+                "tags": [lang] if lang else [],
+                "wikilinks": [],
+                "frontmatter": {},
+                "imports": extract_imports(lang, raw_content),
+                "language": lang,
+                "body_preview": re.sub(r"\s+", " ", raw_content[:600]).strip()[:180],
+            }
         frontmatter, body = self._extract_frontmatter(raw_content)
         scan_body = body[:50000]
         wikilinks = sorted(list(set(self.WIKILINK_PATTERN.findall(scan_body))))
@@ -85,6 +138,9 @@ class NoteParser:
             "title": info["title"],
         }
 
+        if info.get("language") or is_code_document(file_name):
+            return self._parse_code(file_id, rel_path or file_name, raw_content, base_metadata, info)
+
         # 이 문서의 조각 머리([태그]·[문서|섹션]) 몫을 뺀 본문 토큰 예산 — 제목이 긴 문서는 머리만 수십 토큰이다
         head = (f"passage: [태그: {', '.join(all_tags)}]\n" if all_tags else "passage: ") + f"[문서: {info['title']} | 섹션: 페이지 999–999 · 본문]\n"
         self._budget = max(110, self.MODEL_TOKENS - 18 - self._cost(head))   # 18: 단위를 이을 때 줄바꿈 등이 더하는 토큰 여유
@@ -124,6 +180,104 @@ class NoteParser:
                 enriched_text = f"[태그: {', '.join(all_tags)}]\n" + enriched_text
             chunks.append(NoteChunk(chunk_id=chunk_id, text=enriched_text, metadata=meta))
 
+        return chunks
+
+    # ---------- 코드 조각 ----------
+    def _code_head(self, rel_path: str, lang: str, imports: List[str], where: str) -> str:
+        head = f"[코드: {rel_path} · {lang}]\n"
+        if imports:
+            shown = ", ".join(imports[:12]) + (" …" if len(imports) > 12 else "")
+            head += f"[가져온 것: {shown}]\n"
+        return head + f"[위치: {where}]\n"
+
+    def _parse_code(self, file_id: str, rel_path: str, text: str, base: Dict[str, Any], info: Dict[str, Any]) -> List[NoteChunk]:
+        """함수·클래스 경계를 따라 토큰 예산 안쪽으로. 조각마다 [코드: 경로 · 언어][가져온 것][위치: class A > def b]"""
+        lang = info.get("language", "")
+        imports = info.get("imports", [])
+        self._budget = max(110, self.MODEL_TOKENS - 18 - self._cost("passage: " + self._code_head(rel_path, lang, imports, "class SomeLongName > def some_method_name")))
+        lines = text.splitlines()
+        # 줄마다 그 줄에서 열린 정의 경로(들여쓰기로 겹침을 따진다)
+        stack: List[tuple] = []   # (들여쓰기, 이름)
+        def_at: Dict[int, str] = {}
+        path_at: List[str] = []
+        for i, ln in enumerate(lines):
+            m = _DEF_LINE.match(ln)
+            name = None
+            if m:
+                ind, kind, nm = len(m.group(1).expandtabs(4)), m.group(2), m.group(3)
+                name = f"{kind} {nm}"
+            else:
+                m2 = _CLIKE_METHOD.match(ln) if lang not in ("python", "yaml", "json", "ini", "toml", "xml", "sql") else None
+                if m2 and m2.group(2) not in _NOT_DEF:
+                    ind, name = len(m2.group(1).expandtabs(4)), m2.group(2) + "()"
+            if name:
+                while stack and stack[-1][0] >= ind:
+                    stack.pop()
+                stack.append((ind, name))
+                def_at[i] = " > ".join(n for _, n in stack)
+            path_at.append(" > ".join(n for _, n in stack) if stack else "")
+        # 단위: 빈 줄로 나뉜 덩어리, 정의 줄에서도 새로 시작
+        units, cur = [], None
+        for i, ln in enumerate(lines):
+            if not ln.strip():
+                if cur:
+                    units.append(cur)
+                    cur = None
+                continue
+            if cur and i in def_at:
+                units.append(cur)
+                cur = None
+            if cur is None:
+                cur = [i, i]
+            cur[1] = i
+        if cur:
+            units.append(cur)
+        cost = lambda a, b: self._cost("\n".join(lines[a:b + 1]))
+        sized = []
+        for a, b in units:
+            c = cost(a, b)
+            if c <= self._budget:
+                sized.append((a, b, c))
+                continue
+            start = a   # 너무 긴 덩어리는 줄 단위로 예산만큼
+            while start <= b:
+                end, acc = start, 0
+                while end <= b:
+                    lc = self._cost(lines[end]) + 1
+                    if acc and acc + lc > self._budget:
+                        break
+                    acc += lc
+                    end += 1
+                sized.append((start, end - 1, acc))
+                start = end
+        # 묶기: 예산 안에서, 반쯤 찼으면 새 정의에서 끊는다(조각이 함수 단위로 맞게)
+        pieces, cur = [], None
+        for a, b, c in sized:
+            if cur is None:
+                cur = [a, b, c]
+            elif cur[2] + c <= self._budget and not (a in def_at and cur[2] >= self._budget * 0.45):
+                cur[1], cur[2] = b, cur[2] + c
+            else:
+                pieces.append(tuple(cur))
+                cur = [a, b, c]
+        if cur:
+            pieces.append(tuple(cur))
+
+        chunks: List[NoteChunk] = []
+        imports_str = ", ".join(imports)[:1000]
+        for idx, (a, b, _) in enumerate(pieces):
+            body = "\n".join(lines[a:b + 1]).strip("\n")
+            if not body.strip():
+                continue
+            inner = [def_at[i] for i in range(a, b + 1) if i in def_at]
+            where = path_at[a] or (inner[0] if inner else "파일 앞부분")
+            if len(inner) > 1:
+                where += " · " + ", ".join(x.split(" > ")[-1] for x in inner[1:4]) + (" …" if len(inner) > 4 else "")
+            where = f"{where} (줄 {a + 1}–{b + 1})"
+            meta = dict(base)
+            meta.update({"header_path": where, "clean_snippet": body[:240], "imports": imports_str, "language": lang,
+                         "line_start": a + 1, "line_end": b + 1})
+            chunks.append(NoteChunk(chunk_id=f"{file_id}::c{idx}", text=self._code_head(rel_path, lang, imports, where) + body, metadata=meta))
         return chunks
 
     def _extract_frontmatter(self, content: str):
