@@ -5,6 +5,7 @@ ChromaDB와 함께 깔리는 onnxruntime·tokenizers만 쓴다(torch 없음). �
 - 256토큰에서 자른다: 이 볼트(조각 평균 약 350토큰)에서 512와 찾는 정확도는 같고 3배 빠르다(초당 약 30조각).
 - 길이가 비슷한 글끼리 8개씩 묶어 돌린다(빈칸 채우기 낭비가 적다).
 """
+import os
 import threading
 
 import numpy as np
@@ -29,6 +30,8 @@ class _E5:
         self.tok.enable_padding(pad_id=1, pad_token="<pad>")
         so = ort.SessionOptions()
         so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        # CPU 코어 절반만 — 색인하는 동안에도 화면·문서 열기가 굼뜨지 않게(코어 수가 적은 PC에서 특히)
+        so.intra_op_num_threads = max(1, (os.cpu_count() or 2) // 2)
         self.sess = ort.InferenceSession(str(d / "model_quantized.onnx"), so, providers=["CPUExecutionProvider"])
         self.inputs = {i.name for i in self.sess.get_inputs()}
 

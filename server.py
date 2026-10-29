@@ -158,7 +158,7 @@ def scheduled_sync_job(force_full: bool = False):
                 scheduler.add_job(
                     scheduled_sync_job,
                     "date",
-                    run_date=datetime.now() + timedelta(seconds=2),
+                    run_date=datetime.now() + timedelta(seconds=0.3),   # 예전 2초 쉼은 600여 개 문서에서 2분 넘게 그냥 기다렸다
                     id="progressive_batch_sync_job",
                     replace_existing=True,
                 )
@@ -275,6 +275,8 @@ def get_status():
         "ai_local": llm.is_local(settings.llm_config()),
         "model": {**model_setup.STATE, "needed": _needs_local_model(settings), "ready": model_setup.model_ready()},
         "mobile_index": {**EXPORT_STATE, "target": str(mobile_index_path(settings))},
+        # 지금 뒤에서 하는 일(화면 위쪽 진행 표시): 색인하려고 읽는 문서, 사용자가 열어 글을 뽑는 중인 문서
+        "work": {"indexing_file": sync_manager.current_file, "opening_file": sync_manager.fg_worker.current},
         "keys": keystore.status(),
         "keyring": keystore.available(),
         "default_system_prompt": prompts.DEFAULT_RAG_SYSTEM,
@@ -369,18 +371,11 @@ def get_note_detail(path: str = Query(..., description="노트 상대 경로 또
 
     chunks = rag_engine.get_chunks_for_file(detail["file_id"])
     if not chunks and detail.get("content"):
-        on_demand_ev = SyncedFileEvent(
-            file_id=detail["file_id"],
-            file_name=detail["file_name"],
-            action="upsert",
-            content=detail["content"],
-            provider="local_vault",
-            rel_path=detail["rel_path"],
-        )
-        _apply_events([on_demand_ev])
-        if not (_needs_local_model(settings) and not model_setup.model_ready()):   # 모델이 없으면 '다시 색인할 것'으로 남겨 둔다
-            sync_manager.sync_single_local_file(detail["rel_path"], settings)
-        chunks = rag_engine.get_chunks_for_file(detail["file_id"])
+        # 아직 색인 전인 문서: 예전엔 여기서 바로 색인(임베딩)까지 끝낸 뒤에야 보여 줘서, 새 PC에선 문서 하나 여는 데
+        # 수십 초씩 걸렸다. 이제 글은 바로 보여 주고, 색인은 뒤의 대기열 맨 앞에 넣는다
+        sync_manager.priority.add(detail["rel_path"])
+        request_sync(False)
+        detail["indexing_pending"] = True
     detail["chunks"] = chunks
     return detail
 

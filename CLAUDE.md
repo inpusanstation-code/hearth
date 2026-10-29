@@ -39,6 +39,19 @@
 - 새 PC 시험: 작업 폴더 복사본 + 빈 HOME(`USERPROFILE`/`HOME`을 빈 폴더로)으로 `hearth_setup.py --server-only --port 88xx`.
   설정 API(`POST /api/settings`)는 **설정 전체**를 받는다 — 시험할 때 한 칸만 보내면 나머지(볼트 경로 등)가 기본값으로 돌아간다.
 
+## 새 PC에서 문서가 안 열리던 문제 (2026-10-29)
+- 원인: 새 PC엔 추출 캐시(`data/extracted_cache`)가 없어 백그라운드 색인이 PDF·HWP 수백 개의 글을 처음 뽑는다. 글 뽑기(pypdf 등)는 순수 파이썬이라
+  GIL을 붙잡아 문서 열기·상태 확인·창 닫기가 줄줄이 기다렸고, 문서 열기는 그 문서를 그 자리에서 임베딩까지 한 뒤에야 보여 줬다(문서 하나 5~10초+, 느린 PC면 수십 초).
+  사용자 PC는 캐시가 있어 잘 됐다 — **새 PC 시험은 늘 빈 data로**.
+- **글 뽑기는 별도 프로세스**(`extract_worker.py`, `sync_manager.read_doc`): stdin/stdout 한 줄 JSON, 문서 열기(fg, 120초)와 색인(bg, 300초)을 나눔,
+  시간 초과면 그 프로세스만 죽이고 다음에 새로. 앱이 꺼지면 stdin이 닫혀 스스로 끝난다(창 닫고 2.4초에 모두 종료 확인). 가벼운 글 파일(`CHEAP`)·이미 뽑은 문서는 바로 읽는다.
+  pythonw에서 띄울 땐 같은 폴더의 python.exe + CREATE_NO_WINDOW.
+- 문서 열기(`/api/notes/detail`)는 색인을 기다리지 않는다: 글만 보여 주고 `sync_manager.priority`(대기열 맨 앞)에 넣어 `request_sync`. 청크 칸엔 "⏳ 아직 색인 전".
+  0.25초 넘으면 노트 화면에 "문서를 읽는 중…"(`showNoteLoading`). 새 PC에서 처음 여는 문서 0.4~3.4초(PDF는 글 뽑기 시간).
+- `list_local_notes`는 10초 기억(`_notes_cache`, 쓰기·지우기·색인 뒤 비움) — 문서 열 때마다 600여 개 파일을 다시 훑었다(0.5~2.7초).
+- 색인 묶음 사이 2초 쉼 → 0.3초. 임베딩(onnxruntime)은 CPU 코어 절반만(`intra_op_num_threads`) — 색인 중에도 화면이 굼뜨지 않게.
+- 진행 표시: 탭 줄 오른쪽 `#topWorkPill`(색인 n/N · 남은 시간(최근 2분 속도) · 문서 여는 중), 리본 동기화 아이콘이 돈다. `/api/status`의 `work`(indexing_file, opening_file).
+
 ## 찾기 보강 (2026-10-28, LangChain 등 프레임워크 대신 개념만 들여옴)
 - **한국어 임베딩 `local_ko`(새 설치 기본)**: Xenova/multilingual-e5-small 양자화 ONNX(리비전 고정, 135MB, `~/.cache/hearth/`)를
   `embedder.py`가 onnxruntime·tokenizers로 직접 돌린다(torch 없음). 문서 "passage: ", 질문 "query: ", 256토큰에서 자름(512와 정확도 같고 3배 빠름).

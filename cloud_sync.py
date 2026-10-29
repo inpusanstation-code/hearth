@@ -7,7 +7,8 @@ from typing import List, Dict, Any, Optional
 from dataclasses import dataclass
 from datetime import datetime
 
-from config import DATA_DIR, VAULT_CACHE_DIR, SYNC_STATE_FILE, load_settings, get_active_local_vault_dir, AppSettings
+from config import DATA_DIR, LOGS_DIR, VAULT_CACHE_DIR, SYNC_STATE_FILE, load_settings, get_active_local_vault_dir, AppSettings
+from extract_worker import CHEAP as CHEAP_EXTS, ExtractWorker
 from note_parser import NoteParser
 from document_extractor import (
     configure_extraction_cache,
@@ -79,6 +80,12 @@ class CloudSyncManager:
         self.pending_local_count: int = 0
         self.total_local_count: int = 0
         self._note_meta_cache: Dict[str, Any] = {}
+        self._notes_cache = None          # (시각, 볼트·소스, 목록) — 문서 열기·상태 확인마다 600여 개 파일을 다시 훑지 않게(10초)
+        self.priority: set = set()        # 사용자가 연 문서 — 색인 대기열 맨 앞으로
+        self.current_file = ""            # 지금 색인하려고 읽는 문서(화면 진행 표시)
+        # 문서 글 뽑기는 별도 프로세스에서(extract_worker.py): 문서 열기(fg)와 백그라운드 색인(bg)을 나눈다
+        self.fg_worker = ExtractWorker("fg", DATA_DIR / "extracted_cache", LOGS_DIR)
+        self.bg_worker = ExtractWorker("bg", DATA_DIR / "extracted_cache", LOGS_DIR)
         settings = load_settings()
         self._source_roots: Dict[str, Path] = {}
         self.refresh_sources(settings)
@@ -190,11 +197,32 @@ class CloudSyncManager:
                     encoding="utf-8",
                 )
 
+    def read_doc(self, path: Path, fg: bool = False) -> str:
+        """문서의 글. 가벼운 글 파일·이미 뽑아 둔 문서는 바로, 그 밖(PDF·HWP·DOCX…)은 작업 프로세스에서 뽑는다.
+        실패하면(시간 초과 등) 오류 안내 글을 돌려준다 — 같은 문서를 계속 다시 뽑으며 색인이 멈추지 않게"""
+        p = Path(path)
+        if p.suffix.lower() in CHEAP_EXTS:
+            return read_document_content(p)
+        cached = peek_cached_document_content(p)
+        if cached is not None:
+            return cached
+        try:
+            return (self.fg_worker if fg else self.bg_worker).extract(p, timeout=120 if fg else 300)
+        except Exception as e:
+            print(f"[Extract] {p.name}: {e}")
+            return f"---\ntitle: \"{p.stem}\"\n---\n\n⚠️ **`{p.name}` 문서에서 글을 뽑지 못했습니다.** {e}\n"
+
+    def invalidate_notes(self) -> None:
+        self._notes_cache = None
+
     # ---------- 추가 자료 소스(읽기 전용) ----------
     def refresh_sources(self, settings: Optional[AppSettings] = None) -> Dict[str, Path]:
         """켜 둔 추가 소스의 이름 → 폴더. 설정을 바꿀 때·목록·색인 때마다 다시 읽는다"""
         settings = settings or load_settings()
-        self._source_roots = {s["name"]: Path(s["path"]).expanduser() for s in extra_sources(settings) if s["enabled"]}
+        roots = {s["name"]: Path(s["path"]).expanduser() for s in extra_sources(settings) if s["enabled"]}
+        if roots != getattr(self, "_source_roots", None):
+            self._notes_cache = None
+        self._source_roots = roots
         return self._source_roots
 
     def _roots(self, settings: Optional[AppSettings] = None):
@@ -353,12 +381,17 @@ class CloudSyncManager:
                 pending_candidates.append((prio, stat.st_size, doc_path, rel_posix, rel_id, mtime))
 
         self.total_local_count = len(all_disk_mtimes)
-        pending_candidates.sort(key=lambda item: (item[0], item[1]))
+        # 사용자가 열어 본(아직 색인 안 된) 문서를 맨 앞으로
+        pending_paths = {c[3] for c in pending_candidates}
+        self.priority &= pending_paths
+        pending_candidates.sort(key=lambda item: (item[3] not in self.priority, item[0], item[1]))
         batch_items = pending_candidates[:max_batch_files]
         self.pending_local_count = max(0, len(pending_candidates) - len(batch_items))
 
         for _, _, doc_path, rel_posix, rel_id, mtime in batch_items:
-            content = read_document_content(doc_path)
+            self.current_file = rel_posix
+            content = self.read_doc(doc_path)
+            self.priority.discard(rel_posix)
             events.append(
                 SyncedFileEvent(
                     file_id=rel_id,
@@ -371,6 +404,9 @@ class CloudSyncManager:
             )
             updated_mtimes[rel_id] = mtime
             time.sleep(0.005)
+        self.current_file = ""
+        if events or batch_items:
+            self._notes_cache = None
 
         # 삭제된 파일 감지
         for old_id in list(prev_mtimes.keys()):
@@ -400,7 +436,7 @@ class CloudSyncManager:
         rel_id = self._file_id(rel_posix)
         mtime = target.stat().st_mtime
         local_mtimes = self.state.setdefault("local_mtimes", {})
-        content = read_document_content(target)
+        content = self.read_doc(target)
         if rel_id in local_mtimes and local_mtimes[rel_id] >= mtime:
             return None
         local_mtimes[rel_id] = mtime
@@ -486,7 +522,7 @@ class CloudSyncManager:
                     raw_bytes = fh.getvalue()
                     cache_file = VAULT_CACHE_DIR / f["name"]
                     cache_file.write_bytes(raw_bytes)
-                    content = read_document_content(cache_file)
+                    content = self.read_doc(cache_file)
                     events.append(
                         SyncedFileEvent(
                             file_id=fid,
@@ -564,7 +600,7 @@ class CloudSyncManager:
                         dl_resp = requests.get(item["@microsoft.graph.downloadUrl"], timeout=15)
                         cache_file = VAULT_CACHE_DIR / name
                         cache_file.write_bytes(dl_resp.content)
-                        content = read_document_content(cache_file)
+                        content = self.read_doc(cache_file)
                         onedrive_mtimes[fid] = mtime
                         events.append(
                             SyncedFileEvent(
@@ -608,6 +644,9 @@ class CloudSyncManager:
         """현재 활성화된 로컬 볼트의 지원 문서(.md, .txt, .docx, .hwp, .xlsx, .pdf, .epub, .mobi 등) 목록 및 메타데이터 반환"""
         if settings is None:
             settings = load_settings()
+        key = (str(get_active_local_vault_dir(settings)), tuple(sorted((k, str(v)) for k, v in self.refresh_sources(settings).items())))
+        if self._notes_cache and self._notes_cache[1] == key and time.time() - self._notes_cache[0] < 10:
+            return list(self._notes_cache[2])
         notes: List[Dict[str, Any]] = []
         files = []
         for prefix, root, name in self._roots(settings):
@@ -672,7 +711,9 @@ class CloudSyncManager:
                     "modified_at": datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M"),
                 }
             )
-        return _merge_companions(notes)
+        notes = _merge_companions(notes)
+        self._notes_cache = (time.time(), key, notes)
+        return list(notes)
 
     def get_note_detail(self, rel_path: str, settings: Optional[AppSettings] = None) -> Dict[str, Any]:
         """단일 문서/노트의 전체 원문(또는 추출된 마크다운), 메타데이터, 백링크 조회"""
@@ -701,7 +742,7 @@ class CloudSyncManager:
                 raise FileNotFoundError(f"노트를 찾을 수 없습니다: {rel_path}")
 
         rel_posix = self._rel_of(target, vault_dir)
-        content = read_document_content(target)
+        content = self.read_doc(target, fg=True)
         meta = self.parser.extract_note_metadata(target.name, content)
         stat = target.stat()
 
@@ -862,6 +903,7 @@ class CloudSyncManager:
 
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
+        self._notes_cache = None
         extracted_content = read_document_content(target)
 
         rel_id = f"local::{new_rel_posix}"
@@ -899,9 +941,10 @@ class CloudSyncManager:
         target = self._resolve_safe_note_path(rel_path, vault_dir)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(raw_bytes)
+        self._notes_cache = None
 
         new_rel_posix = target.relative_to(vault_dir).as_posix()
-        extracted_content = read_document_content(target)
+        extracted_content = self.read_doc(target, fg=True)
         meta = self.parser.extract_note_metadata(target.name, extracted_content)
 
         rel_id = f"local::{new_rel_posix}"
@@ -951,6 +994,7 @@ class CloudSyncManager:
         rel_id = f"local::{rel_posix}"
         file_name = target.name
         _move_to_trash(target)   # 영구 삭제하지 않고 Windows 휴지통으로(되살릴 수 있게)
+        self._notes_cache = None
 
         local_mtimes = self.state.get("local_mtimes", {})
         local_mtimes.pop(rel_id, None)
