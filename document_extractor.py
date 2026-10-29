@@ -160,8 +160,7 @@ def _clean_extracted_text(text: str) -> str:
     text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]", "", text)
     text = re.sub(r"\n{4,}", "\n\n\n", text)
     text = text.strip()
-    if len(text) > 300_000:
-        text = text[:300_000] + "\n\n...(대용량 문서 본문 일부 생략)..."
+    # 예전엔 30만 자에서 잘랐다 — 긴 문서의 뒷부분이 검색에서 빠지면 RAG 의미가 없다(사용자 지적). 이제 다 읽는다
     return text
 
 
@@ -610,8 +609,6 @@ def _extract_xlsx(path: Path) -> str:
             ws = wb[sheet_name]
             rows: List[List[str]] = []
             for row_idx, row in enumerate(ws.iter_rows(values_only=True)):
-                if row_idx >= 10000:   # 예전 2,000행 — 큰 표의 뒷부분이 빠졌다
-                    break
                 str_row = [
                     "" if cell is None else str(cell).strip()
                     for cell in row[:40]
@@ -687,9 +684,9 @@ def _pdf_pages_pypdf(path: Path, max_pages: int):
         yield total, i, txt
 
 
-def _extract_pdf(path: Path, max_pages: int = 300, max_chars: int = 400000) -> str:
+def _extract_pdf(path: Path, max_pages: int = 1_000_000, max_chars: int = 1_000_000_000) -> str:
     """쪽마다 '## [페이지 n / 전체]' 제목을 붙인다(조각 나누기가 쪽 경계·머리말을 다룬다 — note_parser).
-    예전 한도(50쪽·8만 자)는 긴 PDF의 뒷부분을 아예 검색에서 뺐다"""
+    예전 한도(50쪽·8만 자 → 300쪽·40만 자)는 긴 PDF의 뒷부분을 검색에서 뺐다 — 이제 전부 읽는다"""
     page_blocks: List[str] = []
     total_pages = 0
     try:
@@ -1012,7 +1009,10 @@ def _extract_pptx(path: Path) -> str:
 # =====================================================================
 
 # 형식별 추출 판 — 추출 방식이나 한도를 바꾸면 올린다(그 형식의 예전 캐시는 다시 뽑는다)
-EXTRACT_VERSION = {".pdf": 2, ".xlsx": 2, ".xlsm": 2, ".xls": 2}
+EXTRACT_VERSION = {".pdf": 2, ".xlsx": 3, ".xlsm": 3, ".xls": 3}
+# 예전 한도로 잘린 추출본 — 이 표시가 있으면 캐시를 버리고 다시 뽑는다(형식마다 판을 올리면 멀쩡한 것까지 다시 뽑는다)
+_TRUNCATED_MARKS = ("(대용량 문서 본문 일부 생략)", "까지만 추출되었습니다.)")
+CACHE_MAX_BYTES = 64_000_000   # 예전 2MB — 넘는 긴 문서의 추출본은 저장도 못 하고 매번 다시 뽑았다
 
 
 class DocumentExtractionCache:
@@ -1041,7 +1041,7 @@ class DocumentExtractionCache:
         if abs_key in self._mem_cache:
             return True
         disk_path = self._disk_cache_path(abs_key)
-        return bool(disk_path and disk_path.exists() and disk_path.stat().st_size <= 2_000_000)
+        return bool(disk_path and disk_path.exists() and disk_path.stat().st_size <= CACHE_MAX_BYTES)
 
     def peek_cached_text(self, path: Path) -> Optional[str]:
         """추출 작업을 수행하지 않고 메모리/디스크 캐시에 유효한 추출본이 있는지만 즉시 확인합니다."""
@@ -1067,14 +1067,14 @@ class DocumentExtractionCache:
         disk_path = self._disk_cache_path(abs_key)
         if disk_path and disk_path.exists():
             try:
-                if disk_path.stat().st_size > 2_000_000:
+                if disk_path.stat().st_size > CACHE_MAX_BYTES:
                     disk_path.unlink(missing_ok=True)
                     return None
                 payload = json.loads(disk_path.read_text(encoding="utf-8"))
                 if (payload.get("mtime_ns") == mtime_ns and payload.get("size") == size
                         and payload.get("v", 1) == EXTRACT_VERSION.get(ext, 1)):
                     content = payload.get("content", "")
-                    if content:
+                    if content and not any(m in content for m in _TRUNCATED_MARKS):
                         content = re.sub(r"[\ud800-\udfff]", "", content)
                         self._mem_cache[abs_key] = (mtime_ns, size, content)
                         return content

@@ -178,6 +178,7 @@ async def lifespan(_app: FastAPI):
     model_setup.ON_READY = _on_model_ready
     if _needs_local_model(settings):
         model_setup.start_background_download()   # 없으면 뒤에서 받는다(화면 아래 진행률)
+    threading.Thread(target=rag_engine.warm_up, name="search-warm-up", daemon=True).start()
     scheduler.add_job(
         scheduled_sync_job,
         "date",

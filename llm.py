@@ -344,7 +344,8 @@ class LLM:
         body = {
             "model": self.cfg["openai_model"],
             "messages": msgs,
-            "max_tokens": max_tokens,
+            # 프록시 너머가 생각하는 모델(Gemini 등)이면 생각도 한도에 들어가 답이 문장 중간에 잘렸다 — Gemini·OpenRouter처럼 여유를 둔다
+            "max_tokens": max_tokens + 2000,
             "temperature": temperature,
         }
         if want_json:

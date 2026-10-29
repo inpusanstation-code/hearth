@@ -63,7 +63,7 @@ class NoteParser:
       600자 안쪽(검색 모델 e5가 읽는 256토큰 ≈ 680자 — 예전 800자 조각은 96%가 뒷부분이 잘려 검색에 안 쓰였다),
       PDF는 페이지 경계를 넘어 문단을 이어 붙이고, 페이지마다 되풀이되는 머리말·쪽 번호를 빼고, 짧은 조각은 이웃과 합친다
     """
-    CHUNKER_VERSION = 3   # 바꾸면 rag_engine.embed_signature가 달라져 전체 재색인 (3: 코드 파일 함수 단위·가져온 라이브러리)
+    CHUNKER_VERSION = 4   # 바꾸면 rag_engine.embed_signature가 달라져 전체 재색인 (3: 코드 파일 함수 단위·가져온 라이브러리, 4: 긴 문서 한도 없앰 — 글이 같은 조각은 임베딩 캐시로)
     PAGE_HEADING = re.compile(r"^##\s*\[페이지\s*(\d+)\s*/\s*\d+\]\s*$", re.MULTILINE)
     PAGE_NUMBER_LINE = re.compile(r"^\s*(?:[-–—]?\s*\d{1,4}\s*[-–—]?|(?:page|p\.)\s*\d+(?:\s*(?:of|/)\s*\d+)?|\d+\s*/\s*\d+)\s*$", re.IGNORECASE)
     SENTENCE_END = re.compile(r"(?<=[.!?。…])\s+|(?<=[다요죠음함임]\.)\s*")

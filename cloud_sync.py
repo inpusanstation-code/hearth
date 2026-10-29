@@ -1,6 +1,7 @@
 import json
 import io
 import re
+import threading
 import time
 from pathlib import Path
 from typing import List, Dict, Any, Optional
@@ -95,6 +96,10 @@ class CloudSyncManager:
         # 문서 글 뽑기는 별도 프로세스에서(extract_worker.py): 문서 열기(fg)와 백그라운드 색인(bg)을 나눈다
         self.fg_worker = ExtractWorker("fg", DATA_DIR / "extracted_cache", LOGS_DIR)
         self.bg_worker = ExtractWorker("bg", DATA_DIR / "extracted_cache", LOGS_DIR)
+        # 미리 읽기(pf): 지금 묶음을 임베딩하는 동안 다음 묶음의 글을 뽑아 둔다 — 글 뽑기와 임베딩이 겹쳐 돈다
+        self.pf_worker = ExtractWorker("pf", DATA_DIR / "extracted_cache", LOGS_DIR)
+        self._pf_thread: Optional[threading.Thread] = None
+        self._pf_todo: set = set()
         settings = load_settings()
         self._source_roots: Dict[str, Path] = {}
         self.refresh_sources(settings)
@@ -215,11 +220,39 @@ class CloudSyncManager:
         cached = peek_cached_document_content(p)
         if cached is not None:
             return cached
+        if not fg and p in self._pf_todo and self._pf_thread and self._pf_thread.is_alive():
+            # 미리 읽기가 이 문서를 뽑는 중이면 두 번 뽑지 않고 기다린다
+            while self._pf_thread.is_alive() and p in self._pf_todo:
+                self._pf_thread.join(0.2)
+            cached = peek_cached_document_content(p)
+            if cached is not None:
+                return cached
         try:
             return (self.fg_worker if fg else self.bg_worker).extract(p, timeout=120 if fg else 300)
         except Exception as e:
             print(f"[Extract] {p.name}: {e}")
             return f"---\ntitle: \"{p.stem}\"\n---\n\n⚠️ **`{p.name}` 문서에서 글을 뽑지 못했습니다.** {e}\n"
+
+    def _prefetch(self, paths: List[Path]) -> None:
+        """다음 묶음 문서의 글을 미리 뽑아 추출 캐시에 둔다(따로 도는 프로세스라 임베딩과 동시에 된다)"""
+        todo = [p for p in paths if p.suffix.lower() not in CHEAP_EXTS and not is_code_document(p)
+                and not has_cached_document_content(p)]
+        if not todo or (self._pf_thread and self._pf_thread.is_alive()):
+            return
+
+        self._pf_todo = set(todo)
+
+        def run():
+            for p in todo:
+                try:
+                    if peek_cached_document_content(p) is None:
+                        self.pf_worker.extract(p, timeout=300)
+                except Exception as e:
+                    print(f"[Extract 미리 읽기] {p.name}: {e}")
+                self._pf_todo.discard(p)
+
+        self._pf_thread = threading.Thread(target=run, name="extract-prefetch", daemon=True)
+        self._pf_thread.start()
 
     def invalidate_notes(self) -> None:
         self._notes_cache = None
@@ -434,6 +467,7 @@ class CloudSyncManager:
         self.current_file = ""
         if events or batch_items:
             self._notes_cache = None
+        self._prefetch([c[2] for c in pending_candidates[len(batch_items):len(batch_items) + max_batch_files * 2]])
 
         # 삭제된 파일 감지
         for old_id in list(prev_mtimes.keys()):

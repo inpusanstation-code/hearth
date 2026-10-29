@@ -3,7 +3,7 @@
 프롬프트를 고치면 VERSION을 올린다. AI 결과를 캐시할 때는 캐시 키에 VERSION을 넣어
 옛 프롬프트로 만든 결과가 섞이지 않게 한다.
 """
-VERSION = 5
+VERSION = 6
 
 # 설정 화면의 "기본값 복원"도 이 값을 쓴다(/api/status → default_system_prompt)
 DEFAULT_RAG_SYSTEM = (
@@ -72,11 +72,39 @@ def rewrite_user(history_text: str, question: str) -> str:
     return f"[Conversation]\n{history_text}\n\n[Follow-up question]\n{question}"
 
 
+# 찾기 보강 3: 비교·종합 질문을 작은 검색 질문으로 나누기 (v6)
+PLAN_SYSTEM = (
+    "You split a question about personal notes into smaller standalone search queries when it asks about several things at once "
+    "(comparisons, differences, 'each of', summaries across several named items).\n"
+    "Each query must name its own subject explicitly and keep names, file names and terms exactly as written, in the user's language.\n"
+    "Return 2-4 queries. If the question is about a single thing and splitting would not help, return an empty list.\n"
+    'Reply with JSON only: {"queries": ["...", "..."]}'
+)
+
+
+def plan_user(question: str) -> str:
+    return f"[Question]\n{question}"
+
+
+# 찾기 보강 4: 찾은 자료가 약할 때 다르게 표현한 검색어 (v6)
+ALT_SYSTEM = (
+    "A search over personal notes found little for the question below. Write 2-3 different search queries that could find "
+    "the relevant notes: use synonyms, the key nouns only, a more general or more specific term, and the English (or Korean) "
+    "translation of key terms. Keep names exactly as written. Do not answer the question.\n"
+    'Reply with JSON only: {"queries": ["...", "..."]}'
+)
+
+
+def alt_user(question: str) -> str:
+    return f"[Question]\n{question}"
+
+
 # 찾기 보강 2: 찾은 조각을 질문에 맞는 순서로 다시 줄 세우기 (v3)
 RERANK_SYSTEM = (
     "You rank note excerpts by how useful they are for answering the question.\n"
     "Return the ids of the useful excerpts, most useful first. Leave out excerpts that do not help at all.\n"
-    'Reply with JSON only: {"ids": [3, 0, 7]}'
+    "Also say whether the useful excerpts together contain enough to answer the question (enough: true/false).\n"
+    'Reply with JSON only: {"ids": [3, 0, 7], "enough": true}'
 )
 
 

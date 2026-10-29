@@ -1,4 +1,4 @@
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Sequence
 import json
 import re
 import threading
@@ -10,6 +10,7 @@ from openai import OpenAI
 
 import llm
 import model_setup
+import keyword_index
 import prompts
 from config import CHROMA_DB_DIR, AppSettings, load_settings, save_settings
 from note_parser import NoteParser
@@ -36,9 +37,6 @@ def provider_label(settings: AppSettings) -> str:
 
 
 INDEX_INFO_FILE = CHROMA_DB_DIR / "hearth_index.json"
-
-
-MAX_CHUNKS_PER_FILE = 300
 
 
 def embed_signature(settings: AppSettings) -> str:
@@ -107,6 +105,23 @@ class HybridRAGEngine:
                 metadata={"hnsw:space": "cosine"},
             )
 
+    def _get_all(self, include: List[str], page: int = 5000) -> Dict[str, Any]:
+        """모든 조각을 나눠 읽는다 — 한 번에 get()하면 조각이 수만 개일 때 ChromaDB가 'too many SQL variables'로 실패한다
+        (긴 문서 한도를 없앤 뒤 6만 조각에서 검색이 통째로 안 됐다). 결과 모양은 collection.get()과 같다"""
+        out: Dict[str, Any] = {"ids": []}
+        for k in include:
+            out[k] = []
+        with self._lock:
+            total = self.collection.count()
+            for off in range(0, total, page):
+                g = self.collection.get(include=include, limit=page, offset=off)
+                out["ids"].extend(g.get("ids") or [])
+                for k in include:
+                    v = g.get(k)
+                    if v is not None:
+                        out[k].extend(list(v))
+        return out
+
     def get_chunk_count(self) -> int:
         acquired = self._lock.acquire(timeout=0.25)
         if not acquired:
@@ -121,13 +136,45 @@ class HybridRAGEngine:
         finally:
             self._lock.release()
 
+    def _index_embed_name(self) -> str:
+        """지금 색인의 벡터를 만든 임베딩 이름(기록의 '|chunk' 앞부분)"""
+        return (self.index_signature() or "").split("|chunk")[0]
+
+    def _harvest_to_cache(self, where: Optional[Dict[str, Any]] = None) -> int:
+        """지우기 전에 색인의 (글, 벡터)를 임베딩 캐시로 옮긴다 — 다시 색인할 때 글이 같은 조각은 계산하지 않게.
+        지금 설정과 같은 임베딩으로 만든 색인일 때만(다른 모델 벡터를 섞지 않게)"""
+        name = _embed_name(load_settings())
+        if self._index_embed_name() != name:
+            return 0
+        import embed_cache
+        moved = 0
+        try:
+            with self._lock:
+                if where is not None:
+                    g = self.collection.get(where=where, include=["documents", "embeddings"])
+                    embed_cache.put_many(name, g.get("documents") or [], list(g.get("embeddings") if g.get("embeddings") is not None else []))
+                    return len(g.get("ids") or [])
+                total = self.collection.count()
+                for off in range(0, total, 2000):
+                    g = self.collection.get(include=["documents", "embeddings"], limit=2000, offset=off)
+                    embs = g.get("embeddings")
+                    embed_cache.put_many(name, g.get("documents") or [], list(embs if embs is not None else []))
+                    moved += len(g.get("ids") or [])
+        except Exception as e:
+            print(f"[임베딩 캐시] 색인 벡터 옮기기 실패: {e}")
+        return moved
+
     def reset_collection(self):
         with self._lock:
+            n = self._harvest_to_cache()
+            if n:
+                print(f"[임베딩 캐시] 재색인 전에 조각 {n}개의 벡터를 보관")
             try:
                 self.chroma_client.delete_collection("obsidian_vault")
             except Exception:
                 pass
             self.collection = self._get_or_create_collection()
+            keyword_index.clear()
             self._cached_chunk_count = 0
             self._paths = None
             self._vec = None
@@ -139,7 +186,7 @@ class HybridRAGEngine:
             if self._paths is None:
                 paths: Dict[str, int] = {}
                 try:
-                    res = self.collection.get(include=["metadatas"])
+                    res = self._get_all(["metadatas"])
                     for m in res.get("metadatas") or []:
                         rp = (m or {}).get("rel_path")
                         if rp:
@@ -157,7 +204,7 @@ class HybridRAGEngine:
         """정확 검색용: 모든 조각 벡터(길이 1로 맞춤)와 경로별 조각 번호. 색인이 바뀌면 다음 질문 때 다시 읽는다(1~2초)"""
         with self._lock:
             if self._vec is None:
-                g = self.collection.get(include=["embeddings", "metadatas"])
+                g = self._get_all(["embeddings", "metadatas"])
                 embs = g.get("embeddings")
                 E = np.asarray(embs, dtype=np.float32) if embs is not None and len(embs) else np.zeros((0, 1), np.float32)
                 if len(E):
@@ -202,8 +249,10 @@ class HybridRAGEngine:
         if need and not model_setup.model_ready(need):
             return {**base, "answer": "⏳ 검색 모델을 내려받는 중입니다. 다 받은 뒤 다시 해 주세요."}
         q_emb = self._compute_embeddings([question], query=True)
+        if q_emb is None and settings.embedding_provider in ("local", "chromadb_default"):
+            q_emb = self._default_query_embedding(question)
         if q_emb is None:
-            return {**base, "answer": "아이디어 발굴은 한국어 임베딩(설정 → 검색)이나 Ollama·OpenAI 임베딩에서 됩니다."}
+            return {**base, "answer": "질문을 벡터로 바꾸지 못했습니다. 설정 → 검색에서 임베딩을 확인해 주세요."}
         paths = self.scope_paths(scope)
         vc = self._vector_cache()
         idx = np.array([i for p in paths for i in vc["paths"].get(p, [])], dtype=np.int64)
@@ -268,6 +317,20 @@ class HybridRAGEngine:
                 "system": prompts.idea_system(settings.system_prompt),
                 "user": prompts.idea_user("\n\n---\n\n".join(blocks), question, scope_desc)}
 
+    _default_ef = None
+
+    def _default_query_embedding(self, text: str):
+        """예전 기본 임베딩('local' — ChromaDB 기본 all-MiniLM)일 때 질문 벡터. 색인도 이 모델로 만들어졌으니 그대로 비교된다
+        (예전엔 None이라 아이디어 발굴이 '한국어 임베딩에서만 됩니다'로 멈췄다)"""
+        try:
+            if HybridRAGEngine._default_ef is None:
+                from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
+                HybridRAGEngine._default_ef = DefaultEmbeddingFunction()
+            return [list(map(float, HybridRAGEngine._default_ef([text])[0]))]
+        except Exception as e:
+            print(f"[RAG] 기본 임베딩으로 질문을 바꾸지 못함: {e}")
+            return None
+
     def _library_files(self, q_terms: List[set]) -> Dict[str, Any]:
         """질문에 나온 라이브러리 이름(영문)을 가져다 쓰는 코드 파일들 — {"term", "files": {경로: [맞은 import]}}.
         'langchain' → langchain, langchain_core.prompts, langchain_openai … 처럼 이름 앞부분이 같으면 같은 라이브러리로 본다"""
@@ -309,7 +372,8 @@ class HybridRAGEngine:
                 out[cid] = {"chunk_id": cid, "doc": d, "meta": m or {}, "vec_sim": 0.9}
         return out
 
-    def _exact_candidates(self, q, fetch_k: int, q_terms: List[set], settings: AppSettings) -> Dict[str, Dict[str, Any]]:
+    def _exact_candidates(self, q, fetch_k: int, q_terms: List[set], settings: AppSettings,
+                          extra_ids: Sequence[str] = ()) -> Dict[str, Dict[str, Any]]:
         """질문 벡터와 가장 가까운 조각 fetch_k개 + 폴더·파일 이름이 맞는 노트 안에서 가까운 조각(portable_index.search와 같은 규칙)"""
         vc = self._vector_cache()
         ids, E = vc["ids"], vc["E"]
@@ -328,6 +392,15 @@ class HybridRAGEngine:
                     if int(i) not in seen:
                         picked.append(int(i))
                         seen.add(int(i))
+        if extra_ids:   # 키워드 색인에 걸린 조각(벡터 점수는 실제 유사도로)
+            pos = vc.get("pos")
+            if pos is None:
+                pos = vc["pos"] = {cid: i for i, cid in enumerate(ids)}
+            for cid in extra_ids:
+                i = pos.get(cid)
+                if i is not None and i not in seen:
+                    picked.append(i)
+                    seen.add(i)
         sel = [ids[i] for i in picked]
         with self._lock:
             got = self.collection.get(ids=sel, include=["documents", "metadatas"])
@@ -345,63 +418,121 @@ class HybridRAGEngine:
         """모바일용 색인 파일로 내보낸다(portable_index.py 형식)"""
         import portable_index
         with self._lock:
-            res = self.collection.get(include=["embeddings", "documents", "metadatas"])
+            res = self._get_all(["embeddings", "documents", "metadatas"])
         embs = res.get("embeddings")
         if embs is None or len(embs) == 0:
             raise ValueError("색인된 조각이 없어 내보낼 것이 없습니다.")
         return portable_index.write(path, res["ids"], embs, res.get("documents") or [], res.get("metadatas") or [],
                                     self.index_signature() or "", sources)
 
-    def similar_documents(self, rel_path: str, k: int = 15) -> List[Dict[str, Any]]:
-        """이 문서와 내용이 비슷한 문서들 — 이 문서 조각들의 벡터 평균으로 찾는다(그래프 '이 문서 위주로 보기').
-        이 볼트는 [[위키링크]]가 적어 링크만으로는 이웃이 거의 없다.
-        왜 비슷한지도 함께 돌려준다: 두 문서에서 서로 가장 닮은 조각 한 쌍(mine ↔ theirs)과 둘 다에 나오는 말(shared).
-        예전엔 '비슷한 내용 n위'만 보여 줘서 무엇이 비슷한지 알 수 없었다(사용자 지적)."""
-        import numpy as np
+    def _doc_index(self) -> Dict[str, Any]:
+        """문서 단위 색인(그래프 '이 문서 위주로 보기'용, 색인이 바뀌면 _vector_cache와 함께 다시 만든다):
+        - 핵심어: 문서마다 TF-IDF 상위 말 — 그 문서에 자주 나오면서 볼트 전체에선 드문 말(대항해시대·구술시험 같은 것)
+        - 문서 벡터: 조각 벡터 평균
+        - 조각 글: 왜 비슷한지 보여 줄 문단을 고를 때"""
+        vc = self._vector_cache()
+        if "docidx" in vc:
+            return vc["docidx"]
+        import math
+        from collections import Counter
         with self._lock:
-            try:
-                got = self.collection.get(where={"rel_path": rel_path}, include=["embeddings", "documents"])
-                embs = got.get("embeddings")
-                if embs is None or len(embs) == 0:
-                    return []
-                mine_E = np.array(embs, dtype=np.float32)
-                mine_docs = [self._strip_enriched_prefix(d or "") for d in (got.get("documents") or [])]
-                v = mine_E.mean(axis=0)
-                v /= (np.linalg.norm(v) or 1.0)
-                res = self.collection.query(query_embeddings=[v.tolist()], n_results=min(120, max(1, self.collection.count())),
-                                            include=["metadatas", "distances", "embeddings", "documents"])
-            except Exception as e:
-                print(f"[RAG] 비슷한 문서 찾기 실패: {e}")
-                return []
-        settings = load_settings()
-        metas = res.get("metadatas", [[]])[0]
-        dists = res.get("distances", [[]])[0]
-        cand_E = res.get("embeddings", [[]])[0]
-        cand_docs = [self._strip_enriched_prefix(d or "") for d in res.get("documents", [[]])[0]]
-        # 흔한 말 거르기: 찾은 조각들 사이에서 많이 나오는 말일수록 '왜 비슷한지' 설명이 못 된다
-        df: Dict[str, int] = {}
-        for t in cand_docs:
-            for w in _words(t):
-                df[w] = df.get(w, 0) + 1
-        best: Dict[str, Dict[str, Any]] = {}
-        for i, (m, d) in enumerate(zip(metas, dists)):
-            rp = (m or {}).get("rel_path")
-            if not rp or rp == rel_path:
+            g = self._get_all(["documents", "metadatas"])
+        texts: Dict[str, List[str]] = {}
+        counts: Dict[str, Counter] = {}
+        for d, m in zip(g.get("documents") or [], g.get("metadatas") or []):
+            rp = (m or {}).get("rel_path", "")
+            if not rp:
                 continue
-            sim = _calibrate(1.0 - float(d or 0.0), settings)
-            if rp not in best or sim > best[rp]["sim"]:
-                best[rp] = {"rel_path": rp, "title": m.get("title") or rp, "sim": sim, "i": i}
+            body = self._strip_enriched_prefix(d or "")
+            texts.setdefault(rp, []).append(body)
+            c = counts.setdefault(rp, Counter())
+            if len(texts[rp]) == 1:   # 제목 말은 세 번 센다
+                for w in _term_list((m or {}).get("title") or "") * 3:
+                    c[w] += 1
+            c.update(_term_list(body))
+        n = max(1, len(counts))
+        df = Counter(w for c in counts.values() for w in c)
+        max_df = max(4, int(n * 0.06))   # 문서의 6% 넘게 나오는 말은 '공통 주제'가 못 된다
+        vecs: Dict[str, Dict[str, float]] = {}
+        inv: Dict[str, List[tuple]] = {}
+        for rp, c in counts.items():
+            ws = {w: (1 + math.log(tf)) * math.log((n + 1) / (df[w] + 1)) for w, tf in c.items() if 2 <= df[w] <= max_df}
+            top = sorted(ws.items(), key=lambda x: -x[1])[:80]
+            norm = math.sqrt(sum(v * v for _, v in top)) or 1.0
+            vecs[rp] = {w: v / norm for w, v in top}
+            for w, v in vecs[rp].items():
+                inv.setdefault(w, []).append((rp, v))
+        order = [p for p in vc["paths"] if p]
+        E = vc["E"]
+        D = np.zeros((len(order), E.shape[1] if len(E) else 1), np.float32)
+        for i, p in enumerate(order):
+            D[i] = E[vc["paths"][p]].mean(axis=0)
+        D /= np.clip(np.linalg.norm(D, axis=1, keepdims=True), 1e-12, None)
+        tag_df = Counter(t for p in order for t in vc["tags"].get(p, set()))
+        # 흔한 태그(#문서추출·#hwp 같은 자동 태그, 언어 태그)는 '같은 태그' 이유가 못 된다
+        rare_tags = {t for t, c in tag_df.items() if c <= max_df and t not in _LANG_TAGS}
+        vc["docidx"] = {"vecs": vecs, "inv": inv, "texts": texts, "order": order, "rare_tags": rare_tags,
+                        "pos": {p: i for i, p in enumerate(order)}, "D": D}
+        return vc["docidx"]
+
+    def similar_documents(self, rel_path: str, k: int = 15) -> List[Dict[str, Any]]:
+        """이 문서와 연관된 문서들(그래프 '이 문서 위주로 보기').
+        예전엔 조각 벡터 평균 하나로만 찾았는데, 영어 중심 기본 모델(local)에선 한국어 뜻을 거의 못 잡아
+        '영어 문서끼리' 같은 엉뚱한 묶음이 나왔다(사용자 지적). 이제 납득할 수 있는 이유가 있어야 넣는다:
+        - 핵심어가 겹침(TF-IDF: 두 문서 모두에서 비중이 크고 볼트에선 드문 말) — 가장 큰 몫
+        - 같은 태그(언어 태그 말고) / 검색 모델이 보는 내용 유사도(한국어·외부 임베딩일 때 몫을 더 준다)
+        결과마다 이유(reason), 겹치는 핵심어(shared), 그 말이 가장 많이 든 문단 한 쌍(mine ↔ theirs)."""
+        try:
+            di = self._doc_index()
+        except Exception as e:
+            print(f"[RAG] 비슷한 문서 찾기 실패: {e}")
+            return []
+        if rel_path not in di["pos"]:
+            return []
+        vc = self._vector_cache()
+        me = di["vecs"].get(rel_path, {})
+        lex: Dict[str, float] = {}
+        why: Dict[str, List[tuple]] = {}
+        for w, v in me.items():
+            for p, v2 in di["inv"].get(w, []):
+                if p != rel_path:
+                    lex[p] = lex.get(p, 0.0) + v * v2
+                    why.setdefault(p, []).append((v * v2, w))
+        sims = di["D"] @ di["D"][di["pos"][rel_path]]
+        others = np.delete(sims, di["pos"][rel_path]) if len(sims) > 1 else sims
+        lo, hi = (float(np.percentile(others, 50)), float(np.percentile(others, 99.5))) if len(others) else (0.0, 1.0)
+        good_embed = load_settings().embedding_provider not in ("local", "chromadb_default")
+        my_tags = vc["tags"].get(rel_path, set()) & di["rare_tags"]
+        scored = []
+        for p, i in di["pos"].items():
+            if p == rel_path:
+                continue
+            terms = [w for _, w in sorted(why.get(p, []), reverse=True)]
+            l = lex.get(p, 0.0)
+            v = max(0.0, min(1.0, (float(sims[i]) - lo) / ((hi - lo) or 1.0)))
+            tags = sorted(my_tags & vc["tags"].get(p, set()))
+            ok_lex = len(terms) >= 2 and l >= 0.03
+            ok_vec = good_embed and v >= 0.9
+            if not (ok_lex or tags or ok_vec):
+                continue   # 이유를 댈 수 없는 문서는 넣지 않는다
+            score = 0.6 * min(1.0, l / 0.25) + (0.3 if good_embed else 0.15) * v + (0.15 if tags else 0)
+            scored.append((score, p, terms[:6], tags, l, v))
+        scored.sort(key=lambda x: -x[0])
         out = []
-        for x in sorted(best.values(), key=lambda x: -x["sim"])[:k]:
-            theirs = cand_docs[x["i"]]
-            # 이 문서의 조각 중 그 조각과 가장 닮은 것
-            j = int(np.argmax(mine_E @ np.asarray(cand_E[x["i"]], dtype=np.float32))) if len(mine_docs) else 0
-            mine = mine_docs[j] if mine_docs else ""
-            shared = [w for w in _words(mine) & _words(theirs) if df.get(w, 0) <= max(3, len(cand_docs) // 6)]
-            shared.sort(key=lambda w: (not re.match(r"[가-힣]", w), df.get(w, 0), -len(w)))   # 한국어 말 먼저, 드문 말 먼저
-            shared = shared[:6]
-            out.append({"rel_path": x["rel_path"], "title": x["title"], "score": round(x["sim"] * 100, 1),
-                        "shared": shared, "mine": _snip(mine, shared), "theirs": _snip(theirs, shared)})
+        for score, p, terms, tags, l, v in scored[:k]:
+            parts = []
+            if terms and l >= 0.03:
+                parts.append(f"핵심어 {len(why.get(p, []))}개 겹침")
+            if tags:
+                parts.append("같은 태그 " + " ".join("#" + t for t in tags[:3]))
+            if v >= 0.9 and good_embed:
+                parts.append("내용이 비슷함(검색 모델)")
+            shown = terms or tags
+            mine = _best_para(di["texts"].get(rel_path, []), shown)
+            theirs = _best_para(di["texts"].get(p, []), shown)
+            title = p.rsplit("/", 1)[-1]
+            out.append({"rel_path": p, "title": title, "score": round(score * 100, 1), "reason": " · ".join(parts),
+                        "shared": terms, "tags": tags, "mine": _snip(mine, shown), "theirs": _snip(theirs, shown)})
         return out
 
     def get_chunks_for_file(self, file_id: str) -> List[Dict[str, Any]]:
@@ -435,6 +566,7 @@ class HybridRAGEngine:
         for ev in events:
             self.progress["file"] = ev.rel_path or ev.file_name
             if ev.action == "delete":
+                keyword_index.delete_file(ev.file_id)
                 with self._lock:
                     try:
                         self.collection.delete(where={"file_id": ev.file_id})
@@ -452,6 +584,7 @@ class HybridRAGEngine:
                 rel_path=ev.rel_path or ev.file_name,
             )
             if not chunks:
+                keyword_index.delete_file(ev.file_id)
                 with self._lock:
                     try:
                         self.collection.delete(where={"file_id": ev.file_id})
@@ -459,15 +592,13 @@ class HybridRAGEngine:
                         pass
                 continue
 
-            # 파일당 조각 상한(전자책 등): 예전 60개(약 4만 자)는 문서 78개의 뒷부분을 검색에서 뺐다 → 300개(약 18만 자)
-            if len(chunks) > MAX_CHUNKS_PER_FILE:
-                chunks = chunks[:MAX_CHUNKS_PER_FILE]
-
+            # 파일당 조각 상한은 없앴다(예전 300개) — 긴 문서의 뒷부분이 검색에서 빠지면 RAG 의미가 없다(사용자 지적)
             ids = [c.chunk_id for c in chunks]
             documents = [c.text for c in chunks]
             metadatas = [c.metadata for c in chunks]
 
-            embeddings = self._compute_embeddings(documents)
+            self._harvest_to_cache({"file_id": ev.file_id})   # 고친 문서: 바뀌지 않은 문단의 벡터는 그대로 쓴다
+            embeddings = self._embed_passages(documents)
             with self._lock:
                 try:
                     self.collection.delete(where={"file_id": ev.file_id})
@@ -493,6 +624,7 @@ class HybridRAGEngine:
                 except Exception:
                     pass
 
+            keyword_index.add(ev.file_id, ids, documents)
             upserted_files += 1
             total_chunks += len(chunks)
             self.progress["i"] += 1
@@ -505,6 +637,38 @@ class HybridRAGEngine:
             "indexed_chunks": total_chunks,
             "total_db_chunks": self.get_chunk_count(),
         }
+
+    def _embed_passages(self, documents: List[str]):
+        """색인할 조각들의 벡터 — 캐시에 있는 건 꺼내고 없는 것만 계산한다(embed_cache).
+        기본 모델(local)도 여기서 직접 계산해 넘긴다(ChromaDB 안에서 계산하면 캐시에 남길 수 없다; 같은 모델이라 결과는 같다)"""
+        import embed_cache
+        settings = load_settings()
+        name = _embed_name(settings)
+        vecs = embed_cache.get_many(name, documents)
+        todo = [i for i, v in enumerate(vecs) if v is None]
+        self.progress["cached"] = self.progress.get("cached", 0) + len(documents) - len(todo)
+        if todo:
+            texts = [documents[i] for i in todo]
+            if settings.embedding_provider in ("local", "chromadb_default"):
+                new = self._default_passage_embeddings(texts)
+            else:
+                new = self._compute_embeddings(texts)
+            if new is None:
+                return None   # 계산 실패 → 예전처럼 ChromaDB에 맡긴다
+            embed_cache.put_many(name, texts, new)
+            for i, v in zip(todo, new):
+                vecs[i] = v
+        return vecs
+
+    def _default_passage_embeddings(self, texts: List[str]):
+        try:
+            if HybridRAGEngine._default_ef is None:
+                from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
+                HybridRAGEngine._default_ef = DefaultEmbeddingFunction()
+            return [list(map(float, v)) for v in HybridRAGEngine._default_ef(list(texts))]
+        except Exception as e:
+            print(f"[RAG] 기본 임베딩 계산 실패: {e}")
+            return None
 
     def _compute_embeddings(self, texts: List[str], query: bool = False):
         settings = load_settings()
@@ -552,8 +716,10 @@ class HybridRAGEngine:
         tag_filter: Optional[str] = None,
         settings: Optional[AppSettings] = None,
         history: Optional[List[Dict[str, str]]] = None,
+        on_status=None,
     ) -> Dict[str, Any]:
-        """질문에 맞는 노트 조각을 찾는다. AI 답이 필요 없으면(검색 모드·결과 없음·오류) answer까지 채워 돌려준다.
+        """on_status(글): 오래 걸리는 단계(AI로 질문 나누기·다시 찾기 등)를 화면에 알린다.
+        질문에 맞는 노트 조각을 찾는다. AI 답이 필요 없으면(검색 모드·결과 없음·오류) answer까지 채워 돌려준다.
         AI 답이 필요하면 system/user 프롬프트와 top_items를 돌려준다(query·stream_query가 같이 쓴다)."""
         settings = settings or load_settings()
         db_count = self.get_chunk_count()
@@ -572,103 +738,21 @@ class HybridRAGEngine:
             return {**base, "answer": "아직 색인된 노트가 없습니다. 색인이 진행 중이면 화면 맨 아래 줄에 진행 상황이 보입니다. "
                                       "왼쪽 리본의 🔄(동기화)로 다시 시작할 수도 있어요."}
 
+        say = on_status or (lambda _t: None)
         asked = question
         if history and settings.query_rewrite:
+            say("이어지는 질문을 다듬는 중…")
             question = self._rewrite_query(settings, question, history) or question
         if question != asked:
             base["search_query"] = question   # 화면에 "이렇게 찾았어요"로 보여 준다
 
         fetch_k = min(max(top_k * 4, 16) if tag_filter else max(top_k * 3, 12), db_count)
-        q_emb = self._compute_embeddings([question], query=True)
         q_terms = _query_terms(question)
-        if q_emb is not None:
-            # 정확 검색: 모든 조각과 비교한다(11,000조각에 1ms 안팎). ChromaDB의 근사 검색(HNSW)은 한국어 모델처럼 유사도가
-            # 촘촘한 벡터에서 진짜 가까운 조각을 절반쯤 놓쳤다(상위 15개 중 7~10개만 일치). 모바일용 색인 검색과 같은 결과가 된다
-            try:
-                candidates = self._exact_candidates(q_emb[0], fetch_k, q_terms, settings)
-            except Exception as e:
-                return {**base, "answer": f"⚠️ 벡터 검색 중 오류가 발생했습니다: `{e}`\n\n임베딩 모델을 바꿨다면 **볼트 전체 재색인**을 눌러 주세요.",
-                        "llm_error": True}
-        else:
-            try:
-                with self._lock:
-                    if q_emb is not None:
-                        results = self.collection.query(
-                            query_embeddings=q_emb,
-                            n_results=fetch_k,
-                            include=["documents", "metadatas", "distances"],
-                        )
-                    else:
-                        results = self.collection.query(
-                            query_texts=[question],
-                            n_results=fetch_k,
-                            include=["documents", "metadatas", "distances"],
-                        )
-            except Exception as e:
-                return {
-                    **base,
-                    "answer": (
-                        f"⚠️ 벡터 검색 중 임베딩 차원 불일치 또는 오류가 발생했습니다: `{e}`\n\n"
-                        "임베딩 모델을 바꿨다면 **설정 → 볼트 전체 재색인** 버튼을 눌러 벡터 DB를 다시 만들어 주세요."
-                    ),
-                    "llm_error": True,
-                }
-
-            ids = results.get("ids", [[]])[0]
-            docs = results.get("documents", [[]])[0]
-            metas = results.get("metadatas", [[]])[0]
-            dists = results.get("distances", [[]])[0]
-
-            candidates: Dict[str, Dict[str, Any]] = {}
-            for cid, doc, meta, dist in zip(ids, docs, metas, dists):
-                vec_sim = _calibrate(1.0 - float(dist or 0.0), settings)
-                candidates[cid] = {
-                    "chunk_id": cid,
-                    "doc": doc,
-                    "meta": meta or {},
-                    "vec_sim": vec_sim,
-                }
-
-            # 폴더·파일 이름에 질문 단어가 들어 있는 노트는 벡터 검색이 놓쳐도 후보에 넣는다
-            # (예: "번역 DB에는 어떤 자료가 있어?" → '번역 DB/' 폴더 안에서 다시 찾는다)
-            q_terms = _query_terms(question)
-            matched_paths = self._paths_matching(q_terms)
-            if matched_paths:
-                n_in_paths = sum(self._path_index().get(rp, 0) for rp in matched_paths)
-                try:
-                    with self._lock:
-                        kw = dict(n_results=max(1, min(fetch_k * 2, n_in_paths)),
-                                  where={"rel_path": {"$in": matched_paths}},
-                                  include=["documents", "metadatas", "distances"])
-                        pres = (self.collection.query(query_embeddings=q_emb, **kw) if q_emb is not None
-                                else self.collection.query(query_texts=[question], **kw))
-                    for cid, doc, meta, dist in zip(pres.get("ids", [[]])[0], pres.get("documents", [[]])[0],
-                                                    pres.get("metadatas", [[]])[0], pres.get("distances", [[]])[0]):
-                        if cid not in candidates:
-                            candidates[cid] = {"chunk_id": cid, "doc": doc, "meta": meta or {},
-                                               "vec_sim": _calibrate(1.0 - float(dist or 0.0), settings)}
-                except Exception as e:
-                    print(f"[RAG] 경로 검색 실패(무시하고 계속): {e}")
-
-        # 하이브리드 검색: 소규모/중규모 볼트에서 키워드 매칭 누락 방지를 위해 전체 청크 어휘 스캔 병합
-        if db_count <= 2000:
-            try:
-                with self._lock:
-                    all_res = self.collection.get(include=["documents", "metadatas"])
-                for cid, doc, meta in zip(
-                    all_res.get("ids") or [],
-                    all_res.get("documents") or [],
-                    all_res.get("metadatas") or [],
-                ):
-                    if cid not in candidates:
-                        candidates[cid] = {
-                            "chunk_id": cid,
-                            "doc": doc,
-                            "meta": meta or {},
-                            "vec_sim": 0.25,
-                        }
-            except Exception:
-                pass
+        try:
+            candidates, kw_rank = self._gather(question, q_terms, fetch_k, settings)
+        except Exception as e:
+            return {**base, "answer": f"⚠️ 벡터 검색 중 오류가 발생했습니다: `{e}`\n\n임베딩 모델을 바꿨다면 **볼트 전체 재색인**을 눌러 주세요.",
+                    "llm_error": True}
 
         # 점수 매기기는 모바일용 색인 검색(portable_index.py)과 같은 함수 — 데스크톱과 결과가 같게
         # 코드 질문: "langchain을 import한 코드들이 어디에 썼나" → 그 라이브러리를 쓰는 파일마다 사용 부분을 고루 모은다
@@ -691,15 +775,59 @@ class HybridRAGEngine:
                 base["search_query"] = (base.get("search_query") or question) + f" — '{lib['term']}'을(를) 쓰는 파일 {n_all}개에서"
                 q_terms = q_terms + [{lib["term"]}]
 
-        scored_items = score_candidates(question, candidates, tag_filter, q_terms)
+        smart = mode == "rag" and settings.smart_search and not lib_note
+        # 비교·종합 질문("A와 B 차이", "여러 문서 종합")은 작은 질문으로 나눠 따로 찾는다 — 한 번 찾으면 한쪽 자료만 올라온다
+        if smart and _MULTI_HINT.search(question or ""):
+            say("여러 가지를 묻는 질문인지 살펴보는 중…")
+        subs = self._plan_subqueries(settings, question) if smart else []
         clean_tag_filter = (tag_filter or "").strip().lstrip("#").lower()
         top_items = None
-        if mode == "rag" and self._rerank_on(settings) and not lib_note:   # 라이브러리 정리는 고루 봐야 해서 순위 다시 매기기로 줄이지 않는다
-            top_items = self._rerank(settings, question, _pick_diverse(scored_items, max(top_k * 3, 12), q_terms), top_k)
+        if subs:
+            say("질문을 나눠 찾는 중: " + " · ".join(subs))
+            top_items = self._retrieve_parts(subs, top_k, fetch_k, tag_filter, settings)
+            if top_items:
+                base["search_query"] = "나눠 찾음: " + " · ".join(subs)
+                base["sub_queries"] = subs
+                lib_note = ("질문을 아래 작은 질문들로 나눠 자료를 찾았습니다: " + " / ".join(f"{i}) {q}" for i, q in enumerate(subs, 1))
+                            + ". 작은 질문마다 자료에 근거해 답한 뒤, 질문이 요구하는 비교·종합을 하세요. 자료가 없는 부분은 없다고 밝히세요.")
+        if not top_items:
+            scored_items = _kw_bonus(score_candidates(question, candidates, tag_filter, q_terms), kw_rank)
+            rerank_on = mode == "rag" and self._rerank_on(settings) and not lib_note   # 라이브러리 정리는 고루 봐야 해서 줄이지 않는다
+            judged_empty = False
+            if rerank_on:
+                say("AI가 찾은 조각 중 쓸모 있는 것을 고르는 중…")
+                top_items, judged_empty = self._rerank(settings, question, _pick_diverse(scored_items, max(top_k * 3, 12), q_terms), top_k)
+            # 찾은 게 약하면(AI가 쓸모 있는 조각이 없다고 했거나 점수가 낮으면) 질문을 다르게 바꿔 한 번 더 찾는다
+            if smart and _weak(scored_items, judged_empty):
+                say("찾은 자료가 부족해 다르게 바꿔 찾는 중…")
+                alts = self._alt_queries(settings, question)
+                if alts:
+                    all_terms = list(q_terms)
+                    for aq in alts:
+                        at = _query_terms(aq)
+                        all_terms += at
+                        try:
+                            c2, k2 = self._gather(aq, at, fetch_k, settings)
+                        except Exception:
+                            continue
+                        for cid, it in c2.items():
+                            if cid not in candidates or it["vec_sim"] > candidates[cid]["vec_sim"]:
+                                candidates[cid] = it
+                        for cid, r in k2.items():
+                            kw_rank[cid] = min(kw_rank.get(cid, r), r)
+                    scored_items = _kw_bonus(score_candidates(question + " " + " ".join(alts), candidates, tag_filter, all_terms), kw_rank)
+                    base["search_query"] = (base.get("search_query") or question) + " → 다시 찾음: " + " · ".join(alts)
+                    base["retried"] = alts
+                    q_terms = all_terms
+                    # 앞에서 AI가 고른 쓸모 있는 조각은 맨 앞에 두고, 나머지는 다시 찾은 순위로(AI를 한 번 더 부르지 않는다 — 생각하는 모델에서 8초 남짓)
+                    keep = top_items or []
+                    kept = {it["source"]["chunk_id"] for it in keep}
+                    top_items = (keep + [it for it in _pick_diverse(scored_items, max(1, top_k) * 2, q_terms)
+                                         if it["source"]["chunk_id"] not in kept])[:max(1, top_k)]
             if top_items:
                 base["reranked"] = True
-        if not top_items:
-            top_items = _pick_diverse(scored_items, max(1, top_k), q_terms)
+            else:
+                top_items = _pick_diverse(scored_items, max(1, top_k), q_terms)
         sources = [it["source"] for it in top_items]
 
         if not sources:
@@ -736,6 +864,128 @@ class HybridRAGEngine:
             "user": prompts.rag_user(context_text, asked, lib_note),
         }
 
+    def _gather(self, text: str, q_terms: List[set], fetch_k: int, settings: AppSettings):
+        """한 검색어로 후보 조각 모으기 → (후보, 키워드 순위). 질문 나누기·다시 찾기도 이걸 그대로 쓴다.
+        ① 벡터: 모든 조각과 정확 비교(기본 모델 local도 같은 MiniLM으로 질문 벡터를 만들어 정확 검색)
+        ② 폴더·파일 이름에 질문 단어가 든 노트 안에서 벡터로 ③ 키워드 색인(FTS5 BM25)에 걸린 조각"""
+        q_emb = self._compute_embeddings([text], query=True)
+        if q_emb is None and settings.embedding_provider in ("local", "chromadb_default"):
+            q_emb = self._default_query_embedding(text)
+        kw_ids = self._keyword_search(q_terms, max(40, fetch_k * 2))
+        kw_rank = {cid: r for r, cid in enumerate(kw_ids)}
+        if q_emb is not None:
+            # 정확 검색: 모든 조각과 비교한다(11,000조각에 1ms 안팎). ChromaDB의 근사 검색(HNSW)은 한국어 모델처럼 유사도가
+            # 촘촘한 벡터에서 진짜 가까운 조각을 절반쯤 놓쳤다(상위 15개 중 7~10개만 일치). 모바일용 색인 검색과 같은 결과가 된다
+            return self._exact_candidates(q_emb[0], fetch_k, q_terms, settings, extra_ids=kw_ids), kw_rank
+        with self._lock:
+            results = self.collection.query(query_texts=[text], n_results=fetch_k, include=["documents", "metadatas", "distances"])
+        candidates: Dict[str, Dict[str, Any]] = {}
+        for cid, doc, meta, dist in zip(results.get("ids", [[]])[0], results.get("documents", [[]])[0],
+                                        results.get("metadatas", [[]])[0], results.get("distances", [[]])[0]):
+            candidates[cid] = {"chunk_id": cid, "doc": doc, "meta": meta or {}, "vec_sim": _calibrate(1.0 - float(dist or 0.0), settings)}
+        missing = [c for c in kw_ids if c not in candidates]
+        if missing:
+            with self._lock:
+                got = self.collection.get(ids=missing, include=["documents", "metadatas"])
+            for cid, d, m in zip(got.get("ids") or [], got.get("documents") or [], got.get("metadatas") or []):
+                candidates[cid] = {"chunk_id": cid, "doc": d, "meta": m or {}, "vec_sim": 0.25}
+        return candidates, kw_rank
+
+    def warm_up(self) -> None:
+        """앱을 켤 때 뒤에서: 정확 검색용 벡터(6만 조각이면 몇 초)를 읽어 두고 키워드 색인을 확인한다 — 첫 질문이 기다리지 않게"""
+        try:
+            if self.get_chunk_count() and self.index_signature() == embed_signature(load_settings()):
+                t = time.time()
+                self._vector_cache()
+                self._keyword_search([], 1)   # 조각 수와 안 맞으면 다시 만들기 시작
+                print(f"[RAG] 검색 준비 {time.time() - t:.1f}초")
+        except Exception as e:
+            print(f"[RAG] 검색 준비 실패(첫 질문 때 다시): {e}")
+
+    # ---------- 키워드 색인(FTS5) ----------
+    _kw_building = False
+
+    def _keyword_search(self, q_terms: List[set], limit: int) -> List[str]:
+        """키워드 색인에서 찾기. 색인이 조각 수와 안 맞으면(예전 판에서 올라옴) 뒤에서 다시 만들고 이번엔 건너뛴다"""
+        n = self._cached_chunk_count
+        if n and abs(keyword_index.count() - n) > max(5, n // 100):
+            self._start_keyword_rebuild()
+            return []
+        return keyword_index.search(q_terms, limit)
+
+    def _start_keyword_rebuild(self) -> None:
+        if HybridRAGEngine._kw_building:
+            return
+        HybridRAGEngine._kw_building = True
+
+        def run():
+            try:
+                t = time.time()
+                with self._lock:
+                    g = self._get_all(["documents", "metadatas"])
+                rows = ((cid, (m or {}).get("file_id", ""), d or "")
+                        for cid, d, m in zip(g.get("ids") or [], g.get("documents") or [], g.get("metadatas") or []))
+                n = keyword_index.rebuild(rows)
+                print(f"[키워드 색인] 조각 {n}개 색인 ({time.time() - t:.1f}초)")
+            except Exception as e:
+                print(f"[키워드 색인] 다시 만들기 실패: {e}")
+            finally:
+                HybridRAGEngine._kw_building = False
+
+        threading.Thread(target=run, name="keyword-index", daemon=True).start()
+
+    # ---------- 찾기 보강: 질문 나누기·다시 찾기 (autonomous_rag_manus의 Planner·Self-RAG 개념, 2026-10-30) ----------
+    def _plan_subqueries(self, settings: AppSettings, question: str) -> List[str]:
+        """비교·종합처럼 여러 대상을 묻는 질문이면 작은 검색 질문 2~4개로. 표시가 없는 질문은 AI를 부르지 않는다"""
+        if not _MULTI_HINT.search(question or ""):
+            return []
+        res = make_llm(settings).quick_json(prompts.PLAN_SYSTEM, prompts.plan_user(question), max_tokens=1500, timeout=25)
+        subs = []
+        for q in (res or {}).get("queries") or []:
+            q = str(q).strip()
+            if 2 <= len(q) <= 200 and q not in subs:
+                subs.append(q)
+        return subs[:4] if len(subs) >= 2 else []
+
+    def _alt_queries(self, settings: AppSettings, question: str) -> List[str]:
+        """찾은 자료가 약할 때 다르게 표현한 검색어 2~3개(동의어·한영 번역·핵심 명사)"""
+        res = make_llm(settings).quick_json(prompts.ALT_SYSTEM, prompts.alt_user(question), max_tokens=1500, timeout=25)
+        alts = []
+        for q in (res or {}).get("queries") or []:
+            q = str(q).strip()
+            if 2 <= len(q) <= 200 and q != question and q not in alts:
+                alts.append(q)
+        return alts[:3]
+
+    def _retrieve_parts(self, subs: List[str], top_k: int, fetch_k: int,
+                        tag_filter: Optional[str], settings: AppSettings) -> List[Dict[str, Any]]:
+        """작은 질문마다 따로 찾아 몫만큼 고르고 번갈아 섞는다 — 어느 한쪽 자료만 올라오지 않게"""
+        total = min(14, max(top_k, 3 * len(subs)))
+        per = max(2, -(-total // len(subs)))
+        groups, seen = [], set()
+        for sq in subs:
+            st = _query_terms(sq)
+            try:
+                c, kr = self._gather(sq, st, fetch_k, settings)
+            except Exception:
+                continue
+            items = _kw_bonus(score_candidates(sq, c, tag_filter, st), kr)
+            picked = []
+            for it in _pick_diverse(items, per * 3, st):
+                cid = it["source"]["chunk_id"]
+                if cid not in seen:
+                    picked.append(it)
+                    seen.add(cid)
+                if len(picked) >= per:
+                    break
+            groups.append(picked)
+        out = []
+        for i in range(per):
+            for g in groups:
+                if i < len(g):
+                    out.append(g[i])
+        return out[:total]
+
     def _rewrite_query(self, settings: AppSettings, question: str, history: List[Dict[str, str]]) -> Optional[str]:
         """이어 묻는 질문("그건 언제야?")을 앞 대화를 넣은 온전한 검색 질문으로. 실패하면 None(원래 질문으로 찾는다)"""
         turns = [h for h in history if h.get("role") in ("user", "assistant") and (h.get("content") or "").strip()][-4:]
@@ -743,7 +993,7 @@ class HybridRAGEngine:
             return None
         text = "\n".join(f"{'사용자' if h['role'] == 'user' else 'AI'}: {h['content'].strip()[:400]}" for h in turns)
         res = make_llm(settings).quick_json(prompts.REWRITE_SYSTEM, prompts.rewrite_user(text, question),
-                                            max_tokens=600, timeout=15)
+                                            max_tokens=1200, timeout=20)
         q = str((res or {}).get("query") or "").strip()
         return q if 0 < len(q) <= 300 else None
 
@@ -761,15 +1011,19 @@ class HybridRAGEngine:
         return mode == "on"
 
     def _rerank(self, settings: AppSettings, question: str, pool: List[Dict[str, Any]], top_k: int):
-        """찾은 후보(점수 순 최대 12~20개)를 AI가 질문에 쓸모 있는 순서로 다시 줄 세운다.
-        실패·빈 답이면 None(원래 순서). AI가 쓸모없다고 뺀 조각은 넣지 않는다(최소 2개는 채운다)."""
+        """찾은 후보(점수 순 최대 12~20개)를 AI가 질문에 쓸모 있는 순서로 다시 줄 세운다 → (고른 것, 빈 판정).
+        AI가 답하지 않으면 (None, False) — 원래 순서. 하나도 쓸모없다고 하면 (None, True) — 다시 찾기로.
+        AI가 쓸모없다고 뺀 조각은 넣지 않는다(최소 2개는 채운다)."""
         pool = pool[:20]
         if len(pool) <= 1:
-            return None
+            return None, False
         items = [(i, it["source"]["title"], it["source"]["header_path"], (it["clean_body"] or "")[:500])
                  for i, it in enumerate(pool)]
+        # 생각하는 모델(Gemini 등)은 생각도 출력 한도에 들어가 600이면 JSON이 잘렸다 → 넉넉히
         res = make_llm(settings).quick_json(prompts.RERANK_SYSTEM, prompts.rerank_user(question, items),
-                                            max_tokens=600, timeout=25)
+                                            max_tokens=1500, timeout=25)
+        if not isinstance(res, dict) or "ids" not in res:
+            return None, False   # AI가 답하지 않음 → 원래 순서
         ids = []
         for x in (res or {}).get("ids") or []:
             try:
@@ -779,14 +1033,16 @@ class HybridRAGEngine:
             if 0 <= x < len(pool) and x not in ids:
                 ids.append(x)
         if not ids:
-            return None
+            return None, True    # 쓸모 있는 조각이 없다고 판단 → 다시 찾기 대상
+        if res.get("enough") is False:
+            return [pool[i] for i in ids[:max(1, top_k)]], True   # 쓸 만한 건 있지만 답하기엔 모자람 → 다시 찾기
         picked = [pool[i] for i in ids[:max(1, top_k)]]
         for it in pool:
             if len(picked) >= min(2, top_k):
                 break
             if it not in picked:
                 picked.append(it)
-        return picked
+        return picked, False
 
     def query(
         self,
@@ -830,7 +1086,28 @@ class HybridRAGEngine:
             r = self.idea_retrieve(question, scope, settings)
             temp = max(0.2, min(1.5, float(temperature if temperature is not None else 1.0)))
         else:
-            r = self.retrieve(question, top_k, mode, tag_filter, settings, history=history)
+            # 찾는 동안(질문 나누기·다시 찾기는 AI를 불러 몇 초) 무엇을 하는지 화면에 알린다
+            import queue
+            q: "queue.Queue" = queue.Queue()
+            box: Dict[str, Any] = {}
+
+            def work():
+                try:
+                    box["r"] = self.retrieve(question, top_k, mode, tag_filter, settings, history=history, on_status=q.put)
+                except Exception as e:
+                    box["e"] = e
+                finally:
+                    q.put(None)
+
+            threading.Thread(target=work, name="retrieve", daemon=True).start()
+            while True:
+                t = q.get()
+                if t is None:
+                    break
+                yield {"type": "status", "text": t}
+            if "e" in box:
+                raise box["e"]
+            r = box["r"]
             temp = 0.3
         yield {"type": "meta", "sources": r["sources"], "provider": r["provider"], "mode": r["mode"],
                "search_query": r.get("search_query", ""), "reranked": r.get("reranked", False)}
@@ -840,7 +1117,7 @@ class HybridRAGEngine:
             return
         got, parts = False, []
         try:
-            for piece in make_llm(settings).stream(r["system"], r["user"], max_tokens=2600 if mode == "idea" else 2000,
+            for piece in make_llm(settings).stream(r["system"], r["user"], max_tokens=5000 if mode == "idea" else 4000,
                                                    temperature=temp, timeout=180, history=_trim_history(history), stop=stop):
                 got = True
                 parts.append(piece)
@@ -930,7 +1207,7 @@ class HybridRAGEngine:
         history: Optional[List[Dict[str, str]]] = None,
         top_items: Optional[List[Dict[str, Any]]] = None,
         question: str = "",
-        max_tokens: int = 2000,
+        max_tokens: int = 4000,
     ) -> tuple[str, bool]:
         """(답, 실패했는지). 서버가 붐비면 llm.py가 기다렸다가 다시 보낸다(화면은 /api/ai/wait로 안내·취소).
         실패하면 노트 원문 요약(폴백)을 돌려준다."""
@@ -1403,6 +1680,8 @@ _QUERY_STOPWORDS = {
 }
 # 한국어 조사·어미 (긴 것부터 — 정규식은 같은 위치에서 먼저 쓴 것을 고른다)
 _PARTICLES = re.compile(r"(에서는|으로는|이란|에는|에서|에게|한테|으로|까지|부터|이랑|하고|이나|뭐야|뭔가요|알려줘|은|는|이|가|을|를|의|에|로|과|와|란|도|만|들)$")
+# 이름 뒤에 붙는 말(중국어판·학생용·한글본) — 파일 이름엔 보통 없다
+_NOUN_SUFFIX = re.compile(r"(판|본|용|쪽|측)$")
 
 
 def _query_terms(question: str) -> List[set]:
@@ -1418,6 +1697,9 @@ def _query_terms(question: str) -> List[set]:
         alts = {tok}
         if len(stem) >= 2:
             alts.add(stem)
+        core = _NOUN_SUFFIX.sub("", stem)
+        if len(core) >= 2 and core != stem and len(stem) >= 4:
+            alts.add(core)
         terms.append(alts)
     return terms
 
@@ -1440,6 +1722,30 @@ def _words(text: str) -> set:
         if len(w) >= 2 and w not in _WHY_STOP and w not in _WHY_STOP_EN and w not in _QUERY_STOPWORDS:
             out.add(w)
     return out
+
+
+def _term_list(text: str) -> List[str]:
+    """_words와 같은 규칙인데 몇 번 나왔는지 셀 수 있게 목록으로"""
+    out = []
+    for tok in re.findall(r"[가-힣]{2,}|[A-Za-z]{4,}", text or ""):
+        w = _PARTICLES.sub("", tok.lower())
+        if len(w) >= 2 and w not in _WHY_STOP and w not in _WHY_STOP_EN and w not in _QUERY_STOPWORDS:
+            out.append(w)
+    return out
+
+
+# 코드 파일의 언어 태그(python 등)는 '같은 태그' 이유로 치지 않는다 — 같은 언어라는 것만으로는 연관이 아니다
+_LANG_TAGS = {"python", "javascript", "typescript", "java", "c", "cpp", "csharp", "go", "rust", "kotlin", "php", "ruby", "sql",
+              "shell", "powershell", "html", "css", "xml", "json", "yaml", "toml", "ini", "markdown", "jupyter"}
+
+
+def _best_para(chunks: List[str], terms: List[str]) -> str:
+    """겹치는 말이 가장 많이 든 조각"""
+    if not chunks:
+        return ""
+    if not terms:
+        return chunks[0]
+    return max(chunks, key=lambda t: sum(t.lower().count(w) for w in terms))
 
 
 def _snip(text: str, terms: List[str], n: int = 140) -> str:
@@ -1519,6 +1825,33 @@ def paths_matching(paths, terms: List[set], limit: int = 150) -> List[str]:
     keep = [rp for h, rp in scored if h >= max(1, best - 1)]
     keep.sort(key=lambda rp: (-sum(1 for alts in terms if any(t in _path_haystack(rp) for t in alts)), rp))
     return keep[:limit]
+
+
+def _kw_bonus(items: List[Dict[str, Any]], kw_rank: Dict[str, int]) -> List[Dict[str, Any]]:
+    """키워드 색인(BM25) 순위를 더한다 — RRF처럼 순위로(1위 +0.2, 10위 +0.1 …). 벡터가 놓친 '그 말'이 든 조각이 올라온다"""
+    if not kw_rank:
+        return items
+    for it in items:
+        r = kw_rank.get(it["source"]["chunk_id"])
+        if r is not None:
+            it["rank"] += 0.2 * 10 / (10 + r)
+            it["source"]["score"] = round(max(it["source"]["score"], min(99.5, it["rank"] * 100)), 1)
+            if it["source"]["match_type"] == "Semantic":
+                it["source"]["match_type"] = "Keyword"
+    items.sort(key=lambda x: x["rank"], reverse=True)
+    return items
+
+
+WEAK_RANK = 0.45   # 가장 좋은 조각 점수가 이보다 낮으면 '약하다' — 다시 찾는다
+
+
+def _weak(items: List[Dict[str, Any]], judged_empty: bool) -> bool:
+    return judged_empty or not items or items[0]["rank"] < WEAK_RANK
+
+
+# 여러 대상을 묻는 질문의 표시 — 걸리면 AI가 나눌지 정한다(나눌 필요 없으면 AI가 빈 목록)
+_MULTI_HINT = re.compile(r"비교|차이|다른 ?점|공통|각각|모두|전부|종합|장단점|\bvs\b|대비|어떻게 달라|달라\?|목록|정리해|요약해"
+                         r"|[가-힣A-Za-z0-9]+(와|과|랑|하고) [가-힣A-Za-z0-9]+")
 
 
 def score_candidates(question: str, candidates: Dict[str, Dict[str, Any]], tag_filter: Optional[str],
