@@ -319,6 +319,12 @@
   읽기 모드로 바뀌는 건 기억을 지우지 않는다). PDF가 아니면 버튼을 숨기고 읽기 모드로.
 - 다른 노트를 열면 읽기 모드로 시작, 같은 노트를 저장·다시 열 때와 뒤로/앞으로는 보던 모드 유지. 새 노트만 분할 편집으로 연다.
 
+## 노트 오른쪽 정보 칸 (2026-10-30, 사용자: "할 수 있는 것도 없고 청크는 반복 정보뿐인데 메인에 있을 이유가 있나")
+- `#noteInspectorSidebar`(이 문서에 건 연결·역방향 링크·색인 상세)는 **기본으로 숨긴다** — 본문이 넓게. 정보 줄(태그·나가는 링크 옆) `#noteInfoChips`에
+  `🔗 역링크 n`·`📎 연결 n`(있을 때만)·`🧩 n조각`(또는 ⏳ 아직 색인 전)만 두고, 누르면 칸을 열어 그 자리로(`toggleNoteInspector(true, 구역)`, 칸 안에서만 굴림 —
+  scrollIntoView는 바깥 칸까지 옆으로 밀어 화면이 쏠렸다). 칸 위 ✕로 닫음, 열림 상태는 localStorage `hearth_inspector_open`.
+- 조각 목록은 접힌 `<details id="noteChunksDetails">`(색인 상세) — 펼칠 때만 그리고(`renderNoteChunks`) 200개까지(조각이 수천 개인 문서는 늘 다 그리면 무겁다).
+
 ## 노트 화면 시작 (설정 `note_start_mode`)
 - last(기본): `last_note_path` — 사용자가 직접 연 노트만 기억(`openNoteByTitleOrPath(..., remember)`, `/api/ui-state`). none: 안내 화면. first: 목록 첫 노트.
   예전에는 늘 첫 노트를 자동으로 열어 탭에 고정된 것처럼 보였다.
