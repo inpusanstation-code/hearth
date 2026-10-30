@@ -899,16 +899,33 @@ class HybridRAGEngine:
                 candidates[cid] = {"chunk_id": cid, "doc": d, "meta": m or {}, "vec_sim": 0.25}
         return candidates, kw_rank
 
+    _warm_lock = threading.Lock()
+    _warm_timer = None
+
     def warm_up(self) -> None:
-        """앱을 켤 때 뒤에서: 정확 검색용 벡터(6만 조각이면 몇 초)를 읽어 두고 키워드 색인을 확인한다 — 첫 질문이 기다리지 않게"""
+        """뒤에서 미리: 정확 검색용 벡터(6만 조각 약 6초) + 문서 단위 색인(그래프 '이 문서 위주로 보기'의 연관 문서, 약 8초) +
+        키워드 색인 확인 — 첫 질문·문서 위주 그래프가 기다리지 않게. 앱을 켤 때, 색인이 끝났을 때, 노트를 저장한 뒤(request_warm_up)"""
+        if not self._warm_lock.acquire(blocking=False):
+            return
         try:
             if self.get_chunk_count() and self.index_signature() == embed_signature(load_settings()):
                 t = time.time()
                 self._vector_cache()
                 self._keyword_search([], 1)   # 조각 수와 안 맞으면 다시 만들기 시작
+                self._doc_index()
                 print(f"[RAG] 검색 준비 {time.time() - t:.1f}초")
         except Exception as e:
             print(f"[RAG] 검색 준비 실패(첫 질문 때 다시): {e}")
+        finally:
+            self._warm_lock.release()
+
+    def request_warm_up(self, delay: float = 3.0) -> None:
+        """노트를 저장하는 등 색인이 조금 바뀐 뒤: 몇 초 기다렸다가(연달아 저장하면 마지막 한 번만) 뒤에서 warm_up"""
+        if self._warm_timer is not None:
+            self._warm_timer.cancel()
+        self._warm_timer = threading.Timer(delay, self.warm_up)
+        self._warm_timer.daemon = True
+        self._warm_timer.start()
 
     # ---------- 키워드 색인(FTS5) ----------
     _kw_building = False

@@ -115,7 +115,9 @@ def _apply_events(events):
         _index_dirty["v"] = True
         return {k: v for k, v in stats.items() if k in ("deleted_files", "total_db_chunks")}
     _index_dirty["v"] = True
-    return rag_engine.apply_sync_events(events)
+    stats = rag_engine.apply_sync_events(events)
+    rag_engine.request_warm_up()   # 바뀐 색인으로 검색·문서 위주 그래프 준비를 미리
+    return stats
 
 
 def _on_model_ready():
@@ -159,7 +161,7 @@ def scheduled_sync_job(force_full: bool = False):
 
         # 색인이 다 끝나면 검색 준비(정확 검색 벡터 다시 읽기)를 미리 — 끝난 뒤 첫 질문이 몇 초 기다리지 않게
         if events and not getattr(sync_manager, "pending_local_count", 0):
-            threading.Thread(target=rag_engine.warm_up, name="search-warm-up", daemon=True).start()
+            rag_engine.request_warm_up(0.5)
         # 색인이 다 끝났고 바뀐 게 있으면 모바일용 색인도 새로(설정에서 켰을 때)
         if (_index_dirty["v"] and not getattr(sync_manager, "pending_local_count", 0)
                 and load_settings().mobile_index_auto and EXPORT_STATE["state"] != "exporting"):
@@ -384,6 +386,20 @@ def list_notes():
         "graph": {"nodes": nodes, "edges": edges},
         "vault_path": str(get_active_local_vault_dir(settings)),
     }
+
+
+@app.get("/api/notes/original")
+def note_original(path: str = Query(...)):
+    """PDF 원본 그대로 — 노트 화면 '📄 원본 PDF' 보기(창 안의 PDF 보기 프로그램이 연다). 같은 앱 화면에서만 쓴다(CORS를 열지 않음)"""
+    from urllib.parse import quote
+    try:
+        target = sync_manager._resolve_safe_note_path(path, get_active_local_vault_dir(load_settings()))
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    if target.suffix.lower() != ".pdf" or not target.is_file():
+        raise HTTPException(status_code=404, detail="원본을 볼 수 없는 문서입니다.")
+    return FileResponse(target, media_type="application/pdf",
+                        headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(target.name)}"})
 
 
 @app.get("/api/notes/detail")
