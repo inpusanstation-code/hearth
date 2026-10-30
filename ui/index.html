@@ -1898,9 +1898,12 @@
       fitTabs();
 
       if (tab === 'graph') {
-        initGraphSimulation();
-        // 문서를 열어 본 뒤 그래프로 오면 그 문서 위주로(사용자 요청) — [전체] 등을 누르면 그대로 바뀐다
-        if (graphFocusPending && currentNoteDetail && !currentNoteDetail.companion_of) {
+        // 문서를 열어 본 뒤 그래프로 오면 그 문서 위주로(사용자 요청) — [전체] 등을 누르면 그대로 바뀐다.
+        // 이때는 예전 그래프를 다시 그리지 않는다: 예전엔 '지금 데이터로 다시 그리기'가 이전 문서의 위주 그래프를 함께 요청해,
+        // 그 답이 늦게 오면 새 문서 그래프를 덮어썼다(사용자 지적: 다른 파일을 열었는데 그래프가 안 바뀜)
+        const focus = graphFocusPending && currentNoteDetail && !currentNoteDetail.companion_of;
+        initGraphSimulation(focus);
+        if (focus) {
           graphFocusPending = false;
           showDocFocusGraph(currentNoteDetail.rel_path);
         }
@@ -3686,10 +3689,11 @@
     }
 
     // 화면이 바뀌거나 데이터가 바뀌면 지금 모드로 다시 만든다
-    function initGraphSimulation() {
+    function initGraphSimulation(sizeOnly = false) {
       if (!document.getElementById('graphCanvasContainer')) return;
       sizeGraphCanvas();
       setGraphModeButtonsOnly();
+      if (sizeOnly) return;   // 곧 다른 그래프를 그린다(문서 위주 그래프)
       // 태그·링크 모음 그래프는 그래프 화면으로 돌아올 때마다 지금 데이터로 다시 계산(그사이 지운 링크가 남지 않게)
       if (graphMode === 'search') return graphSearch && graphSearch.refresh ? graphSearch.refresh() : rebuildSearchGraph();
       if (graphMode === 'chat') return rebuildChatGraph();
@@ -4039,6 +4043,7 @@
       const seq = ++docFocusSeq;
       const simP = fetch(`/api/notes/similar?path=${encodeURIComponent(rel)}&k=15`).then(r => r.json()).then(j => j.results || []).catch(() => []);
       let similar = await Promise.race([simP, new Promise(r => setTimeout(() => r(null), 300))]);
+      if (seq !== docFocusSeq) return;   // 그사이 다른 문서 위주 그래프를 요청했다 — 늦게 온 이 답은 버린다
       if (similar === null) {
         drawDocFocus(me, rel, [], true);
         similar = await simP;
