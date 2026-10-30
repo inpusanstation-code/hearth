@@ -76,6 +76,24 @@
 - 잰 값(내 볼트 사본 647문서, e5): 처음부터 27분 21초·58,972조각(한도를 없애 예전 29,693조각의 2배, 처리량은 초당 27 → 36조각 — 미리 읽기로 글 뽑기가 겹침).
   조각 나누기 판을 올린 전체 재색인(캐시 사용) 5분 34초(키워드 색인 포함). 캐시 파일 약 100MB, 키워드 색인 약 98MB(6만 조각).
 
+## GPU 색인 (2026-10-30, "GPU 리소스를 써서 더 빠르게")
+- **DirectML**(`onnxruntime-directml`, 약 20MB, NVIDIA·AMD·Intel 모두, GPU 없으면 CPU로 그대로). CUDA(`onnxruntime-gpu` + 2GB 런타임)는 쓰지 않는다.
+  일반 `onnxruntime`과 모듈 이름이 같아 둘 다 깔리면 나중 것이 덮는다 → `pyproject.toml`에서 Windows는 directml만,
+  `[tool.uv] override-dependencies`로 일반 판을 Windows에서 뺀다(ChromaDB 기본 임베딩도 directml 판으로 돈다, 1.5.9에서 확인).
+- 모델: e5의 **fp16 판**(`model_fp16.onnx`, 235MB, `model_setup.MODELS["local_ko_gpu"]`, 같은 폴더·같은 토크나이저). 잰 값(RTX 3060, 실제 조각 960개):
+  CPU 양자화 37조각/초 · GPU fp32 189 · **GPU fp16 64개씩 385, 128개씩 417**. fp16 = fp32(코사인 1.0000), 양자화 판과는 0.996(상위 10개 중 9.1개 같음)
+  → 다른 모델로 친다: 임베딩 이름 `local_ko:e5-small-256-fp16`(`rag_engine._embed_name`), 바꾸면 한 번 전체 재색인, 캐시도 따로.
+- 설정 `embed_gpu`: auto(외장 GPU가 있으면 — `model_setup.gpu_name()`: PowerShell `Win32_VideoController`에서 NVIDIA·Radeon RX/Pro·Arc, 내장 그래픽은 CPU보다 느릴 수 있어 뺌) | on | off.
+  auto는 **DirectML 판이 깔렸을 때만**(`directml_installed()`: `.venv/…/onnxruntime/capi/DirectML.dll`) — run.bat(uv sync) 없이 업데이트하면 아직 일반 판이라
+  fp16을 CPU로 돌려 지금보다 느려진다(설치 스크립트도 파일로 확인).
+  `model_setup.wanted()`가 local_ko + GPU면 `local_ko_gpu`를 돌려줘 받기·준비 확인·설치 스크립트가 저절로 fp16 판을 다룬다.
+  `embedder._E5`: GPU 세션을 못 열면 **같은 fp16 판을 CPU로**(양자화 판과 섞지 않게). DirectML 세션은 동시에 돌리면 안 돼 `_run_lock`(색인 중 질문은 한 묶음 기다림).
+  설정을 바꾸면 다음 호출에서 새 판을 연다. 화면: 설정 '검색' 카드 "한국어 임베딩을 GPU로" + `#gpuInfo`(찾은 GPU · 지금 GPU/CPU로 도는 중, `/api/status`의 `gpu`).
+- 색인은 묶음(문서 10개)의 조각을 **한꺼번에** 임베딩한다(`apply_sync_events`: 나누기 → 한 번에 벡터 → 문서마다 저장) — 문서마다 하면 짧은 문서는 몇 조각뿐이라 GPU가 놀았다.
+- 색인하는 동안 GPU 사용률 80%+, GPU 메모리 약 1.4GB.
+- 잰 값(볼트 사본 647문서·58,972조각, 처음부터 임베딩): CPU 27분 21초 → **GPU 8분 50초**. 임베딩이 없는 캐시 재색인이 5분 34초라
+  남은 시간은 대부분 ChromaDB 저장·조각 나누기·키워드 색인이다(더 줄이려면 그쪽). 색인이 끝나면 `warm_up`을 다시 돌려 끝난 뒤 첫 질문도 기다리지 않는다.
+
 ## 볼트 폴더가 안 보일 때 (2026-10-29, "다시 켜면 볼트가 기본 폴더로 초기화됨")
 - 원인: 지정한 볼트가 앱을 켤 때 안 보이면(Drive 데스크톱 G:·외장·네트워크 드라이브 연결 전) `get_active_local_vault_dir`가 조용히 data/vault_cache로 넘어갔다
   → 기본 폴더 문서가 보여 설정이 초기화된 것처럼 보였고, 색인은 볼트가 바뀐 줄 알고 원래 볼트 색인을 다 지웠다.

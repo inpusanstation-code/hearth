@@ -56,7 +56,9 @@ def _embed_name(settings: AppSettings) -> str:
     if p == "openai":
         return f"openai:{settings.openai_embed_model}"
     if p == "local_ko":
-        return "local_ko:e5-small-256"
+        # GPU 판(fp16)은 양자화 판과 결과가 조금 달라(코사인 0.996) 다른 이름 — 바꾸면 한 번 전체 재색인
+        gpu = model_setup.wanted("local_ko", settings.embed_gpu) == "local_ko_gpu"
+        return "local_ko:e5-small-256" + ("-fp16" if gpu else "")
     return p
 
 
@@ -562,6 +564,7 @@ class HybridRAGEngine:
             self._paths = None
             self._vec = None
         self.progress = {"file": "", "i": 0, "n": len(events)}   # 화면 진행 표시(지금 색인하는 문서·몇 번째)
+        parsed = []   # (사건, 조각 id, 글, 메타) — 다 나눈 뒤 한꺼번에 임베딩
 
         for ev in events:
             self.progress["file"] = ev.rel_path or ev.file_name
@@ -593,12 +596,17 @@ class HybridRAGEngine:
                 continue
 
             # 파일당 조각 상한은 없앴다(예전 300개) — 긴 문서의 뒷부분이 검색에서 빠지면 RAG 의미가 없다(사용자 지적)
-            ids = [c.chunk_id for c in chunks]
-            documents = [c.text for c in chunks]
-            metadatas = [c.metadata for c in chunks]
-
             self._harvest_to_cache({"file_id": ev.file_id})   # 고친 문서: 바뀌지 않은 문단의 벡터는 그대로 쓴다
-            embeddings = self._embed_passages(documents)
+            parsed.append((ev, [c.chunk_id for c in chunks], [c.text for c in chunks], [c.metadata for c in chunks]))
+
+        # 묶음(문서 10개 안팎)의 조각을 한꺼번에 벡터로 — 문서마다 따로 하면 짧은 문서는 몇 조각뿐이라 GPU가 놀았다
+        all_docs = [d for _, _, docs, _ in parsed for d in docs]
+        all_vecs = self._embed_passages(all_docs) if all_docs else []
+        pos = 0
+        for ev, ids, documents, metadatas in parsed:
+            self.progress["file"] = ev.rel_path or ev.file_name
+            embeddings = all_vecs[pos:pos + len(documents)] if all_vecs is not None else None
+            pos += len(documents)
             with self._lock:
                 try:
                     self.collection.delete(where={"file_id": ev.file_id})
@@ -626,7 +634,7 @@ class HybridRAGEngine:
 
             keyword_index.add(ev.file_id, ids, documents)
             upserted_files += 1
-            total_chunks += len(chunks)
+            total_chunks += len(ids)
             self.progress["i"] += 1
             time.sleep(0.01)
 

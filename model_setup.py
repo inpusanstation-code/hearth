@@ -5,6 +5,9 @@
   이 볼트에서 쉬운 한국어 질문 15개로 시험했을 때 맞는 문서를 1위로 찾은 수: 예전 모델 2개 → 15개.
 - local: ChromaDB 기본 all-MiniLM-L6-v2(약 79MB, 영어 중심). ChromaDB가 첫 색인 때 이 모델을 몰래 받는 동안
   색인·검색·질문이 모두 멈추고 화면엔 아무 안내가 없었다(느린 회선에선 1시간 넘게). 그래서 Hearth가 미리 받는다.
+- local_ko_gpu (2026-10-30): 같은 e5의 fp16 판(약 235MB)을 GPU(DirectML)로 돌린다 — RTX 3060에서 초당 37 → 417조각.
+  양자화 판과 결과가 아주 가깝지만 같지는 않아(코사인 0.996) 다른 모델로 친다(바꾸면 한 번 전체 재색인).
+  설정 embed_gpu: auto(외장 GPU가 있으면) | on | off. GPU를 못 쓰게 되면 같은 fp16 모델을 CPU로 돌린다(결과가 섞이지 않게).
 - ollama·openai: 모델을 받지 않는다.
 
 받는 방법은 같다: 설치할 때(run.bat → hearth_setup.py) 진행률을 보여 주며 받고, 그래도 없으면 앱이 뒤에서 받으며
@@ -39,6 +42,17 @@ MODELS = {
              "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"),
         ],
     },
+    "local_ko_gpu": {
+        "label": "한국어 검색 모델(GPU용)",
+        "size_mb": 235,
+        "dir": Path.home() / ".cache" / "hearth" / "multilingual-e5-small",
+        "files": [
+            (_E5 + "onnx/model_fp16.onnx", "model_fp16.onnx",
+             "0e0fe349c99ea21c6f3aa273af21f7fb753c1e1174ef1647032029c2be3251c3"),
+            (_E5 + "tokenizer.json", "tokenizer.json",
+             "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"),
+        ],
+    },
     "local": {
         "label": "검색 모델",
         "size_mb": 79,
@@ -52,16 +66,64 @@ MODELS = {
 }
 
 
-def wanted(provider=None):
-    """지금 설정에 필요한 모델 이름(local_ko | local) — 모델이 필요 없는 설정(ollama·openai)이면 None"""
+def _saved(key, default):
+    try:
+        return json.loads(SETTINGS_FILE.read_text(encoding="utf-8")).get(key) or default
+    except Exception:
+        return default
+
+
+_gpu_cache = None
+
+
+def gpu_name() -> str:
+    """외장 GPU 이름(NVIDIA·AMD Radeon RX·Intel Arc) — 없으면 "". 내장 그래픽은 CPU보다 느릴 수 있어 넣지 않는다.
+    패키지 설치 전에도(설치 스크립트) 쓰도록 표준 라이브러리 + PowerShell로 묻는다. 한 번만 묻고 기억한다"""
+    global _gpu_cache
+    if _gpu_cache is None:
+        _gpu_cache = ""
+        if sys.platform == "win32":
+            try:
+                import re
+                import subprocess
+                out = subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_VideoController).Name"],
+                                     capture_output=True, text=True, timeout=15,
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+                for line in out.splitlines():
+                    if re.search(r"NVIDIA|GeForce|Quadro|Radeon (RX|Pro)|Intel\(R\) Arc|Arc\(TM\)", line, re.I):
+                        _gpu_cache = line.strip()
+                        break
+            except Exception:
+                pass
+    return _gpu_cache
+
+
+def directml_installed() -> bool:
+    """앱의 .venv에 DirectML 판 onnxruntime이 깔렸나 — run.bat(uv sync)을 거치지 않고 업데이트하면 아직 일반 판일 수 있다.
+    그때 GPU 판(fp16)을 고르면 CPU로 돌아 지금(양자화 판)보다 느려진다. 설치 스크립트(패키지 import 불가)에서도 쓰도록 파일로 본다"""
+    for base in (ROOT / ".venv" / "Lib" / "site-packages", Path(sys.prefix) / "Lib" / "site-packages"):
+        if (base / "onnxruntime" / "capi" / "DirectML.dll").exists():
+            return True
+    return False
+
+
+def use_gpu(setting=None) -> bool:
+    """검색 모델을 GPU로 돌릴까(설정 embed_gpu: auto | on | off). auto = 외장 GPU가 있고 DirectML 판이 깔렸을 때"""
+    setting = (setting or _saved("embed_gpu", "auto")).lower()
+    if setting == "off" or sys.platform != "win32":
+        return False
+    return setting == "on" or (bool(gpu_name()) and directml_installed())
+
+
+def wanted(provider=None, gpu=None):
+    """지금 설정에 필요한 모델 이름(local_ko | local_ko_gpu | local) — 모델이 필요 없는 설정(ollama·openai)이면 None.
+    gpu: 설정 embed_gpu 값(안 주면 저장된 설정에서)"""
     if provider is None:
-        provider = DEFAULT_EMBEDDING
-        try:
-            provider = json.loads(SETTINGS_FILE.read_text(encoding="utf-8")).get("embedding_provider") or provider
-        except Exception:
-            pass
+        provider = _saved("embedding_provider", DEFAULT_EMBEDDING)
     if provider == "chromadb_default":
         provider = "local"
+    if provider == "local_ko" and use_gpu(gpu):
+        return "local_ko_gpu"
     return provider if provider in MODELS else None
 
 

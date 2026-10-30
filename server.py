@@ -21,6 +21,7 @@ from config import DATA_DIR, AppSettings, SECRET_FIELDS, load_settings, save_set
 from cloud_sync import CloudSyncManager, SyncedFileEvent
 from document_extractor import SUPPORTED_EXTENSIONS, read_document_content
 from rag_engine import HybridRAGEngine, embed_signature, provider_label
+import rag_engine as rag_engine_module
 
 BASE_DIR = Path(__file__).resolve().parent
 UI_HTML_PATH = BASE_DIR / "ui" / "index.html"
@@ -73,6 +74,14 @@ def export_mobile_index_job():
 def request_mobile_export() -> None:
     if scheduler.running:
         scheduler.add_job(export_mobile_index_job, "date", run_date=datetime.now(), id="mobile_export_job", replace_existing=True)
+
+
+def _embed_device() -> str:
+    try:
+        import embedder
+        return embedder.device()
+    except Exception:
+        return ""
 
 
 def _needs_local_model(settings=None) -> bool:
@@ -148,6 +157,9 @@ def scheduled_sync_job(force_full: bool = False):
         last_sync_summary["last_sync_time"] = sync_manager.state.get("last_sync_time", "방금 전")
         last_sync_summary["last_error"] = sync_manager.last_error
 
+        # 색인이 다 끝나면 검색 준비(정확 검색 벡터 다시 읽기)를 미리 — 끝난 뒤 첫 질문이 몇 초 기다리지 않게
+        if events and not getattr(sync_manager, "pending_local_count", 0):
+            threading.Thread(target=rag_engine.warm_up, name="search-warm-up", daemon=True).start()
         # 색인이 다 끝났고 바뀐 게 있으면 모바일용 색인도 새로(설정에서 켰을 때)
         if (_index_dirty["v"] and not getattr(sync_manager, "pending_local_count", 0)
                 and load_settings().mobile_index_auto and EXPORT_STATE["state"] != "exporting"):
@@ -299,6 +311,8 @@ def get_status():
         "ai_label": provider_label(settings),
         "ai_local": llm.is_local(settings.llm_config()),
         "model": {**model_setup.STATE, "needed": _needs_local_model(settings), "ready": model_setup.model_ready()},
+        # 검색 모델을 GPU로 돌리나: 찾은 외장 GPU 이름, 설정상 쓰는지, 실제로 연 곳(GPU/CPU — 아직 안 열었으면 "")
+        "gpu": {"name": model_setup.gpu_name(), "use": model_setup.use_gpu(settings.embed_gpu), "device": _embed_device()},
         "mobile_index": {**EXPORT_STATE, "target": str(mobile_index_path(settings))},
         # 지금 뒤에서 하는 일(화면 진행 표시): 문서마다 바로 바뀌는 진행 수, 읽는 중/색인 중인 문서, 사용자가 열어 글을 뽑는 중인 문서
         "work": _live_work(),
@@ -867,6 +881,7 @@ def update_settings(new_settings: AppSettings):
         prev_settings.embedding_provider != new_settings.embedding_provider
         or prev_settings.ollama_embed_model != new_settings.ollama_embed_model
         or prev_settings.openai_embed_model != new_settings.openai_embed_model
+        or rag_engine_module._embed_name(prev_settings) != rag_engine_module._embed_name(new_settings)   # GPU 켜고 끄기
     )
     vault_changed = (
         prev_settings.local_vault_path != new_settings.local_vault_path

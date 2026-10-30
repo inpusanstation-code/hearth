@@ -1258,6 +1258,16 @@
                 </select>
               </div>
 
+              <div>
+                <label class="block text-xs font-medium text-sec mb-1">한국어 임베딩을 GPU로 (색인이 약 10배 빨라짐 · 바꾸면 전체 재색인)</label>
+                <select id="set_embed_gpu" class="w-full app-input rounded-xl px-3 py-2 text-xs">
+                  <option value="auto">자동 — 외장 GPU가 있으면 씀 (GPU용 모델 처음 한 번 235MB)</option>
+                  <option value="on">늘 켬</option>
+                  <option value="off">끔 — CPU만</option>
+                </select>
+                <p id="gpuInfo" class="mt-1 text-[0.6875rem] text-sec"></p>
+              </div>
+
               <div class="grid grid-cols-2 gap-3">
                 <div>
                   <label class="block text-xs text-sec mb-1">Ollama 임베딩 모델명</label>
@@ -4537,6 +4547,7 @@
       'query_rewrite',
       'rerank',
       'smart_search',
+      'embed_gpu',
       'mobile_index_dir',
       'mobile_index_auto',
       'system_prompt',
@@ -5925,8 +5936,19 @@
         pill.title = tip || top;
       }
       document.getElementById('syncIcon')?.classList.toggle('working', working);
+      renderGpuInfo(data);
       renderIndexBanner(data, text);
       return working;
+    }
+    // 설정 '검색' 카드: 찾은 GPU와 지금 실제로 도는 곳
+    function renderGpuInfo(data) {
+      const el = document.getElementById('gpuInfo');
+      if (!el) return;
+      const g = data.gpu || {}, emb = data.settings?.embedding_provider;
+      if (emb !== 'local_ko') { el.textContent = 'GPU는 내장 한국어 임베딩에서만 씁니다.'; return; }
+      const found = g.name ? `찾은 GPU: ${g.name}` : '외장 GPU를 찾지 못함';
+      const now = g.device ? ` · 지금 ${g.device === 'GPU' ? 'GPU로 도는 중' : 'CPU로 도는 중'}` : (g.use ? ' · GPU를 씀(색인·질문 때 연다)' : ' · CPU를 씀');
+      el.textContent = found + now;
     }
     let bannerShown = '', bannerHidden = false, bannerDoneTimer = null;
     function renderIndexBanner(data, statusText) {

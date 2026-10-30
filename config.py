@@ -56,6 +56,7 @@ class AppSettings(BaseModel):
     # 찾기 보강 (AI를 한 번 더 부른다 — 실패하면 조용히 건너뛴다)
     query_rewrite: bool = True                 # 이어 묻는 질문("그건 왜?")을 앞 대화를 넣은 온전한 질문으로 바꿔 찾기
     rerank: str = "auto"                       # 찾은 조각을 AI가 다시 순위 매기기: auto(이 PC의 Ollama·LM Studio만 끔) | on | off
+    embed_gpu: str = "auto"                    # 한국어 검색 모델을 GPU(DirectML)로: auto(외장 GPU가 있으면) | on | off — 바꾸면 전체 재색인
     smart_search: bool = True                  # 비교·종합 질문은 나눠 찾고, 찾은 게 약하면 다르게 바꿔 한 번 더 찾기
 
     # 동기화 소스 설정: 'local_vault', 'gdrive', 'onedrive', 'multi'
