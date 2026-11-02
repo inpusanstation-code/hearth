@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 import json
+import re
 from pathlib import Path
 import threading
 import uuid
@@ -746,6 +747,98 @@ def chat_stream(req: ChatRequest):
 
     return StreamingResponse(lines(), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+# ---------- ✨ 보기 좋게 정리(tidy.py): 내용은 그대로, 마크다운 모양만 ----------
+class TidyRequest(BaseModel):
+    path: str
+    job_id: str = ""
+
+
+class TidySaveRequest(BaseModel):
+    path: str
+    markdown: str
+    overwrite: bool = False
+
+
+tidy_stops: Dict[str, threading.Event] = {}
+
+
+def _tidy_target(rel_path: str) -> str:
+    """정리본 저장 자리: 같은 폴더 '이름 (정리).md'. 읽기 전용 자료 소스의 문서는 기본 볼트 'Hearth 정리본/소스/…'"""
+    rp = rel_path.replace("\\", "/")
+    if rp.startswith("@"):
+        rp = "Hearth 정리본/" + rp[1:]
+    folder, _, name = rp.rpartition("/")
+    stem = name.rsplit(".", 1)[0] if "." in name else name
+    return (folder + "/" if folder else "") + f"{stem} (정리).md"
+
+
+@app.post("/api/documents/tidy/stream")
+def tidy_stream(req: TidyRequest):
+    """구역마다 정리 결과를 NDJSON으로: start → section … → done. 멈춤은 /api/documents/tidy/stop"""
+    import tidy
+    settings = load_settings()
+    try:
+        detail = sync_manager.get_note_detail(req.path, settings)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail=f"문서를 찾을 수 없습니다: {req.path}")
+    if detail.get("language"):
+        raise HTTPException(status_code=400, detail="코드 파일은 정리하지 않습니다.")
+    content = detail.get("content") or ""
+    if not content.strip():
+        raise HTTPException(status_code=400, detail="정리할 글이 없습니다.")
+    cfg = settings.llm_config()
+    host = re.sub(r"^https?://", "", cfg.get("openai_url") or "").split("/")[0].split(":")[0]
+    on_this_pc = cfg.get("provider") == "ollama" or (cfg.get("provider") == "openai" and host in ("localhost", "127.0.0.1"))
+    stop = tidy_stops[req.job_id or uuid.uuid4().hex] = threading.Event()
+    llm_client = rag_engine_module.make_llm(settings)
+
+    def gen():
+        try:
+            for ev in tidy.run(content, llm_client, parallel=1 if on_this_pc else 3, size=1500 if on_this_pc else 3000, stop=stop):
+                if ev["type"] == "start":
+                    ev.update(target=_tidy_target(detail["rel_path"]), title=detail.get("title") or detail.get("file_name"))
+                yield json.dumps(ev, ensure_ascii=False) + "\n"
+        finally:
+            stop.set()
+            tidy_stops.pop(req.job_id, None)
+
+    return StreamingResponse(gen(), media_type="application/x-ndjson")
+
+
+@app.post("/api/documents/tidy/stop")
+def tidy_stop(req: TidyRequest):
+    ev = tidy_stops.get(req.job_id)
+    if ev:
+        ev.set()
+    llm.wait_cancel()
+    return {"ok": True}
+
+
+@app.post("/api/documents/tidy/save")
+def tidy_save(req: TidySaveRequest):
+    """정리본을 따로 .md로 — 원본은 건드리지 않는다. 이미 있으면 overwrite일 때만 덮어쓴다(409로 물어봄)"""
+    import tidy
+    settings = load_settings()
+    target = _tidy_target(req.path)
+    try:
+        exists = sync_manager._resolve_safe_note_path(target, get_active_local_vault_dir(settings)).exists()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if exists and not req.overwrite:
+        raise HTTPException(status_code=409, detail=target)
+    _, body = tidy.split_front(req.markdown)
+    title = req.path.replace("\\", "/").rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    link = req.path.rsplit(".", 1)[0] if req.path.lower().endswith(".md") else req.path
+    md = f'---\ntitle: "{title} (정리)"\nsource: "[[{link}]]"\ntags: [정리본]\n---\n\n{body.strip()}\n'
+    try:
+        events = sync_manager.save_local_note(target, md, settings)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    stats = _apply_events(events)
+    last_sync_summary.update(stats)
+    return {"ok": True, "saved_note_path": events[-1].rel_path}
 
 
 @app.post("/api/chat/stop")
