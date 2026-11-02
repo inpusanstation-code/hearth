@@ -91,7 +91,8 @@ class AppSettings(BaseModel):
     onedrive_folder_path: str = "/HearthVault"
 
     # 화면
-    ai_scroll: str = "follow"                  # AI가 답을 쓰는 동안: follow(끝을 따라감) | hold(첫 부분에 멈춰 둠)
+    ai_scroll: str = "hold"                    # AI가 답을 쓰는 동안: hold(질문·답 첫 부분에 멈춰 둠, 기본) | follow(끝을 따라감)
+    ai_scroll_rev: int = 1                     # 2026-11-02 기본을 hold로 바꿀 때 예전 저장값(follow)을 한 번 옮겼다는 표시
     button_labels: bool = True                 # 버튼에 이름 표시(끄면 아이콘만)
     font_scale: float = 1.0                    # 앱 전체 글자 크기 (Ctrl + = / - / 0)
     note_start_mode: str = "last"              # 앱을 켤 때 노트 화면: last(마지막으로 연 노트) | none(열지 않음) | first(목록의 첫 노트)
@@ -207,6 +208,10 @@ def load_settings() -> AppSettings:
         data["system_prompt"] = prompts.DEFAULT_RAG_SYSTEM
         rewrite = True
     rewrite |= _migrate_drag_scroll(data)
+    if SETTINGS_FILE.exists() and int(data.get("ai_scroll_rev") or 0) < 1:
+        # 예전 기본(follow)은 답의 끝만 보여 줘 질문·첫 부분을 놓쳤다(사용자 요청) → 한 번 hold로
+        data["ai_scroll"], data["ai_scroll_rev"] = "hold", 1
+        rewrite = True
     rewrite |= keystore.migrate_plain(data)   # 예전 판의 평문 키 → 자격 증명 관리자
     rewrite |= _fix_moved_paths(data)
     # keyring이 없어 옮기지 못한 키는 data에 남아 있다 → 그 값을 쓰고, 나머지는 자격 증명 관리자에서

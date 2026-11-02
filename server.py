@@ -256,6 +256,7 @@ class DocumentAnalyzeRequest(BaseModel):
     mode: str = "summary"
     custom_prompt: Optional[str] = ""
     save_as_note: bool = False
+    job_id: str = ""   # 흘려 받기에서 멈춤(/api/chat/stop의 id)
 
 
 @app.get("/favicon.ico")
@@ -687,6 +688,44 @@ def analyze_document_endpoint(req: DocumentAnalyzeRequest):
         analysis["sync"] = last_sync_summary
 
     return analysis
+
+
+@app.post("/api/documents/analyze/stream")
+def analyze_document_stream(req: DocumentAnalyzeRequest):
+    """문서 분석을 받는 대로(NDJSON): meta → chunk… → done. save_as_note면 다 받은 뒤 정리 노트로 저장(saved_note_path).
+    멈춤은 /api/chat/stop {id: job_id}"""
+    settings = load_settings()
+    target_path = (req.path or req.rel_path or "").strip()
+    if not target_path:
+        raise HTTPException(status_code=400, detail="분석할 문서 경로(path)가 필요합니다.")
+    try:
+        detail = sync_manager.get_note_detail(target_path, settings)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail=f"분석할 문서를 찾을 수 없습니다: {target_path}")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    qid = req.job_id or uuid.uuid4().hex
+    stop = chat_stops[qid] = threading.Event()
+
+    def gen():
+        try:
+            for ev in rag_engine.stream_analysis(detail["file_name"], detail["rel_path"], detail["content"], req.mode or "summary",
+                                                 req.custom_prompt or "", settings, stop):
+                if ev["type"] == "done" and req.save_as_note and ev.get("analysis_markdown") and not ev.get("stopped"):
+                    note_path = ev["suggested_note_path"]
+                    if note_path.startswith("@"):   # 읽기 전용 자료 소스의 문서 → 정리본은 기본 볼트에
+                        note_path = "Hearth 정리본/" + note_path[1:]
+                    try:
+                        events = sync_manager.save_local_note(note_path, ev["analysis_markdown"], settings)
+                        last_sync_summary.update(_apply_events(events))
+                        ev["saved_note_path"] = events[-1].rel_path
+                    except Exception as e:
+                        ev["save_error"] = str(e)
+                yield json.dumps(ev, ensure_ascii=False) + "\n"
+        finally:
+            chat_stops.pop(qid, None)
+
+    return StreamingResponse(gen(), media_type="application/x-ndjson")
 
 
 @app.post("/api/chat")

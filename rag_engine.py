@@ -1616,6 +1616,85 @@ class HybridRAGEngine:
         title = info.get("title") or (file_name.rsplit(".", 1)[0] if "." in file_name else file_name)
         fmt = str(frontmatter.get("source_format") or (file_name.rsplit(".", 1)[-1].upper() if "." in file_name else "MD"))
 
+        a = self._analysis_parts(file_name, rel_path, content, mode, custom_prompt, settings)
+        title, fmt, body, sections, user_prompt = a["title"], a["fmt"], a["body"], a["sections"], a["user_prompt"]
+        llm_reply, fallback_used = self._generate_llm_response(
+            settings=settings,
+            system_prompt=prompts.DOC_SYSTEM,
+            user_prompt=user_prompt,
+            top_items=None,
+            question=f"{title} 문서 분석",
+            max_tokens=4000,
+        )
+
+        if fallback_used or not llm_reply.strip():
+            analysis_md = self._build_document_analysis_fallback(
+                title=title,
+                file_name=file_name,
+                rel_path=rel_path,
+                raw_content=content,
+                mode=mode,
+                reason_notice=llm_reply if fallback_used else "",
+            )
+            fallback_used = True
+        else:
+            analysis_md = a["header_fm"] + llm_reply.strip()
+
+        return {
+            "ok": True,
+            "title": title,
+            "file_name": file_name,
+            "rel_path": rel_path,
+            "source_format": fmt,
+            "section_count": len(sections),
+            "char_count": len(body),
+            "fallback_used": fallback_used,
+            "suggested_note_path": a["suggested_note_path"],
+            "suggested_md_path": a["suggested_note_path"],
+            "analysis_markdown": analysis_md,
+        }
+
+    def stream_analysis(self, file_name: str, rel_path: str, content: str, mode: str = "summary",
+                        custom_prompt: str = "", settings: Optional[AppSettings] = None,
+                        stop: Optional[threading.Event] = None):
+        """문서 분석을 받는 대로: meta → chunk… → done(analysis_markdown). 화면이 '분석 중 · n초'와 글을 바로 보여 줄 수 있게
+        (예전엔 다 끝날 때까지 한 번에 받아 30~60초 동안 아무 반응이 없어 보였다 — 사용자 지적)"""
+        settings = settings or load_settings()
+        a = self._analysis_parts(file_name, rel_path, content, mode, custom_prompt, settings)
+        yield {"type": "meta", "title": a["title"], "file_name": file_name, "rel_path": rel_path, "source_format": a["fmt"],
+               "section_count": len(a["sections"]), "char_count": len(a["body"]), "sampled": a["sampled"],
+               "provider": provider_label(settings)}
+        parts: List[str] = []
+        fallback = False
+        try:
+            for piece in make_llm(settings).stream(prompts.DOC_SYSTEM, a["user_prompt"], max_tokens=4000, temperature=0.3,
+                                                   timeout=180, stop=stop):
+                parts.append(piece)
+                yield {"type": "chunk", "text": piece}
+        except Exception as e:
+            if not parts:   # 첫 글도 못 받았으면 노트 원문으로 만든 요약으로 대신
+                md = self._build_document_analysis_fallback(title=a["title"], file_name=file_name, rel_path=rel_path,
+                                                            raw_content=content, mode=mode, reason_notice=f"⚠️ AI 응답 실패: {e}")
+                fallback = True
+                parts = [md]
+                yield {"type": "replace", "text": md}
+            else:
+                note = f"\n\n> ⚠️ 받다가 끊겼습니다: {e}"
+                parts.append(note)
+                yield {"type": "chunk", "text": note}
+        text = "".join(parts).strip()
+        yield {"type": "done", "stopped": bool(stop and stop.is_set()), "fallback": fallback,
+               "analysis_markdown": text if fallback else (a["header_fm"] + text if text else ""),
+               "suggested_note_path": a["suggested_note_path"]}
+
+    def _analysis_parts(self, file_name: str, rel_path: str, content: str, mode: str, custom_prompt: str,
+                        settings: AppSettings) -> Dict[str, Any]:
+        """문서 분석 프롬프트와 정보(한 번에 받기·흘려 받기가 같이 쓴다)"""
+        info = self.parser.extract_note_metadata(file_name, content)
+        frontmatter, body = self.parser._extract_frontmatter(content)
+        sections = self.parser._split_by_headers(body)
+        title = info.get("title") or (file_name.rsplit(".", 1)[0] if "." in file_name else file_name)
+        fmt = str(frontmatter.get("source_format") or (file_name.rsplit(".", 1)[-1].upper() if "." in file_name else "MD"))
         instruction = custom_prompt.strip() or prompts.DOC_MODES.get(mode, prompts.DOC_MODES["summary"])
 
         # 긴 문서는 앞부분 + 뒷부분을 골라 보낸다. 로컬 모델(문맥이 작음)은 더 짧게
@@ -1632,52 +1711,18 @@ class HybridRAGEngine:
             )
 
         user_prompt = prompts.doc_user(file_name, rel_path, fmt, title, len(body), len(sections), instruction, sampled_body)
-        llm_reply, fallback_used = self._generate_llm_response(
-            settings=settings,
-            system_prompt=prompts.DOC_SYSTEM,
-            user_prompt=user_prompt,
-            top_items=None,
-            question=f"{title} 문서 분석",
-            max_tokens=3000,
+        header_fm = (
+            "---\n"
+            f'title: "{title} - AI 분석 노트"\n'
+            f'source_document: "{rel_path}"\n'
+            f'source_format: "{fmt}"\n'
+            f"tags: [문서분석, {fmt.lower()}, AI요약]\n"
+            "---\n\n"
         )
-
-        if fallback_used or not llm_reply.strip():
-            analysis_md = self._build_document_analysis_fallback(
-                title=title,
-                file_name=file_name,
-                rel_path=rel_path,
-                raw_content=content,
-                mode=mode,
-                reason_notice=llm_reply if fallback_used else "",
-            )
-            fallback_used = True
-        else:
-            header_fm = (
-                "---\n"
-                f'title: "{title} - AI 분석 노트"\n'
-                f'source_document: "{rel_path}"\n'
-                f'source_format: "{fmt}"\n'
-                f"tags: [문서분석, {fmt.lower()}, AI요약]\n"
-                "---\n\n"
-            )
-            analysis_md = header_fm + llm_reply.strip()
-
         stem_no_ext = rel_path.rsplit(".", 1)[0] if "." in rel_path else rel_path
-        suggested_note_path = f"{stem_no_ext}_분석정리.md"
-
-        return {
-            "ok": True,
-            "title": title,
-            "file_name": file_name,
-            "rel_path": rel_path,
-            "source_format": fmt,
-            "section_count": len(sections),
-            "char_count": len(body),
-            "fallback_used": fallback_used,
-            "suggested_note_path": suggested_note_path,
-            "suggested_md_path": suggested_note_path,
-            "analysis_markdown": analysis_md,
-        }
+        return {"title": title, "fmt": fmt, "body": body, "sections": sections, "user_prompt": user_prompt,
+                "header_fm": header_fm, "sampled": len(body) > max_prompt_chars,
+                "suggested_note_path": f"{stem_no_ext}_분석정리.md"}
 
 
 def _trim_history(history: Optional[List[Dict[str, str]]]) -> List[Dict[str, str]]:

@@ -342,6 +342,18 @@
   언어 이름 바꾸기 `HLJS_ALIAS`(batch→dos, toml→ini, vue/svelte→xml). 2,000줄 파이썬 그리기 27ms.
 - 노트·AI 답의 ```언어 코드 블록```도 같은 색(`renderMarkdown`의 코드 블록 → `highlightToHtml`).
 
+## 오래 걸리는 일 보이기 (2026-11-02, 사용자: "AI 분석 버튼을 눌러도 반응이 없다", "모든 버튼")
+- **문서 분석**(📊 AI 분석·정리·핵심요약·학습노트화·표·데이터분석·정리본 .md 저장): `/api/documents/analyze/stream`(NDJSON meta → chunk… → done,
+  `rag_engine.stream_analysis`, 프롬프트는 `_analysis_parts`로 한 번에 받기와 공유). 누르면 대화 화면에 질문 + 답 칸이 바로 뜨고
+  "⏳ AI가 문서를 읽고 분석하는 중 · n초 · 글자 수"(1초마다) → 받는 대로 글 → "완료 · n초". ⏹ 멈춤(`/api/chat/stop` id = job_id, `activeChat`).
+  저장 모드면 다 받은 뒤 서버가 저장하고 답 칸에 [📄 저장한 정리본 열기]. 예전엔 한 번에 받아 30~60초 동안 토스트 하나뿐이었다. 답 한도 3000 → 4000.
+- **답은 질문·첫 부분부터**: `ai_scroll` 기본 hold — 답이 오면 그 질문을 대화 칸 맨 위에 두고 답이 아래로 차오른다(`scrollChatToQuestion`, 대화 칸만 굴림).
+  예전 기본 follow(끝을 따라감)는 답의 끝만 보여 줬다. 예전 설정 파일의 follow는 한 번 hold로 옮겼다(`ai_scroll_rev`). 설정에서 '끝을 따라 내려가기'로 되돌릴 수 있다.
+- **모든 버튼**: 버튼마다 달지 않고 `window.fetch`를 감싼다 — 버튼(·팔레트 줄)을 누른 뒤 0.8초 안에 시작된 첫 서버 요청이 0.4초 넘게 걸리면
+  그 버튼에 `.is-busy`(오른쪽 위 도는 점·흐리게) + 탭 줄 오른쪽 `#busyPill` "⟳ 버튼 이름 처리 중 · n초"(이름은 누르는 순간에 읽음 — 누른 뒤 '진단 중…'으로 바뀌는 버튼이 있다).
+  화면이 저절로 보내는 요청(`BUSY_IGNORE`: status·ai/wait·ui-state·similar·links·chats 목록·tags·graph)은 묶지 않는다.
+  흘려 받는 요청(대화·분석·정리)은 머리를 받으면 끝나므로 각 화면이 자기 진행을 보여 준다.
+
 ## 노트 오른쪽 정보 칸 (2026-10-30, 사용자: "할 수 있는 것도 없고 청크는 반복 정보뿐인데 메인에 있을 이유가 있나")
 - `#noteInspectorSidebar`(이 문서에 건 연결·역방향 링크·색인 상세)는 **기본으로 숨긴다** — 본문이 넓게. 정보 줄(태그·나가는 링크 옆) `#noteInfoChips`에
   `🔗 역링크 n`·`📎 연결 n`(있을 때만)·`🧩 n조각`(또는 ⏳ 아직 색인 전)만 두고, 누르면 칸을 열어 그 자리로(`toggleNoteInspector(true, 구역)`, 칸 안에서만 굴림 —

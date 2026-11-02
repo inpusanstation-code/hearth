@@ -447,6 +447,11 @@
     [data-theme="light"] .hljs-regexp { color: #811F3F; }
     [data-theme="light"] .hljs-section, [data-theme="light"] .hljs-selector-class, [data-theme="light"] .hljs-selector-id { color: #800000; }
     [data-theme="light"] .hljs-addition { color: #098658; } [data-theme="light"] .hljs-deletion { color: #A31515; }
+    /* 버튼을 눌러 시작한 일이 오래 걸리는 동안: 버튼 오른쪽 위에 도는 점, 살짝 흐리게 */
+    .is-busy { position: relative; opacity: 0.75; cursor: progress !important; }
+    .is-busy::after { content: ""; position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; border-radius: 50%;
+      border: 2px solid var(--accent-primary); border-top-color: transparent; animation: busy-spin 0.8s linear infinite; background: var(--bg-canvas); }
+    @keyframes busy-spin { to { transform: rotate(360deg); } }
     .code-view .code-ln { display: inline-block; width: 3.2em; padding-right: 0.9em; text-align: right; color: var(--text-muted); opacity: 0.6; user-select: none; }
     .model-picker { background: var(--bg-elevated); border-color: var(--border-strong); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
     .model-pick-row { padding: 5px 12px; font-family: ui-monospace, Consolas, monospace; font-size: 0.75rem; cursor: pointer; white-space: nowrap; display: flex; gap: 8px; }
@@ -636,6 +641,10 @@
       <div class="flex items-center gap-2 min-w-0">
         <span id="topWorkPill" class="hidden shrink-0 items-center gap-1.5 text-[0.6875rem] px-2 py-0.5 rounded-md bg-violet-500/15 text-violet-300 border border-violet-500/30 whitespace-nowrap" title="">
           <span class="work-spin">⟳</span><span id="topWorkText"></span>
+        </span>
+        <!-- 버튼을 눌러 시작한 일이 0.4초 넘게 걸리는 동안(window.fetch 감싸기) -->
+        <span id="busyPill" class="hidden shrink-0 items-center gap-1.5 text-[0.6875rem] px-2 py-0.5 rounded-md bg-teal-500/15 text-teal-300 border border-teal-500/30 whitespace-nowrap">
+          <span class="work-spin">⟳</span><span id="busyPillText"></span>
         </span>
         <button type="button" onclick="openAiSettings()" title="지금 연결된 AI — 누르면 AI 설정이 열립니다" class="text-[0.6875rem] px-2 py-0.5 rounded-md font-medium text-sec hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] whitespace-nowrap truncate max-w-[22vw] transition" id="headerLlmBadge">AI 확인 중...</button>
       </div>
@@ -1437,8 +1446,8 @@
                 <div>
                   <label for="set_ai_scroll" class="block text-[0.6875rem] text-sec mb-1">AI가 답을 쓰는 동안</label>
                   <select id="set_ai_scroll" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs">
+                    <option value="hold">질문·첫 부분부터 보기 (기본)</option>
                     <option value="follow">끝을 따라 내려가기</option>
-                    <option value="hold">첫 부분에 멈춰 두기</option>
                   </select>
                 </div>
                 <div>
@@ -2977,6 +2986,13 @@
       return wrapper;
     }
 
+    // 대화 칸만 굴려 그 질문을 칸 맨 위에(scrollIntoView는 바깥 칸까지 움직인다)
+    function scrollChatToQuestion(el) {
+      const box = document.getElementById('chatMessages');
+      if (!el || !box) return;
+      box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
+    }
+
     function copyTextToClipboard(btn) {
       const text = decodeURIComponent(btn.getAttribute('data-raw') || '');
       navigator.clipboard.writeText(text);
@@ -3030,8 +3046,9 @@
       const body = card.querySelector('.md-prose');
       const status = card.querySelector('[data-role="status"]');
       body.innerHTML = '<div class="text-xs text-sec">⏳ 볼트에서 관련 노트를 찾는 중...</div>';
-      const follow = (appSettings.ai_scroll || 'follow') === 'follow';
-      box.scrollTop = box.scrollHeight;
+      // 기본(hold): 질문을 화면 맨 위에 두고 답이 그 아래로 차오르게 — 끝을 따라가면 질문·첫 부분을 놓친다(사용자 지적)
+      const follow = (appSettings.ai_scroll || 'hold') === 'follow';
+      if (follow) box.scrollTop = box.scrollHeight; else scrollChatToQuestion(userEl);
 
       const controller = new AbortController();
       activeChat = { id: null, controller };
@@ -3111,7 +3128,7 @@
         card.graphQuery = question;
         card.querySelector('[data-role="graph"]').classList.remove('hidden');
       }
-      if (!follow) card.scrollIntoView({ block: 'start' });
+      if (!follow) scrollChatToQuestion(userEl);
       chatHistory.push({ role: 'user', content: question });
       chatHistory.push({ role: 'assistant', content: text || '(답을 받지 못했습니다)' });
       loadChatList();   // 서버가 저장한 질문이 사이드바에 보이게
@@ -3743,73 +3760,106 @@
       submitChatQuestion(new Event('submit'));
     }
 
+    // 문서 분석: 대화 화면에 질문 + 답 칸을 바로 띄우고 받는 대로 채운다(경과 초·⏹ 멈춤). 예전엔 다 끝날 때까지 아무 반응이 없어 보였다(사용자 지적)
     async function analyzeCurrentDocument(mode = 'summary', saveAsNote = false) {
       const targetPath = currentNoteDetail?.rel_path || document.getElementById('noteFilePathInput').value.trim();
-      if (!targetPath) {
-        showToast('먼저 분석할 문서를 선택해주세요.', 'warn');
-        return;
-      }
+      if (!targetPath) { showToast('먼저 분석할 문서를 선택해주세요.', 'warn'); return; }
+      if (activeChat) { showToast('AI가 다른 답을 쓰는 중입니다 — 끝나거나 ⏹ 멈춤 뒤에 다시 눌러 주세요.', 'info'); switchMainTab('chat'); return; }
+      const modeNames = { summary: '핵심 요약 및 구조 분석', study_note: '학습/지식 노트 재구성', table_data: '표·데이터 중심 분석' };
+      const modeTitle = (modeNames[mode] || '문서 분석') + (saveAsNote ? ' → 정리본 .md 저장' : '');
+      const docTitle = currentNoteDetail?.title || targetPath.split('/').pop();
+      const fmt = (getDocFormatBadge(currentNoteDetail?.ext || targetPath)?.label) || 'DOC';
 
-      const modeNames = {
-        summary: '핵심 요약 및 구조 분석',
-        study_note: '학습/지식 노트 재구성',
-        table_data: '표·데이터 중심 분석'
-      };
-      const modeTitle = modeNames[mode] || '문서 분석';
-      showToast(`📊 '${targetPath}' ${modeTitle} 진행 중...`, 'info');
+      switchMainTab('chat');
+      const welcome = document.getElementById('chatWelcomeCard');
+      if (welcome) welcome.remove();
+      const qText = `📄 [${fmt}] '${docTitle}' — ${modeTitle}`;
+      const userEl = appendChatMessage('user', qText, [], 'rag');
+      userEl.dataset.msgIndex = chatMsgCount;
+      const card = appendChatMessage('assistant', '', [], 'rag', true);
+      card.dataset.msgIndex = chatMsgCount + 1;
+      chatMsgCount += 2;
+      const body = card.querySelector('.md-prose');
+      const status = card.querySelector('[data-role="status"]');
+      const t0 = Date.now();
+      let text = '', meta = null, done = null, got = false;
+      const waitMsg = () => `⏳ AI가 문서를 읽고 분석하는 중 · ${Math.round((Date.now() - t0) / 1000)}초`
+        + (meta ? ` · ${(meta.char_count || 0).toLocaleString()}자${meta.sampled ? '(긴 문서라 앞뒤 일부)' : ''}` : '');
+      body.innerHTML = `<div class="text-xs text-sec" data-role="wait">${waitMsg()}</div>`;
+      status.textContent = '⏳ 분석 중';
+      const tick = setInterval(() => { if (!got) { const w = body.querySelector('[data-role="wait"]'); if (w) w.textContent = waitMsg(); } }, 1000);
+      scrollChatToQuestion(userEl);
 
+      const id = Math.random().toString(36).slice(2);
+      const controller = new AbortController();
+      activeChat = { id, controller };
+      setSendButtonBusy(true);
+      aiWorkStart();
+      const follow = (appSettings.ai_scroll || 'hold') === 'follow';
+      const box = document.getElementById('chatMessages');
+      let paintTimer = null;
+      const paint = () => { paintTimer = null; body.innerHTML = renderMarkdown(text) || ''; if (follow) box.scrollTop = box.scrollHeight; };
       try {
-        const res = await aiFetch('/api/documents/analyze', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            path: targetPath,
-            mode: mode,
-            save_as_note: saveAsNote
-          })
+        const res = await fetch('/api/documents/analyze/stream', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: targetPath, mode, save_as_note: saveAsNote, job_id: id }), signal: controller.signal
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || '문서 분석 실패');
-
-        await refreshStatusAndNotes(false);
-
-        if (saveAsNote && data.saved_note_path) {
-          showToast(`✨ 분석 정리 노트가 '${data.saved_note_path}'로 저장 및 인덱싱되었습니다!`, 'success');
-          await openNoteByTitleOrPath(data.saved_note_path, true);
-        } else {
-          // 채팅창에 분석 리포트를 표시하고, 원하면 새 노트로도 바로 열 수 있도록 제공
-          switchMainTab('chat');
-          const qText = `📄 [${data.source_format || 'DOC'}] '${data.title}' — ${modeTitle} 요청`;
-          const srcs = [{
-            title: data.title,
-            file_name: data.file_name,
-            rel_path: data.rel_path,
-            header_path: `${data.section_count || 1}개 섹션 · ${(data.char_count || 0).toLocaleString()}자`,
-            score: 100,
-            snippet: `${data.source_format} 원문 전체 구조 분석 결과`
-          }];
-          const welcome = document.getElementById('chatWelcomeCard');
-          if (welcome) welcome.remove();
-          appendChatMessage('user', qText, [], 'rag').dataset.msgIndex = chatMsgCount;
-          appendChatMessage('assistant', data.analysis_markdown, srcs, 'rag').dataset.msgIndex = chatMsgCount + 1;
-          chatMsgCount += 2;
-          chatHistory.push({ role: 'user', content: qText }, { role: 'assistant', content: data.analysis_markdown });
-          try {
-            const cid = await ensureChatId();
-            await fetch(`/api/chats/${cid}/messages`, {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ messages: [
-                { role: 'user', content: qText, mode: 'rag' },
-                { role: 'assistant', content: data.analysis_markdown, mode: 'rag', sources: srcs }
-              ] })
-            });
-            loadChatList();
-          } catch (_) {}
-          showToast(`📊 '${data.title}' 분석 및 정리가 완료되었습니다!`, 'success');
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `서버 오류 ${res.status}`);
+        const reader = res.body.getReader(), dec = new TextDecoder();
+        let buf = '';
+        while (true) {
+          const { value, done: eof } = await reader.read();
+          if (eof) break;
+          buf += dec.decode(value, { stream: true });
+          let nl;
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+            if (!line) continue;
+            const ev = JSON.parse(line);
+            if (ev.type === 'meta') meta = ev;
+            else if (ev.type === 'chunk' || ev.type === 'replace') {
+              text = ev.type === 'chunk' ? text + ev.text : ev.text;
+              got = true;
+              status.textContent = `⏳ ${text.length.toLocaleString()}자 받는 중`;
+              if (!paintTimer) paintTimer = setTimeout(paint, 100);
+            } else if (ev.type === 'done') done = ev;
+          }
         }
       } catch (err) {
-        showToast(`문서 분석 오류: ${err.message || err}`, 'error');
+        if (err.name !== 'AbortError') text += `\n\n> ⚠️ 문서 분석 오류: ${err.message || err}`;
+      } finally {
+        clearInterval(tick);
+        if (paintTimer) clearTimeout(paintTimer);
+        paint();
+        aiWorkEnd();
+        activeChat = null;
+        setSendButtonBusy(false);
       }
+      const stopped = !done || done.stopped;
+      status.textContent = stopped ? (text ? '멈춤 — 받은 데까지 보관됨' : '멈춤') : (done.fallback ? 'AI 대신 노트 요약' : `완료 · ${Math.round((Date.now() - t0) / 1000)}초`);
+      const finalMd = done?.analysis_markdown || text;
+      card.querySelector('[data-role="copy"]').dataset.raw = encodeURIComponent(finalMd);
+      const srcs = [{ title: docTitle, file_name: targetPath.split('/').pop(), rel_path: targetPath,
+                      header_path: meta ? `${meta.section_count || 1}개 섹션 · ${(meta.char_count || 0).toLocaleString()}자` : '문서 전체',
+                      score: 100, snippet: `${fmt} 문서 전체 분석` }];
+      card.querySelector('[data-role="sources"]').innerHTML = renderSourcesHtml(srcs)
+        + (done?.saved_note_path ? `<button onclick="openNoteByTitleOrPath(decodeURIComponent('${encodeURIComponent(done.saved_note_path)}'), true)" class="mt-2 text-xs px-2.5 py-1 rounded-lg border border-amber-500/40 text-amber-300 hover:bg-amber-500/15">📄 저장한 정리본 열기 — ${escapeHtml(done.saved_note_path)}</button>` : '');
+      if (!follow) scrollChatToQuestion(userEl);
+      chatHistory.push({ role: 'user', content: qText }, { role: 'assistant', content: finalMd || '(답을 받지 못했습니다)' });
+      try {
+        const cid = await ensureChatId();
+        await fetch(`/api/chats/${cid}/messages`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messages: [
+            { role: 'user', content: qText, mode: 'rag' },
+            { role: 'assistant', content: finalMd || '(답을 받지 못했습니다)', mode: 'rag', sources: srcs }
+          ] })
+        });
+        loadChatList();
+      } catch (_) {}
+      if (done?.saved_note_path) { await refreshStatusAndNotes(false); showToast(`✨ 정리 노트를 '${done.saved_note_path}'로 저장했습니다.`, 'success'); }
+      else if (done?.save_error) showToast(`정리 노트를 저장하지 못했습니다: ${done.save_error}`, 'error');
+      else if (!stopped) showToast(`📊 '${docTitle}' 분석이 끝났습니다.`, 'success');
     }
 
     async function handleMarkdownUpload(event) {
@@ -5645,6 +5695,51 @@
       document.getElementById('aiWaitBar').classList.add('hidden');
       showToast('다시 연결 기다리기를 그만뒀습니다.', 'info');
     }
+
+    // ---------- 버튼을 눌러 시작한 일이 오래 걸리면 보이게(2026-11-02, 사용자 요청: "모든 버튼") ----------
+    // 버튼마다 따로 달지 않고 한 곳에서: 버튼을 누른 직후 시작된 서버 요청이 0.4초 넘게 걸리면
+    // 그 버튼에 도는 표시(.is-busy)를 달고, 위쪽 알약(#topWorkPill)에 "⏳ 버튼 이름 · n초"를 띄운다. 끝나면 걷는다.
+    // 화면이 저절로 보내는 요청(상태 확인·목록 새로고침 등)은 버튼과 묶지 않는다.
+    const BUSY_IGNORE = /\/api\/(status|ai\/wait|ui-state|notes\/similar|links|chats(\?|$)|tags|graph)/;
+    let lastPressed = { btn: null, t: 0 };
+    const busyJobs = new Map();   // id → { label, t0, btn }
+    let busySeq = 0, busyTimer = null;
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest?.('button, [role="button"], .palette-item');
+      if (b) lastPressed = { btn: b, t: Date.now(), label: busyLabel(b) };   // 이름은 누르는 순간에(누른 뒤 버튼 글이 '진단 중…'처럼 바뀐다)
+    }, true);
+    function busyLabel(btn) {
+      const t = (btn.getAttribute('aria-label') || btn.innerText || btn.title || '').replace(/\s+/g, ' ').trim();
+      return t.length > 24 ? t.slice(0, 24) + '…' : (t || '작업');
+    }
+    function renderBusyPill() {
+      const pill = document.getElementById('busyPill');
+      if (!pill) return;
+      const jobs = [...busyJobs.values()].filter(j => Date.now() - j.t0 >= 400);
+      pill.classList.toggle('hidden', !jobs.length);
+      if (!jobs.length) return;
+      const j = jobs[jobs.length - 1];
+      document.getElementById('busyPillText').textContent =
+        `${j.label} 처리 중 · ${Math.round((Date.now() - j.t0) / 1000)}초` + (jobs.length > 1 ? ` (외 ${jobs.length - 1}개)` : '');
+      jobs.forEach(x => x.btn && x.btn.isConnected && x.btn.classList.add('is-busy'));
+    }
+    const _rawFetch = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      const fresh = lastPressed.btn && Date.now() - lastPressed.t < 800 && !BUSY_IGNORE.test(url);
+      if (!fresh) return _rawFetch(input, init);
+      const id = ++busySeq, btn = lastPressed.btn, label = lastPressed.label;
+      lastPressed = { btn: null, t: 0 };   // 한 번 누름에 첫 요청 하나만 묶는다
+      busyJobs.set(id, { label: label || busyLabel(btn), t0: Date.now(), btn });
+      if (!busyTimer) busyTimer = setInterval(() => { renderBusyPill(); if (!busyJobs.size) { clearInterval(busyTimer); busyTimer = null; } }, 400);
+      const finish = () => {
+        const j = busyJobs.get(id);
+        busyJobs.delete(id);
+        if (j?.btn && ![...busyJobs.values()].some(x => x.btn === j.btn)) j.btn.classList.remove('is-busy');
+        renderBusyPill();
+      };
+      return _rawFetch(input, init).then(r => { finish(); return r; }, err => { finish(); throw err; });
+    };
 
     // 문서 분석처럼 한 번에 받는 AI 요청도 붐빔 안내가 뜨게 감싼다
     async function aiFetch(url, opts) {
