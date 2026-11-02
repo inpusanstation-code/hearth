@@ -406,6 +406,38 @@ def note_sheet(path: str = Query(...), sheet: int = Query(0, ge=0), offset: int 
         raise HTTPException(status_code=500, detail=f"표를 읽지 못했습니다: {e}")
 
 
+class RevealRequest(BaseModel):
+    path: str
+    folder: bool = False   # 폴더 줄에서: 그 폴더 자체를 연다
+
+
+@app.post("/api/notes/reveal")
+def note_reveal(req: RevealRequest):
+    """파일 위치 열기: Windows 탐색기로 그 폴더를 열고 파일을 골라 둔다. folder면 그 폴더를 연다(볼트·자료 소스 안만)"""
+    import subprocess
+    import sys as _sys
+    try:
+        vault = get_active_local_vault_dir(load_settings())
+        if req.folder:   # 폴더 경로는 안쪽 가짜 파일로 안전 확인을 거친 뒤 그 부모(볼트·소스 밖으로 못 나가게)
+            target = sync_manager._resolve_safe_note_path(req.path.rstrip("/") + "/_.md", vault).parent
+        else:
+            target = sync_manager._resolve_safe_note_path(req.path, vault)
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    if not target.exists():
+        raise HTTPException(status_code=404, detail="파일을 찾을 수 없습니다.")
+    try:
+        if _sys.platform == "win32":
+            subprocess.Popen(["explorer.exe", str(target)] if req.folder else ["explorer.exe", "/select,", str(target)])
+        elif _sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", str(target)])
+        else:
+            subprocess.Popen(["xdg-open", str(target.parent)])
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"파일 위치를 열지 못했습니다: {e}")
+    return {"ok": True, "folder": str(target if req.folder else target.parent)}
+
+
 @app.get("/api/notes/original")
 def note_original(path: str = Query(...)):
     """PDF 원본 그대로 — 노트 화면 '📄 원본 PDF' 보기(창 안의 PDF 보기 프로그램이 연다). 같은 앱 화면에서만 쓴다(CORS를 열지 않음)"""
