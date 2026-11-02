@@ -390,6 +390,22 @@ def list_notes():
     }
 
 
+@app.get("/api/notes/sheet")
+def note_sheet(path: str = Query(...), sheet: int = Query(0, ge=0), offset: int = Query(0, ge=0), limit: int = Query(300, ge=1, le=2000)):
+    """표 문서(xlsx·xls·csv·tsv)의 시트·행 그대로 — 읽기 모드가 엑셀처럼 그린다(sheet_view.py). 몇백 행씩 나눠 준다"""
+    import sheet_view
+    try:
+        target = sync_manager._resolve_safe_note_path(path, get_active_local_vault_dir(load_settings()))
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    if target.suffix.lower() not in sheet_view.SHEET_EXTS or not target.is_file():
+        raise HTTPException(status_code=404, detail="표로 볼 수 없는 문서입니다.")
+    try:
+        return sheet_view.page(target, sheet, offset, limit)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"표를 읽지 못했습니다: {e}")
+
+
 @app.get("/api/notes/original")
 def note_original(path: str = Query(...)):
     """PDF 원본 그대로 — 노트 화면 '📄 원본 PDF' 보기(창 안의 PDF 보기 프로그램이 연다). 같은 앱 화면에서만 쓴다(CORS를 열지 않음)"""

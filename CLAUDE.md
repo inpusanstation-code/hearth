@@ -361,6 +361,19 @@
   화면이 저절로 보내는 요청(`BUSY_IGNORE`: status·ai/wait·ui-state·similar·links·chats 목록·tags·graph)은 묶지 않는다.
   흘려 받는 요청(대화·분석·정리)은 머리를 받으면 끝나므로 각 화면이 자기 진행을 보여 준다.
 
+## 표 문서 읽기 (2026-11-02, 사용자: "xlsx·csv가 읽기 모드에서 제대로 안 보인다")
+- 원인: 화면의 마크다운 그리기(`renderMarkdown`)가 **표를 몰랐다** — 표 문서 추출본(50행씩 마크다운 표)이 '| a | b |' 줄 그대로 보였다(AI 답의 표도).
+  → `renderMarkdown`이 표를 그린다(머리 줄 다음 `|---|` 줄, `:---:` 가운데·`---:` 오른쪽 맞춤, 칸 안 `\|`, 넓으면 옆으로 굴림 `.md-table-wrap`).
+- **표 문서 보기**(xlsx·xlsm·xls·csv·tsv의 읽기 모드): `sheet_view.py` + `/api/notes/sheet?path&sheet&offset&limit`(300행씩) → 엑셀처럼
+  시트 탭·열 글자(A, B…)·행 번호, 열 글자 줄·첫 행(머리, 끌 수 있음 `hearth_sheet_header`)·행 번호는 굴려도 붙어 있다(`#notePreviewBody.sheet-mode`의 `.sheet-scroll` 안에서 굴림 —
+  끌기 스크롤도 된다). 숫자 칸은 오른쪽 맞춤, 아래로 굴리면 300행씩 더(`onSheetScroll`). 긴 글이 많은 시트(칸 평균 30자 넘음 — 번역 문장 쌍 등)는 줄바꿈으로 시작
+  ('긴 글 줄바꿈', `hearth_sheet_wrap` auto|on|off), 아니면 한 줄 + … + 마우스 올리면 전체. '마크다운 원본'은 예전처럼 색인용 추출본.
+- 읽기: xlsx(openpyxl 읽기 전용·계산된 값), 예전 .xls(Excel 97–2003)는 **xlrd**(새 의존성, 날짜 칸은 날짜) — 색인 추출도 xlrd로(예전엔 바이너리에서 글자만 훑음, 추출 판 xls 4),
+  HTML로 저장된 .xls는 표마다 시트, csv는 인코딩 맞추고 구분자(, ; 탭 |)를 알아낸다. 끝의 빈 행·칸은 걷는다. 파일(경로·시각·크기)마다 최근 3개를 기억.
+  시험: 내 볼트 Flipped.xlsx(1,750행 번역 쌍)·Division by Zero.csv, 3시트 1,000행 xlsx(날짜·숫자), cp949 세미콜론 csv. 실제 예전 .xls 파일로는 시험 못 함(볼트에 없음).
+- **저장 위험 고침**: csv·tsv·html·smi·srt는 '편집 가능한 원본'(`EDITABLE_TEXT_EXTENSIONS`)이었는데 화면엔 바꾼 글(마크다운·자막 글)을 보여 줘서,
+  저장하면 그 바꾼 글로 원본을 덮어썼다 → 목록에서 빼서 PDF처럼 고친 글은 `이름.md`로 따로 저장된다.
+
 ## 노트 오른쪽 정보 칸 (2026-10-30, 사용자: "할 수 있는 것도 없고 청크는 반복 정보뿐인데 메인에 있을 이유가 있나")
 - `#noteInspectorSidebar`(이 문서에 건 연결·역방향 링크·색인 상세)는 **기본으로 숨긴다** — 본문이 넓게. 정보 줄(태그·나가는 링크 옆) `#noteInfoChips`에
   `🔗 역링크 n`·`📎 연결 n`(있을 때만)·`🧩 n조각`(또는 ⏳ 아직 색인 전)만 두고, 누르면 칸을 열어 그 자리로(`toggleNoteInspector(true, 구역)`, 칸 안에서만 굴림 —

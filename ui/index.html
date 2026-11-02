@@ -273,6 +273,29 @@
       margin: 0.22rem 0;
     }
     .md-prose blockquote p { margin: 0.3rem 0; }
+    .md-prose .md-table-wrap { overflow-x: auto; margin: 0.6rem 0; }
+    .md-prose table { border-collapse: collapse; font-size: 0.8125rem; min-width: 50%; }
+    .md-prose th, .md-prose td { border: 1px solid var(--border-subtle); padding: 0.3rem 0.6rem; vertical-align: top; }
+    .md-prose th { background: var(--bg-elevated); font-weight: 600; text-align: left; }
+    .md-prose tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--bg-elevated) 45%, transparent); }
+    /* 표 문서(xlsx·xls·csv·tsv) 읽기: 엑셀처럼 — 열 글자·행 번호·머리 줄이 굴려도 붙어 있게(칸 안에서 굴림) */
+    #notePreviewBody.sheet-mode { display: flex; flex-direction: column; overflow: hidden; padding: 0.75rem 1rem; }
+    .sheet-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-bottom: 0.5rem; }
+    .sheet-tab { font-size: 0.75rem; padding: 0.15rem 0.6rem; border-radius: 0.375rem; border: 1px solid var(--border-subtle); color: var(--text-secondary); }
+    .sheet-tab.on { background: var(--accent-primary); border-color: var(--accent-primary); color: #fff; }
+    .sheet-info { font-size: 0.6875rem; color: var(--text-muted); margin-bottom: 0.4rem; display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+    .sheet-scroll { flex: 1; overflow: auto; border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--bg-canvas); }
+    .sheet-table { border-collapse: separate; border-spacing: 0; font-size: 0.8125rem; }
+    .sheet-table th, .sheet-table td { border-right: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle);
+      padding: 0.2rem 0.5rem; white-space: nowrap; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
+    .sheet-table thead th { position: sticky; top: 0; z-index: 2; background: var(--bg-elevated); font-weight: 600; }
+    .sheet-table thead tr.letters th { color: var(--text-muted); font-weight: 500; font-size: 0.6875rem; text-align: center; }
+    .sheet-table thead tr.hdr th { top: 1.45rem; text-align: left; }
+    .sheet-table .rn { position: sticky; left: 0; z-index: 1; background: var(--bg-elevated); color: var(--text-muted); font-size: 0.6875rem; text-align: right; min-width: 2.6rem; }
+    .sheet-table thead .rn { z-index: 3; }
+    .sheet-table.wrap td, .sheet-table.wrap thead tr.hdr th { white-space: normal; max-width: 32rem; min-width: 8rem; word-break: break-word; }
+    .sheet-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .sheet-table tbody tr:hover td { background: color-mix(in srgb, var(--accent-primary) 10%, transparent); }
     .md-prose blockquote {
       border-left: 3px solid var(--accent-primary);
       background-color: var(--accent-soft);
@@ -1801,6 +1824,26 @@
           continue;
         }
 
+        // 표: 머리 줄 다음 줄이 |---|---| 이면 표로. 예전엔 표를 몰라 '| a | b |' 줄이 그대로 보였다(사용자 지적: xlsx·csv)
+        if (trimmed.startsWith('|') && i + 1 < lines.length && /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1].trim())) {
+          closeLists();
+          const cells = (ln) => {
+            let t = ln.trim();
+            if (t.startsWith('|')) t = t.slice(1);
+            if (t.endsWith('|')) t = t.slice(0, -1);
+            return t.split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
+          };
+          const aligns = cells(lines[i + 1]).map(c => c.endsWith(':') ? (c.startsWith(':') ? 'center' : 'right') : 'left');
+          const head = cells(trimmed);
+          const body = [];
+          for (i += 2; i < lines.length && lines[i].trim().startsWith('|'); i++) body.push(cells(lines[i]));
+          i--;
+          const td = (tag, c, k) => `<${tag}${aligns[k] && aligns[k] !== 'left' ? ` style="text-align:${aligns[k]}"` : ''}>${formatInline(c)}</${tag}>`;
+          htmlOut.push(`<div class="md-table-wrap"><table><thead><tr>${head.map((c, k) => td('th', c, k)).join('')}</tr></thead><tbody>${
+            body.map(r => `<tr>${head.map((_, k) => td('td', r[k] ?? '', k)).join('')}</tr>`).join('')}</tbody></table></div>`);
+          continue;
+        }
+
         if (trimmed.startsWith('>')) {
           // 이어지는 '>' 줄은 인용 하나로 — 줄마다 따로 그리면 빈 '>' 줄이 빈 인용 상자로 보였다. 빈 줄은 문단 나눔, 나머지는 줄바꿈
           closeLists();
@@ -3225,7 +3268,7 @@
         if (switchedNote) { const f = document.getElementById('noteOriginalFrame'); f.removeAttribute('src'); f.dataset.src = ''; closePdfViewer(); }
         if (isPdfNote(detail) && switchedNote && !isRestoringPageHistory && wantOriginal) setNoteEditorMode('original');
         else if (!isPdfNote(detail) && noteEditorMode === 'original') setNoteEditorMode('preview');
-        if (switchedNote) resetTidy(detail);
+        if (switchedNote) { resetTidy(detail); sheetState = null; }
         document.getElementById('noteTabLabel').innerText = detail.title || detail.file_name || '노트'; fitTabs();
         document.getElementById('noteEmptyState').classList.add('hidden');
         if (remember) rememberLastNote(detail.rel_path);
@@ -3686,8 +3729,105 @@
           }</code></pre></div>`;
         return;
       }
-      document.getElementById('notePreviewBody').innerHTML = renderMarkdown(raw);
+      const pv = document.getElementById('notePreviewBody');
+      if (isSheetNote(currentNoteDetail)) { renderSheetView(); return; }
+      pv.classList.remove('sheet-mode');
+      pv.innerHTML = renderMarkdown(raw);
       applyAnnotations();
+    }
+
+    // ---------- 표 문서 보기 (xlsx·xlsm·xls·csv·tsv) — /api/notes/sheet(sheet_view.py) ----------
+    // 엑셀처럼: 시트 탭·열 글자·행 번호, 머리 줄(첫 행)과 행 번호는 굴려도 붙어 있다. 300행씩 받고, 아래로 굴리면 더 받는다.
+    // '마크다운 원본'은 예전처럼 색인용 추출본(50행씩 마크다운 표)
+    const isSheetNote = (d) => /\.(xlsx|xlsm|xls|csv|tsv)$/i.test(d?.rel_path || d?.file_name || '');
+    let sheetState = null;   // { path, sheet, sheets, total, cols, rows, loading, headerRow }
+    const colName = (i) => { let n = '', k = i + 1; while (k > 0) { const m = (k - 1) % 26; n = String.fromCharCode(65 + m) + n; k = Math.floor((k - 1) / 26); } return n; };
+    const NUM_RE = /^[-+]?[\d,]*\.?\d+([eE][-+]?\d+)?%?$/;
+    function sheetHeaderPref() { try { return localStorage.getItem('hearth_sheet_header') !== '0'; } catch (_) { return true; } }
+    async function renderSheetView(sheet = null) {
+      const d = currentNoteDetail;
+      const pv = document.getElementById('notePreviewBody');
+      pv.classList.add('sheet-mode');
+      if (sheetState?.path === d.rel_path && (sheet === null || sheet === sheetState.sheet) && sheetState.rows) { drawSheet(); return; }
+      sheetState = { path: d.rel_path, sheet: sheet ?? 0, sheets: [], total: 0, cols: 0, rows: null, loading: true, headerRow: sheetHeaderPref() };
+      pv.innerHTML = '<div class="text-xs text-sec py-6">⏳ 표를 읽는 중…</div>';
+      await loadSheetRows(true);
+    }
+    async function loadSheetRows(first = false) {
+      const st = sheetState;
+      if (!st) return;
+      st.loading = true;
+      const offset = first ? 0 : st.rows.length;
+      try {
+        const res = await fetch(`/api/notes/sheet?path=${encodeURIComponent(st.path)}&sheet=${st.sheet}&offset=${offset}&limit=300`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `서버 오류 ${res.status}`);
+        if (sheetState !== st) return;   // 그사이 다른 문서·시트로
+        Object.assign(st, { sheets: data.sheets, sheet: data.sheet, total: data.total, cols: data.cols });
+        st.rows = first ? data.rows : st.rows.concat(data.rows);
+        st.loading = false;
+        if (first) drawSheet(); else appendSheetRows(data.rows, offset);
+      } catch (e) {
+        st.loading = false;
+        if (sheetState === st && first) document.getElementById('notePreviewBody').innerHTML =
+          `<div class="text-xs text-rose-300 py-6">⚠ 표를 읽지 못했습니다: ${escapeHtml(e.message || e)} — 위의 '마크다운 원본'으로 추출한 글을 볼 수 있습니다.</div>`;
+      }
+    }
+    function sheetRowHtml(r, rowNo) {
+      const st = sheetState;
+      let h = `<tr><td class="rn">${rowNo}</td>`;
+      for (let k = 0; k < st.cols; k++) {
+        const v = r[k] ?? '';
+        h += `<td${NUM_RE.test(v.trim()) && v.trim() ? ' class="num"' : ''}${v.length > 30 ? ` title="${escapeHtml(v)}"` : ''}>${escapeHtml(v)}</td>`;
+      }
+      return h + '</tr>';
+    }
+    function drawSheet() {
+      const st = sheetState;
+      const pv = document.getElementById('notePreviewBody');
+      const tabs = st.sheets.length > 1 ? `<div class="sheet-tabs">${st.sheets.map((sh, i) =>
+        `<button class="sheet-tab${i === st.sheet ? ' on' : ''}" onclick="renderSheetView(${i})" title="${sh.rows.toLocaleString()}행 × ${sh.cols}열">${escapeHtml(sh.name)}</button>`).join('')}</div>` : '';
+      if (!st.total) { pv.innerHTML = tabs + '<div class="text-xs text-sec py-6">이 시트는 비어 있습니다.</div>'; return; }
+      const hdr = st.headerRow && st.total > 1;
+      const body = hdr ? st.rows.slice(1) : st.rows;
+      const letters = `<tr class="letters"><th class="rn"></th>${Array.from({ length: st.cols }, (_, k) => `<th>${colName(k)}</th>`).join('')}</tr>`;
+      if (st.wrap === undefined) {   // 긴 글이 많은 시트(번역 문장 쌍 등)는 '…'로 잘리지 않게 줄바꿈으로 시작
+        const pref = (() => { try { return localStorage.getItem('hearth_sheet_wrap') || 'auto'; } catch (_) { return 'auto'; } })();
+        const cells = st.rows.slice(0, 300).flat().filter(c => c && c.trim());
+        st.wrap = pref === 'on' || (pref === 'auto' && cells.length && cells.reduce((a, c) => a + c.length, 0) / cells.length > 30);
+      }
+      const head = hdr ? `<tr class="hdr"><th class="rn">1</th>${Array.from({ length: st.cols }, (_, k) => `<th title="${escapeHtml(st.rows[0][k] ?? '')}">${escapeHtml(st.rows[0][k] ?? '')}</th>`).join('')}</tr>` : '';
+      pv.innerHTML = tabs + `
+        <div class="sheet-info"><span>${st.total.toLocaleString()}행 × ${st.cols}열</span><span id="sheetShown"></span>
+          <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" ${st.headerRow ? 'checked' : ''} onchange="toggleSheetHeader(this.checked)"> 첫 행을 머리로 고정</label>
+          <label class="flex items-center gap-1 cursor-pointer" title="끄면 칸을 한 줄로(긴 글은 …, 마우스를 올리면 전체)"><input type="checkbox" ${st.wrap ? 'checked' : ''} onchange="toggleSheetWrap(this.checked)"> 긴 글 줄바꿈</label></div>
+        <div class="sheet-scroll" id="sheetScroll"><table class="sheet-table${st.wrap ? ' wrap' : ''}"><thead>${letters}${head}</thead><tbody id="sheetBody">${
+          body.map((r, i) => sheetRowHtml(r, i + (hdr ? 2 : 1))).join('')}</tbody></table></div>`;
+      updateSheetShown();
+      document.getElementById('sheetScroll').addEventListener('scroll', onSheetScroll, { passive: true });
+    }
+    function appendSheetRows(rows, offset) {
+      const tb = document.getElementById('sheetBody');
+      if (!tb) return;
+      tb.insertAdjacentHTML('beforeend', rows.map((r, i) => sheetRowHtml(r, offset + i + 1)).join(''));
+      updateSheetShown();
+    }
+    function updateSheetShown() {
+      const st = sheetState, el = document.getElementById('sheetShown');
+      if (el) el.textContent = st.rows.length < st.total ? `· ${st.rows.length.toLocaleString()}행까지 보임 — 아래로 굴리면 더` : '';
+    }
+    function onSheetScroll(e) {
+      const st = sheetState, el = e.target;
+      if (!st || st.loading || st.rows.length >= st.total) return;
+      if (el.scrollTop + el.clientHeight > el.scrollHeight - 600) loadSheetRows(false);
+    }
+    function toggleSheetWrap(on) {
+      try { localStorage.setItem('hearth_sheet_wrap', on ? 'on' : 'off'); } catch (_) {}
+      if (sheetState) { sheetState.wrap = on; drawSheet(); }
+    }
+    function toggleSheetHeader(on) {
+      try { localStorage.setItem('hearth_sheet_header', on ? '1' : '0'); } catch (_) {}
+      if (sheetState) { sheetState.headerRow = on; drawSheet(); }
     }
 
     // ---------- 코드 색칠 (highlight.js) ----------

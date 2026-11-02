@@ -41,20 +41,16 @@ def is_code_document(path_or_name: "str | Path") -> bool:
 def code_language(path_or_name: "str | Path") -> str:
     return CODE_LANGUAGES.get(Path(path_or_name).suffix.lower(), "")
 
-# 마크다운처럼 직접 텍스트로 편집/저장 가능한 확장자
+# 마크다운처럼 직접 텍스트로 편집/저장 가능한 확장자 — 화면에 보이는 글이 파일 내용 그대로인 형식만.
+# csv·tsv·html·smi·srt는 읽을 때 표·글로 바꿔 보여 주므로 여기서 뺐다(2026-11-02): 예전엔 저장하면 그 바꾼 글로 원본을 덮어썼다.
+# 이제 PDF처럼 고친 글은 '이름.md'로 따로 저장된다
 EDITABLE_TEXT_EXTENSIONS = {
     ".md",
     ".markdown",
     ".txt",
-    ".csv",
-    ".tsv",
     ".json",
     ".yaml",
     ".yml",
-    ".html",
-    ".htm",
-    ".smi",
-    ".srt",
     ".log",
     ".ini",
 }
@@ -590,13 +586,40 @@ def _extract_hwp(path: Path) -> str:
 # 4. XLSX / XLS 스프레드시트 추출기
 # =====================================================================
 
+def _extract_xls_xlrd(path: Path) -> str:
+    import sheet_view
+    sheets = sheet_view._read_xlrd(path)
+    blocks, total_rows = [], 0
+    for sh in sheets:
+        rows = sh["rows"]
+        if not rows:
+            continue
+        total_rows += len(rows)
+        blocks.append(f"## [시트: {sh['name']}]")
+        header, data_rows = rows[0], rows[1:]
+        if not data_rows:
+            blocks.append(_format_markdown_table([header]))
+            continue
+        for idx in range(0, len(data_rows), 50):
+            batch = data_rows[idx: idx + 50]
+            if len(data_rows) > 50:
+                blocks.append(f"### {sh['name']} (행 {idx + 1} ~ {idx + len(batch)})")
+            blocks.append(_format_markdown_table([header] + batch))
+            blocks.append("")
+    return _wrap_with_frontmatter(path.stem, "XLS", "\n\n".join(blocks), {"sheets": len(sheets), "rows": total_rows})
+
+
 def _extract_xlsx(path: Path) -> str:
     if path.suffix.lower() == ".xls" and not zipfile.is_zipfile(path):
         raw = path.read_bytes()
         if b"<table" in raw[:4096].lower() or b"<html" in raw[:4096].lower():
             title, body = _extract_html(decode_bytes_with_fallback(raw), path.stem)
             return _wrap_with_frontmatter(title or path.stem, "XLS", body)
-        return _extract_legacy_ole_office(path)
+        try:   # 예전 .xls(Excel 97–2003): xlrd로 시트·칸 그대로(예전엔 바이너리에서 글자만 훑었다)
+            return _extract_xls_xlrd(path)
+        except Exception as exc:
+            logger.warning(f"xlrd로 열지 못해 글자만 훑습니다 ({path.name}): {exc}")
+            return _extract_legacy_ole_office(path)
 
     import openpyxl
 
@@ -1009,7 +1032,7 @@ def _extract_pptx(path: Path) -> str:
 # =====================================================================
 
 # 형식별 추출 판 — 추출 방식이나 한도를 바꾸면 올린다(그 형식의 예전 캐시는 다시 뽑는다)
-EXTRACT_VERSION = {".pdf": 2, ".xlsx": 3, ".xlsm": 3, ".xls": 3}
+EXTRACT_VERSION = {".pdf": 2, ".xlsx": 3, ".xlsm": 3, ".xls": 4}   # xls 4: 예전 형식을 xlrd로
 # 예전 한도로 잘린 추출본 — 이 표시가 있으면 캐시를 버리고 다시 뽑는다(형식마다 판을 올리면 멀쩡한 것까지 다시 뽑는다)
 _TRUNCATED_MARKS = ("(대용량 문서 본문 일부 생략)", "까지만 추출되었습니다.)")
 CACHE_MAX_BYTES = 64_000_000   # 예전 2MB — 넘는 긴 문서의 추출본은 저장도 못 하고 매번 다시 뽑았다
