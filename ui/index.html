@@ -452,6 +452,13 @@
     .is-busy::after { content: ""; position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; border-radius: 50%;
       border: 2px solid var(--accent-primary); border-top-color: transparent; animation: busy-spin 0.8s linear infinite; background: var(--bg-canvas); }
     @keyframes busy-spin { to { transform: rotate(360deg); } }
+    /* 앱 안 PDF 보기(PDF.js): 쪽은 흰 종이, 글자 층은 투명하게 겹쳐 고르기·복사만 */
+    .pdf-page { position: relative; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,0.35); flex: none; }
+    .pdf-page canvas { display: block; }
+    .pdf-page .pdf-num { position: absolute; left: -2.6rem; top: 0; font-size: 0.625rem; color: var(--text-muted); }
+    .pdf-page .textLayer { position: absolute; inset: 0; overflow: hidden; line-height: 1; text-size-adjust: none; forced-color-adjust: none; }
+    .pdf-page .textLayer span, .pdf-page .textLayer br { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
+    .pdf-page .textLayer ::selection { background: rgba(0, 110, 255, 0.28); }
     .code-view .code-ln { display: inline-block; width: 3.2em; padding-right: 0.9em; text-align: right; color: var(--text-muted); opacity: 0.6; user-select: none; }
     .model-picker { background: var(--bg-elevated); border-color: var(--border-strong); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
     .model-pick-row { padding: 5px 12px; font-family: ui-monospace, Consolas, monospace; font-size: 0.75rem; cursor: pointer; white-space: nowrap; display: flex; gap: 8px; }
@@ -961,7 +968,23 @@
 
           <!-- PDF 원본 보기(창 안의 PDF 보기 프로그램) — '📄 원본 PDF'를 누를 때만 불러온다 -->
           <div id="noteOriginalPane" class="hidden flex-1 min-w-0 flex flex-col overflow-hidden">
-            <iframe id="noteOriginalFrame" title="PDF 원본" class="flex-1 w-full border-0 bg-[var(--bg-canvas)]"></iframe>
+            <!-- 앱이 직접 그리는 PDF(PDF.js) — 앱의 칸이라 오른쪽 버튼 끌기 스크롤·Ctrl+휠 확대가 된다.
+                 브라우저 PDF 보기(iframe)는 앱이 손댈 수 없는 별도 프로그램이라 끌기가 안 됐다(사용자 지적) → 인쇄·내려받기가 필요할 때만 바꿔 본다 -->
+            <div class="px-3 py-1.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center gap-1.5 text-[0.6875rem] text-sec app-surface">
+              <span id="pdfZoomGroup" class="flex items-center gap-1.5">
+                <button onclick="pdfZoomStep(-1)" class="px-1.5 rounded border border-[var(--border-subtle)] hover:text-white" title="축소 (Ctrl+휠)">－</button>
+                <span id="pdfZoomText" class="w-10 text-center font-mono">100%</span>
+                <button onclick="pdfZoomStep(1)" class="px-1.5 rounded border border-[var(--border-subtle)] hover:text-white" title="확대 (Ctrl+휠)">＋</button>
+                <button onclick="pdfFitWidth()" class="px-1.5 rounded border border-[var(--border-subtle)] hover:text-white" title="폭에 맞추기">↔ 폭 맞춤</button>
+                <span id="pdfPageText" class="ml-1 font-mono"></span>
+              </span>
+              <span class="flex-1"></span>
+              <button id="pdfNativeBtn" onclick="togglePdfNative()" class="px-2 rounded border border-[var(--border-subtle)] hover:text-white" title="인쇄·내려받기·찾기가 있는 브라우저 PDF 보기(오른쪽 버튼 끌기는 안 됨)">🖨 브라우저 PDF 보기로</button>
+            </div>
+            <div id="pdfScroll" class="view-scroll flex-1 overflow-auto py-4" style="background: var(--bg-elevated)">
+              <div id="pdfPages" class="flex flex-col items-center gap-3 min-w-fit px-4"></div>
+            </div>
+            <iframe id="noteOriginalFrame" title="PDF 원본" class="hidden flex-1 w-full border-0 bg-[var(--bg-canvas)]"></iframe>
           </div>
 
           <!-- 우측 인스펙터 패인: 역방향 링크(Backlinks) & 벡터 청크(Chunks) -->
@@ -3199,7 +3222,7 @@
         currentNoteDetail = detail;
         // PDF면 '📄 원본 PDF' 보기를 보여 준다(전에 원본으로 봤으면 원본으로 연다)
         document.getElementById('noteMode-original').classList.toggle('hidden', !isPdfNote(detail));
-        if (switchedNote) { const f = document.getElementById('noteOriginalFrame'); f.removeAttribute('src'); f.dataset.src = ''; }
+        if (switchedNote) { const f = document.getElementById('noteOriginalFrame'); f.removeAttribute('src'); f.dataset.src = ''; closePdfViewer(); }
         if (isPdfNote(detail) && switchedNote && !isRestoringPageHistory && wantOriginal) setNoteEditorMode('original');
         else if (!isPdfNote(detail) && noteEditorMode === 'original') setNoteEditorMode('preview');
         if (switchedNote) resetTidy(detail);
@@ -3272,6 +3295,180 @@
     }
 
     const isPdfNote = (d) => /\.pdf$/i.test(d?.rel_path || d?.file_name || '');
+
+    // ---------- 앱 안 PDF 보기 (PDF.js, cdnjs) ----------
+    // 보이는 쪽 둘레만 그리고 멀어지면 비운다(수백 쪽 PDF도 메모리를 적게, pdfRenderVisible). 글자 층을 겹쳐 고르기·복사가 된다
+    const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+    let pdfjsReady = null;
+    let pdfView = null;   // { path, doc, scale, base:{w,h}, pages:[{el, rendered, task}] }
+    let pdfNative = false;   // 브라우저 PDF 보기로 바꿔 둠(이번 실행 동안)
+    function ensurePdfJs() {
+      if (!pdfjsReady) pdfjsReady = new Promise((res, rej) => {
+        const sc = document.createElement('script');
+        sc.src = PDFJS + 'pdf.min.js';
+        sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'; res(window.pdfjsLib); };
+        sc.onerror = () => { pdfjsReady = null; rej(new Error('PDF 보기 도구를 받지 못했습니다(인터넷 연결 확인)')); };
+        document.head.appendChild(sc);
+      });
+      return pdfjsReady;
+    }
+    function showPdfOriginal(path) {
+      const frame = document.getElementById('noteOriginalFrame');
+      const scroll = document.getElementById('pdfScroll');
+      frame.classList.toggle('hidden', !pdfNative);
+      scroll.classList.toggle('hidden', pdfNative);
+      document.getElementById('pdfZoomGroup').classList.toggle('hidden', pdfNative);
+      document.getElementById('pdfNativeBtn').textContent = pdfNative ? '📄 앱 보기로(끌기 스크롤)' : '🖨 브라우저 PDF 보기로';
+      const src = `/api/notes/original?path=${encodeURIComponent(path)}`;
+      if (pdfNative) { if (frame.dataset.src !== src) { frame.src = src; frame.dataset.src = src; } return; }
+      if (pdfView?.path === path) { requestAnimationFrame(pdfRenderVisible); return; }   // 다시 보일 때 빈 쪽이 없게
+      openPdfViewer(path, src);
+    }
+    function togglePdfNative() {
+      pdfNative = !pdfNative;
+      if (currentNoteDetail) showPdfOriginal(currentNoteDetail.rel_path);
+    }
+    function closePdfViewer() {
+      if (!pdfView) return;
+      pdfView.pages.forEach(pg => pg.task?.cancel());
+      pdfView.doc?.destroy();
+      pdfView = null;
+      document.getElementById('pdfPages').innerHTML = '';
+    }
+    async function openPdfViewer(path, src) {
+      closePdfViewer();
+      const box = document.getElementById('pdfPages');
+      box.innerHTML = '<div class="text-xs text-sec py-8">⏳ PDF를 여는 중…</div>';
+      const view = pdfView = { path, doc: null, scale: 1, base: null, pages: [] };
+      try {
+        const lib = await ensurePdfJs();
+        const doc = await lib.getDocument({ url: src }).promise;
+        if (pdfView !== view) { doc.destroy(); return; }   // 그사이 다른 문서를 열었다
+        view.doc = doc;
+        const vp = (await doc.getPage(1)).getViewport({ scale: 1 });
+        view.base = { w: vp.width, h: vp.height };
+        const scroll = document.getElementById('pdfScroll');
+        // 폭 맞춤으로 시작 — 칸이 아직 안 보여 폭을 못 재면 100%로 두고, 보이게 되면 맞춘다(needsFit)
+        view.needsFit = scroll.clientWidth < 200;
+        view.scale = view.needsFit ? 1 : Math.max(0.4, Math.min(3, (scroll.clientWidth - 72) / vp.width));
+        box.innerHTML = '';
+        for (let i = 1; i <= doc.numPages; i++) {
+          const el = document.createElement('div');
+          el.className = 'pdf-page';
+          el.dataset.page = i;
+          el.innerHTML = `<span class="pdf-num">${i}</span>`;
+          box.appendChild(el);
+          view.pages.push({ el, rendered: 0, task: null, size: null });
+        }
+        layoutPdfPages();
+        pdfRenderVisible();
+        updatePdfPageText();
+      } catch (e) {
+        if (pdfView === view) box.innerHTML = `<div class="text-xs text-rose-300 py-8">⚠ PDF를 열지 못했습니다: ${escapeHtml(e.message || e)} — 위의 [🖨 브라우저 PDF 보기로]로 볼 수 있습니다.</div>`;
+      }
+    }
+    function layoutPdfPages() {
+      const v = pdfView;
+      if (!v?.base) return;
+      v.pages.forEach(pg => {
+        const sz = pg.size || v.base;   // 그린 적 있는 쪽은 제 크기, 아니면 첫 쪽 크기로 자리만
+        pg.el.style.width = `${sz.w * v.scale}px`;
+        pg.el.style.height = `${sz.h * v.scale}px`;
+      });
+      document.getElementById('pdfZoomText').textContent = `${Math.round(v.scale * 100)}%`;
+    }
+    async function renderPdfPage(view, pg, num) {
+      if (pg.rendered === view.scale || pdfView !== view) return;
+      pg.task?.cancel();
+      const scale = view.scale;
+      try {
+        const page = await view.doc.getPage(num);
+        const vp1 = page.getViewport({ scale: 1 });
+        pg.size = { w: vp1.width, h: vp1.height };
+        const vp = page.getViewport({ scale });
+        pg.el.style.width = `${vp.width}px`;
+        pg.el.style.height = `${vp.height}px`;
+        const dpr = window.devicePixelRatio || 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.floor(vp.width * dpr);
+        canvas.height = Math.floor(vp.height * dpr);
+        canvas.style.width = `${vp.width}px`;
+        canvas.style.height = `${vp.height}px`;
+        pg.task = page.render({ canvasContext: canvas.getContext('2d'), viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null });
+        await pg.task.promise;
+        if (pdfView !== view || view.scale !== scale) return;
+        const text = document.createElement('div');
+        text.className = 'textLayer';
+        text.style.setProperty('--scale-factor', scale);
+        pg.el.querySelectorAll('canvas, .textLayer').forEach(x => x.remove());
+        pg.el.appendChild(canvas);
+        pg.el.appendChild(text);
+        pg.rendered = scale;
+        window.pdfjsLib.renderTextLayer({ textContentSource: page.streamTextContent(), container: text, viewport: vp, textDivs: [] });
+      } catch (e) {
+        if (e?.name !== 'RenderingCancelledException') console.warn('PDF 쪽 그리기 실패', num, e);
+      } finally {
+        pg.task = null;
+      }
+    }
+    function unrenderPdfPage(pg) {
+      pg.task?.cancel();
+      pg.el.querySelectorAll('canvas, .textLayer').forEach(x => { if (x.tagName === 'CANVAS') { x.width = 0; x.height = 0; } x.remove(); });
+      pg.rendered = 0;
+    }
+    function pdfSetScale(scale, anchorY) {
+      const v = pdfView;
+      if (!v?.base) return;
+      const scroll = document.getElementById('pdfScroll');
+      const y = anchorY ?? scroll.clientHeight / 2;
+      const ratio = (scroll.scrollTop + y) / Math.max(1, scroll.scrollHeight);   // 보던 자리를 지킨다
+      v.scale = Math.max(0.3, Math.min(5, scale));
+      layoutPdfPages();
+      scroll.scrollTop = ratio * scroll.scrollHeight - y;
+      pdfRenderVisible();   // 보이는 쪽은 새 크기로 다시
+    }
+    // 화면 둘레(위아래 1,200px)의 쪽만 그리고 멀어진 쪽은 비운다 — 열 때·굴릴 때·확대할 때
+    // (IntersectionObserver는 칸이 막 보이게 된 때에 첫 알림을 놓쳐 첫 쪽이 빈 채로 남았다)
+    function pdfRenderVisible() {
+      const v = pdfView;
+      if (!v?.doc) return;
+      const b = document.getElementById('pdfScroll').getBoundingClientRect();
+      if (!b.height) return;
+      if (v.needsFit && b.width >= 200) { v.needsFit = false; pdfFitWidth(); return; }   // pdfFitWidth가 다시 부른다
+      v.pages.forEach((pg, i) => {
+        const r = pg.el.getBoundingClientRect();
+        if (r.bottom > b.top - 1200 && r.top < b.bottom + 1200) renderPdfPage(v, pg, i + 1);
+        else if (pg.rendered) unrenderPdfPage(pg);
+      });
+    }
+    function pdfZoomStep(dir) { if (pdfView) pdfSetScale(pdfView.scale * (dir > 0 ? 1.15 : 1 / 1.15)); }
+    function pdfFitWidth() {
+      if (!pdfView?.base) return;
+      pdfSetScale((document.getElementById('pdfScroll').clientWidth - 72) / pdfView.base.w);
+    }
+    function updatePdfPageText() {
+      const v = pdfView;
+      if (!v?.pages.length) return;
+      const scroll = document.getElementById('pdfScroll');
+      if (!scroll.clientHeight) return;   // 칸이 안 보일 때는 위치를 잴 수 없다
+      const top = scroll.getBoundingClientRect().top + scroll.clientHeight * 0.3;
+      let cur = 1;
+      for (let i = 0; i < v.pages.length; i++) { if (v.pages[i].el.getBoundingClientRect().top <= top) cur = i + 1; else break; }
+      document.getElementById('pdfPageText').textContent = `${cur} / ${v.pages.length}쪽`;
+    }
+    // 칸이 보이게 되거나 크기가 바뀌면(창 크기·탐색기 여닫기) 그 자리의 쪽을 그린다 — 보이지 않을 때 연 문서는 그때 폭에 맞춘다
+    new ResizeObserver(() => { if (pdfView) { pdfRenderVisible(); updatePdfPageText(); } }).observe(document.getElementById('pdfScroll'));
+    let pdfScrollRaf = 0;
+    document.getElementById('pdfScroll').addEventListener('scroll', () => {
+      if (pdfScrollRaf) return;
+      pdfScrollRaf = requestAnimationFrame(() => { pdfScrollRaf = 0; updatePdfPageText(); pdfRenderVisible(); });
+    }, { passive: true });
+    document.getElementById('pdfScroll').addEventListener('wheel', (e) => {   // Ctrl+휠: PDF만 확대·축소(창 전체 확대 대신)
+      if (!e.ctrlKey || !pdfView) return;
+      e.preventDefault();
+      const b = document.getElementById('pdfScroll').getBoundingClientRect();
+      pdfSetScale(pdfView.scale * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientY - b.top);
+    }, { passive: false });
     // PDF 원본 보기: 고른 적이 있으면 다음 PDF도 원본으로 연다(PDF를 다른 보기로 바꾸면 다시 읽기 모드로)
     const pdfPrefersOriginal = () => { try { return localStorage.getItem('hearth_pdf_original') === '1'; } catch (_) { return false; } };
     // ---------- ✨ 보기 좋게 정리 (tidy.py) ----------
@@ -3428,9 +3625,7 @@
         previewPane.classList.add('hidden');
       }
       if (mode === 'original') {
-        const frame = document.getElementById('noteOriginalFrame');
-        const src = `/api/notes/original?path=${encodeURIComponent(currentNoteDetail.rel_path)}`;
-        if (frame.dataset.src !== src) { frame.src = src; frame.dataset.src = src; }
+        showPdfOriginal(currentNoteDetail.rel_path);
         rawPane.classList.add('hidden');
         previewPane.classList.add('hidden');
       }
