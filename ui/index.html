@@ -2064,6 +2064,9 @@
     window.addEventListener('resize', () => fitTabs());
 
     let graphFocusPending = false;   // 마지막 그래프 뒤에 사용자가 문서를 열었나
+    // 답변·질문의 [🕸️ 그래프]처럼 '이 그래프'를 바로 그릴 때: 탭을 옮기며 하던 자동 그리기(예전 그래프 다시 그리기·지금 문서 위주)를 건너뛴다.
+    // 예전엔 그 자동 그리기의 답이 늦게 와 답변 그래프를 덮어 '질문과 상관없는 예전 그래프'가 보였다(사용자 지적)
+    let graphNoAuto = false;
     function switchMainTab(tab, autoLoadFirstNote = true) {
       if (activeMainTab === 'graph' && tab !== 'graph') saveGraphLayout();
       activeMainTab = tab;
@@ -2085,8 +2088,11 @@
         // 문서를 열어 본 뒤 그래프로 오면 그 문서 위주로(사용자 요청) — [전체] 등을 누르면 그대로 바뀐다.
         // 이때는 예전 그래프를 다시 그리지 않는다: 예전엔 '지금 데이터로 다시 그리기'가 이전 문서의 위주 그래프를 함께 요청해,
         // 그 답이 늦게 오면 새 문서 그래프를 덮어썼다(사용자 지적: 다른 파일을 열었는데 그래프가 안 바뀜)
-        const focus = graphFocusPending && currentNoteDetail && !currentNoteDetail.companion_of;
-        initGraphSimulation(focus);
+        const explicit = graphNoAuto;
+        graphNoAuto = false;
+        const focus = !explicit && graphFocusPending && currentNoteDetail && !currentNoteDetail.companion_of;
+        if (explicit) { graphFocusPending = false; docFocusSeq++; }   // 늦게 오는 문서 위주 그래프 답은 버린다
+        initGraphSimulation(focus || explicit);
         if (focus) {
           graphFocusPending = false;
           showDocFocusGraph(currentNoteDetail.rel_path);
@@ -2759,8 +2765,9 @@
       const sources = (ans && ans.role === 'assistant' && ans.sources) || [];
       if (!qm) return;
       if (!sources.length) { showToast('이 질문의 답에는 인용된 노트가 없습니다.', 'warn'); return; }
+      graphNoAuto = true;
       switchMainTab('graph');
-      runGraphSearch(qm.content, sources);
+      runGraphSearch(qm.content, sources, { answer: true });
     }
 
     function toggleChatOpen(id) {
@@ -4493,7 +4500,7 @@
     }
 
     // ---------- 검색 결과 그래프 ----------
-    async function runGraphSearch(query, presetSources = null) {
+    async function runGraphSearch(query, presetSources = null, opts = {}) {
       query = (query || '').trim();
       if (!query) { showToast('질문이나 검색어를 넣어 주세요.', 'warn'); return; }
       document.getElementById('graphQueryInput').value = query;
@@ -4516,10 +4523,23 @@
       for (const src of sources) {
         const rp = src.rel_path || src.file_name;
         const cur = byPath.get(rp);
-        if (!cur || (src.score || 0) > cur.score) byPath.set(rp, { rel_path: rp, title: src.title || rp, score: src.score || 0, tags: src.tags || '', chunks: (cur?.chunks || 0) + 1 });
-        else cur.chunks++;
+        const cited = [...(cur?.cited || [])];
+        if (src.header_path && !cited.includes(src.header_path)) cited.push(src.header_path);   // 이 질문에서 인용한 부분(페이지·섹션)
+        if (!cur || (src.score || 0) > cur.score) byPath.set(rp, { rel_path: rp, title: src.title || rp, score: src.score || 0, tags: src.tags || '', chunks: (cur?.chunks || 0) + 1, cited });
+        else { cur.chunks++; cur.cited = cited; }
       }
-      graphSearch = { query, results: [...byPath.values()].sort((a, b) => b.score - a.score).slice(0, 20) };
+      const gs = { query, results: [...byPath.values()].sort((a, b) => b.score - a.score).slice(0, 20), answer: Boolean(opts.answer) };
+      graphSearch = gs;
+      if (gs.answer && gs.results.length > 1) {
+        // 인용한 문서끼리 핵심어가 겹치나(관계도) — 1.5초 안에 오면 함께 그린다, 늦으면 받은 뒤 다시
+        const relP = fetch('/api/notes/relations', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                                     body: JSON.stringify({ paths: gs.results.map(r => r.rel_path) }) })
+          .then(r => r.json()).then(j => j.pairs || []).catch(() => []);
+        const rels = await Promise.race([relP, new Promise(r => setTimeout(() => r(null), 1500))]);
+        if (graphSearch !== gs) return;
+        if (rels) gs.relations = rels;
+        else relP.then(r => { if (graphSearch === gs) { gs.relations = r; rebuildSearchGraph(); } });
+      }
       if (graphMode !== 'search') { graphMode = 'search'; setGraphMode('search'); }
       else rebuildSearchGraph();
     }
@@ -4550,13 +4570,22 @@
         const norm = hi - lo > 3 ? 0.5 * (r.score - lo) / (hi - lo) + 0.5 * rankNorm : rankNorm;
         const ang = (i / res.length) * Math.PI * 2 - Math.PI / 2;
         const dist = 130 + (1 - norm) * 230;
-        const node = { id: r.rel_path, label: r.title, kind: 'note', rank: i + 1, score: r.score, norm, group: noteGroup(r.rel_path), note: r.note, why: r.why,
+        const node = { id: r.rel_path, label: r.title, kind: 'note', rank: i + 1, score: r.score, norm, group: noteGroup(r.rel_path), note: r.note, why: r.why, cited: r.cited,
                        tags: meta.get(r.rel_path)?.tags || (r.tags ? r.tags.split(',').filter(Boolean) : []),
                        x: Math.cos(ang) * dist, y: Math.sin(ang) * dist, vx: 0, vy: 0 };
         byId.set(r.rel_path, node);
         simNodes.push(node);
         addGraphEdge(center, node, 'query', dist);
       });
+      // 답변 그래프: 인용한 문서끼리 핵심어가 겹치면 선(굵기 = 겹침 정도, 점에 마우스를 올리면 겹치는 말)
+      for (const rel of graphSearch.relations || []) {
+        const a = byId.get(rel.a), b = byId.get(rel.b);
+        if (!a || !b) continue;
+        addGraphEdge(a, b, 'rel', 150 - Math.min(60, rel.score * 200));
+        Object.assign(simEdges[simEdges.length - 1], { shared: rel.shared, weight: rel.score });
+        (a.rels = a.rels || []).push({ other: b, shared: rel.shared });
+        (b.rels = b.rels || []).push({ other: a, shared: rel.shared });
+      }
       // 찾은 노트끼리의 [[위키링크]], (선택) 이웃 노트
       const withNeighbors = document.getElementById('graphNeighbors').checked;
       for (const e of graphData.edges || []) {
@@ -4582,6 +4611,7 @@
       const nb = simNodes.filter(n => n.neighbor).length;
       document.getElementById('graphStatsBadge').innerText = graphSearch.plain
         ? `${graphSearch.query} · 문서 ${res.length}${graphSearch.total > res.length ? ` (전체 ${graphSearch.total} 중)` : ''}`
+        : graphSearch.answer ? `인용한 문서 ${res.length}${(graphSearch.relations || []).length ? ` · 문서끼리 이어짐 ${graphSearch.relations.length}` : ''}`
         : `찾은 노트 ${res.length}${nb ? ` · 이웃 ${nb}` : ''}`;
       document.getElementById('graphResultTitle').innerText = graphSearch.plain ? graphSearch.query : `“${graphSearch.query}”`;
       const ideaBtn = document.getElementById('graphIdeaBtn');
@@ -4599,7 +4629,10 @@
         <div class="palette-item !py-1.5" onclick="focusGraphNode(decodeURIComponent('${encodeURIComponent(r.rel_path)}'))" ondblclick="openNoteByTitleOrPath(decodeURIComponent('${encodeURIComponent(r.rel_path)}'))" title="${escapeHtml(r.rel_path)}\n(두 번 누르면 노트 열기)">
           <span class="font-mono text-mut w-5 shrink-0 text-right">${i + 1}</span>
           <span class="w-2 h-2 rounded-full shrink-0" style="background:${groupColor(noteGroup(r.rel_path))}"></span>
-          <span class="truncate">${escapeHtml(r.title)}</span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate">${escapeHtml(r.title)}</span>
+            ${graphSearch.answer && r.cited?.length ? `<span class="block truncate text-[0.625rem] text-mut" title="이 질문에서 인용한 부분">인용: ${escapeHtml(r.cited.slice(0, 3).join(' · '))}</span>` : ''}
+          </span>
           <span class="kbd truncate max-w-[40%]" title="${escapeHtml(r.note || '')}">${r.note != null ? escapeHtml(r.note) : Math.round(r.score) + '%'}</span>
         </div>`).join('');
       panel.classList.remove('hidden');
@@ -4841,8 +4874,11 @@
     function showAnswerGraph(btn) {
       const card = btn.closest('[data-msg-index], .max-w-3xl');
       if (!card || !card.graphSources) return;
+      // 질문 글: 방금 받은 답은 card.graphQuery, 저장된 대화를 다시 연 답은 바로 위 질문 말풍선에서
+      const q = card.graphQuery || card.previousElementSibling?.querySelector('.whitespace-pre-wrap')?.innerText || '이 답변';
+      graphNoAuto = true;
       switchMainTab('graph');
-      runGraphSearch(card.graphQuery || '이 답변', card.graphSources);
+      runGraphSearch(q, card.graphSources, { answer: true });
     }
     function graphFromSelected() {
       if (!selectedGraphNode) return;
@@ -5044,8 +5080,8 @@
         if (e.hl !== t) graphFading = true;
         if (e.kind === 'query') ctx.setLineDash([4 / sc, 4 / sc]); else ctx.setLineDash([]);
         ctx.globalAlpha = e.kind === 'member' ? 0.35 : e.kind === 'query' ? 0.45 : 0.7;
-        ctx.strokeStyle = edgeColor;
-        ctx.lineWidth = (e.kind === 'link' ? 1.1 : 0.7) / Math.max(0.6, sc);
+        ctx.strokeStyle = e.kind === 'rel' ? 'rgba(45, 212, 191, 0.75)' : edgeColor;
+        ctx.lineWidth = (e.kind === 'rel' ? 0.9 + Math.min(3, (e.weight || 0) * 12) : e.kind === 'link' ? 1.1 : 0.7) / Math.max(0.6, sc);
         ctx.beginPath();
         ctx.moveTo(e.source.x, e.source.y);
         ctx.lineTo(e.target.x, e.target.y);
@@ -5055,6 +5091,13 @@
           ctx.strokeStyle = accent;
           ctx.lineWidth = 1.6 / Math.max(0.6, sc);
           ctx.stroke();
+          if (e.kind === 'rel' && e.shared?.length && e.hl > 0.3) {   // 어떤 말로 이어졌나
+            ctx.globalAlpha = e.hl;
+            ctx.font = `${11 * (appSettings.font_scale || 1) / sc}px sans-serif`;
+            ctx.fillStyle = 'rgb(45, 212, 191)';
+            ctx.textAlign = 'center';
+            ctx.fillText(e.shared.slice(0, 3).join(' · '), (e.source.x + e.target.x) / 2, (e.source.y + e.target.y) / 2 - 4 / sc);
+          }
         }
       }
       ctx.setLineDash([]);
@@ -5289,6 +5332,13 @@
     function renderGraphCardWhy(node) {
       const box = document.getElementById('graphCardWhy');
       const w = node.why;
+      if (graphSearch?.answer && (node.cited?.length || node.rels?.length)) {   // 답변 그래프
+        box.innerHTML = (node.cited?.length ? `<div><span class="text-mut">이 질문에서 인용한 부분:</span> ${node.cited.map(c => `<span class="tag-chip">${escapeHtml(c)}</span>`).join(' ')}</div>` : '')
+          + (node.rels?.length ? `<div class="font-semibold text-teal-300 mt-1">함께 인용된 문서와 겹치는 말</div>` + node.rels.map(r =>
+              `<div class="cursor-pointer hover:underline" onclick="focusGraphNode(decodeURIComponent('${encodeURIComponent(r.other.id)}'))">↔ ${escapeHtml(r.other.label)} — ${r.shared.map(escapeHtml).join(' · ')}</div>`).join('') : '');
+        box.classList.remove('hidden');
+        return;
+      }
       if (!w && !node.note) { box.classList.add('hidden'); box.innerHTML = ''; return; }
       const center = graphSearch?.query?.replace(/^🎯\s*/, '') || '가운데 문서';
       const mark = (t) => {

@@ -521,6 +521,16 @@ class AnnotateRequest(BaseModel):
     remove_index: Optional[int] = None   # 지울 연결 번호
 
 
+class RelationsRequest(BaseModel):
+    paths: List[str]
+
+
+@app.post("/api/notes/relations")
+def note_relations(req: RelationsRequest):
+    """문서들 사이의 핵심어 겹침(답변 그래프의 문서끼리 선) — rag_engine.doc_relations"""
+    return {"ok": True, "pairs": rag_engine.doc_relations(req.paths)}
+
+
 @app.get("/api/notes/similar")
 def similar_notes(path: str = Query(...), k: int = Query(15, ge=1, le=50)):
     """그래프 '이 문서 위주로 보기': 내용이 비슷한 문서들(색인된 벡터로)"""

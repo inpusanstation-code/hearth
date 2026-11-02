@@ -477,6 +477,28 @@ class HybridRAGEngine:
                         "pos": {p: i for i, p in enumerate(order)}, "D": D}
         return vc["docidx"]
 
+    def doc_relations(self, paths: List[str], max_pairs: int = 40) -> List[Dict[str, Any]]:
+        """문서들끼리 서로 어떻게 이어지나 — 답변 그래프에서 인용한 문서들 사이의 선(2026-11-02).
+        연관 문서(similar_documents)와 같은 핵심어(TF-IDF) 겹침: 둘 다에서 비중이 큰 드문 말이 2개 이상이고 겹침 ≥ 0.03일 때만"""
+        try:
+            di = self._doc_index()
+        except Exception as e:
+            print(f"[RAG] 문서 관계 계산 실패: {e}")
+            return []
+        vecs = di["vecs"]
+        paths = [p for p in dict.fromkeys(paths) if p in vecs][:60]
+        out = []
+        for i, a in enumerate(paths):
+            va = vecs[a]
+            for b in paths[i + 1:]:
+                vb = vecs[b]
+                common = sorted(((va[w] * vb[w], w) for w in va.keys() & vb.keys()), reverse=True)
+                score = sum(x for x, _ in common)
+                if len(common) >= 2 and score >= 0.03:
+                    out.append({"a": a, "b": b, "score": round(score, 3), "shared": [w for _, w in common[:4]]})
+        out.sort(key=lambda x: -x["score"])
+        return out[:max_pairs]
+
     def similar_documents(self, rel_path: str, k: int = 15) -> List[Dict[str, Any]]:
         """이 문서와 연관된 문서들(그래프 '이 문서 위주로 보기').
         예전엔 조각 벡터 평균 하나로만 찾았는데, 영어 중심 기본 모델(local)에선 한국어 뜻을 거의 못 잡아
