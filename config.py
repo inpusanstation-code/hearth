@@ -91,6 +91,7 @@ class AppSettings(BaseModel):
     onedrive_folder_path: str = "/HearthVault"
 
     # 화면
+    readable_width: bool = True                # 글을 읽기 좋은 폭(약 52rem)으로 가운데 — 끄면 화면 폭 가득
     ai_scroll: str = "hold"                    # AI가 답을 쓰는 동안: hold(질문·답 첫 부분에 멈춰 둠, 기본) | follow(끝을 따라감)
     ai_scroll_rev: int = 1                     # 2026-11-02 기본을 hold로 바꿀 때 예전 저장값(follow)을 한 번 옮겼다는 표시
     button_labels: bool = True                 # 버튼에 이름 표시(끄면 아이콘만)

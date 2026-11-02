@@ -378,6 +378,14 @@
 - **저장 위험 고침**: csv·tsv·html·smi·srt는 '편집 가능한 원본'(`EDITABLE_TEXT_EXTENSIONS`)이었는데 화면엔 바꾼 글(마크다운·자막 글)을 보여 줘서,
   저장하면 그 바꾼 글로 원본을 덮어썼다 → 목록에서 빼서 PDF처럼 고친 글은 `이름.md`로 따로 저장된다.
 
+## 줄바꿈·읽는 폭 (2026-11-02, 사용자: "좌우로 너무 길면 화면에 맞춰 줄바꿈, 가독성·문단 구조와 균형을 해치지 않게")
+- 글(`.md-prose`): `word-break: keep-all`(한국어는 띄어쓰기에서만 — 낱말 중간에서 끊지 않음) + `overflow-wrap: anywhere`(아주 긴 URL·영문 덩어리만 어디서든),
+  문단·목록·표 칸 `text-wrap: pretty`(마지막 줄에 낱말 하나만 남지 않게), 제목 `text-wrap: balance`(두 줄이면 길이를 고르게). 코드 블록도 `pre-wrap`.
+- **읽기 좋은 폭**(설정 `readable_width`, 기본 켬 — 화면·조작 카드 "글 읽는 폭"): 넓은 화면에서 글 칸만 가운데 약 52rem(`#notePreviewBody.readable`·`#noteTidyBody`의
+  좌우 여백, 스크롤바는 칸 끝 그대로). 표 문서·코드·PDF 보기는 화면 폭 그대로(`sheet-mode`·`code-mode`).
+- **코드 줄바꿈**(VS Code의 단어 줄바꿈처럼, 기본 켬, 코드 칸 위 "↩ 줄바꿈 켬/끔" → `hearth_code_wrap`): 줄마다 `.cl`(줄 번호 + `.cc`), 이어지는 줄은
+  그 줄의 들여쓰기(탭 4칸) + 2칸에서 시작(`--ind`, `padding-left`/음수 `text-indent`), 줄 번호는 첫 줄에만.
+
 ## 노트 오른쪽 정보 칸 (2026-10-30, 사용자: "할 수 있는 것도 없고 청크는 반복 정보뿐인데 메인에 있을 이유가 있나")
 - `#noteInspectorSidebar`(이 문서에 건 연결·역방향 링크·색인 상세)는 **기본으로 숨긴다** — 본문이 넓게. 정보 줄(태그·나가는 링크 옆) `#noteInfoChips`에
   `🔗 역링크 n`·`📎 연결 n`(있을 때만)·`🧩 n조각`(또는 ⏳ 아직 색인 전)만 두고, 누르면 칸을 열어 그 자리로(`toggleNoteInspector(true, 구역)`, 칸 안에서만 굴림 —

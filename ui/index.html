@@ -235,8 +235,15 @@
       line-height: 1.72;
       font-size: 0.92rem;
       color: var(--text-primary);
-      word-break: break-word;
+      /* 줄바꿈(2026-11-02, 사용자: "좌우로 너무 길면 화면에 맞춰, 가독성·문단 구조를 해치지 않게"):
+         한국어는 낱말 중간에서 끊지 않고(띄어쓰기에서만), 아주 긴 URL·영문 덩어리는 어디서든 끊어 칸을 넘지 않게 */
+      word-break: keep-all;
+      overflow-wrap: anywhere;
     }
+    .md-prose p, .md-prose li, .md-prose blockquote, .md-prose td { text-wrap: pretty; }   /* 마지막 줄에 낱말 하나만 남지 않게 */
+    .md-prose h1, .md-prose h2, .md-prose h3, .md-prose h4 { text-wrap: balance; }       /* 제목은 줄 길이를 고르게 */
+    /* 읽기 좋은 폭: 넓은 화면에서 한 줄이 너무 길면 눈이 다음 줄을 놓친다 — 글 칸만 가운데 약 52rem(스크롤바는 칸 끝 그대로) */
+    #notePreviewBody.readable:not(.sheet-mode):not(.code-mode), #noteTidyBody.readable { padding-inline: max(1.5rem, calc((100% - 52rem) / 2)); }
     .md-prose h1 {
       font-size: 1.35rem;
       font-weight: 700;
@@ -313,7 +320,11 @@
       overflow-x: auto;
       margin: 0.65rem 0;
       font-size: 0.82rem;
+      white-space: pre-wrap;        /* 코드 블록도 칸 폭에서 줄바꿈 */
+      word-break: normal;
+      overflow-wrap: anywhere;
     }
+    .md-prose pre code { white-space: inherit; }
     .md-prose code:not(pre code) {
       background-color: var(--accent-soft);
       color: #c4b5fd;
@@ -437,7 +448,14 @@
     /* 코드 파일 읽기 화면 */
     .code-view { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.8125rem; line-height: 1.55; }
     .code-view .code-lang { font-size: 0.6875rem; color: var(--text-muted); margin-bottom: 0.5rem; }
-    .code-view pre { background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 0.75rem 0.75rem 0.75rem 0; overflow-x: auto; white-space: pre; }
+    .code-view pre { background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 0.75rem 0.75rem 0.75rem 0; overflow-x: auto; white-space: pre; tab-size: 4; }
+    /* 코드 줄바꿈(VS Code의 단어 줄바꿈처럼): 긴 줄은 칸 폭에서 접고, 이어지는 줄은 그 줄의 들여쓰기 + 2칸에서 시작. 줄 번호는 첫 줄에만 */
+    .code-view .cl { display: flex; }
+    .code-view .cl .code-ln { flex: none; }
+    .code-view .cc { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal;
+      padding-left: calc((var(--ind, 0) + 2) * 1ch); text-indent: calc((var(--ind, 0) + 2) * -1ch); }
+    .code-view.nowrap .cc { white-space: pre; padding-left: 0; text-indent: 0; }
+    .code-view .wrap-toggle { margin-left: 0.5rem; cursor: pointer; text-decoration: underline dotted; }
     /* 코드 색: VS Code Dark+ / Light+ 값 그대로(hljs 이름표). 제어 키워드(if·for·return·import…)는 kw-ctrl로 따로 */
     [data-theme="dark"] .code-view pre, [data-theme="dark"] .md-prose pre code { color: #D4D4D4; }
     [data-theme="dark"] .hljs-keyword, [data-theme="dark"] .hljs-literal, [data-theme="dark"] .hljs-tag,
@@ -1498,6 +1516,13 @@
                   <select id="set_button_labels" onchange="applyButtonLabels(this.value === 'true')" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs">
                     <option value="true">아이콘 + 이름</option>
                     <option value="false">아이콘만</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="set_readable_width" class="block text-[0.6875rem] text-sec mb-1">글 읽는 폭</label>
+                  <select id="set_readable_width" class="w-full app-input rounded-lg px-2.5 py-1.5 text-xs" onchange="appSettings.readable_width = this.value === 'true'; renderNoteLivePreview()">
+                    <option value="true">읽기 좋은 폭으로 가운데 (기본)</option>
+                    <option value="false">화면 폭 가득</option>
                   </select>
                 </div>
                 <div>
@@ -3582,6 +3607,7 @@
       if (tidyJob) return;   // 이미 하는 중
       if (tidyState.path === d.rel_path && tidyState.done) return;   // 이미 다 됐다 — 결과 그대로
       const body = document.getElementById('noteTidyBody');
+      body.classList.toggle('readable', appSettings.readable_width !== false);
       const status = document.getElementById('tidyStatus');
       tidyState = { path: d.rel_path, front: '', parts: [], total: 0, fallback: 0, done: false };
       body.innerHTML = '<div class="text-xs text-sec">⏳ 문서를 구역으로 나누는 중…</div>';
@@ -3762,13 +3788,22 @@
         // 코드 파일: '# 주석'이 제목으로, '*'가 굵게로 바뀌지 않게 그대로(줄 번호와 함께) + VS Code처럼 색칠(highlightCode)
         const lines = highlightCodeLines(raw, lang);
         const hl = lines.colored ? '' : ' · 색 없이(파일이 크거나 색칠 도구를 못 받음)';
-        document.getElementById('notePreviewBody').innerHTML = `
-          <div class="code-view"><div class="code-lang">${escapeHtml(lang)} · ${lines.length.toLocaleString()}줄${hl}</div><pre><code class="hljs">${
-            lines.map((ln, i) => `<span class="code-ln" id="L${i + 1}">${i + 1}</span>${ln || ' '}`).join('\n')
+        // 줄마다 들여쓰기 칸 수(탭 = 4칸) — 접힌 줄이 그 들여쓰기에 맞춰 이어지게
+        const ind = raw.split('\n').map(l => { const m = l.match(/^[ \t]*/)[0]; return m.replace(/\t/g, '    ').length; });
+        const wrap = codeWrapPref();
+        const pv = document.getElementById('notePreviewBody');
+        pv.classList.add('code-mode');
+        pv.classList.remove('sheet-mode');
+        pv.innerHTML = `
+          <div class="code-view${wrap ? '' : ' nowrap'}"><div class="code-lang">${escapeHtml(lang)} · ${lines.length.toLocaleString()}줄${hl}
+            <span class="wrap-toggle" onclick="toggleCodeWrap()" title="긴 줄을 칸 폭에서 접을지(VS Code의 Alt+Z)">${wrap ? '↩ 줄바꿈 켬' : '→ 줄바꿈 끔'}</span></div><pre><code class="hljs">${
+            lines.map((ln, i) => `<span class="cl" style="--ind:${Math.min(ind[i] || 0, 60)}"><span class="code-ln" id="L${i + 1}">${i + 1}</span><span class="cc">${ln || ' '}</span></span>`).join('')
           }</code></pre></div>`;
         return;
       }
       const pv = document.getElementById('notePreviewBody');
+      pv.classList.remove('code-mode');
+      pv.classList.toggle('readable', appSettings.readable_width !== false);
       if (isSheetNote(currentNoteDetail)) { renderSheetView(); return; }
       pv.classList.remove('sheet-mode');
       pv.innerHTML = renderMarkdown(raw);
@@ -3867,6 +3902,13 @@
     function toggleSheetHeader(on) {
       try { localStorage.setItem('hearth_sheet_header', on ? '1' : '0'); } catch (_) {}
       if (sheetState) { sheetState.headerRow = on; drawSheet(); }
+    }
+
+    // 코드 줄바꿈 켬/끔(기본 켬, 이 PC에 기억)
+    const codeWrapPref = () => { try { return localStorage.getItem('hearth_code_wrap') !== '0'; } catch (_) { return true; } };
+    function toggleCodeWrap() {
+      try { localStorage.setItem('hearth_code_wrap', codeWrapPref() ? '0' : '1'); } catch (_) {}
+      renderNoteLivePreview();
     }
 
     // ---------- 코드 색칠 (highlight.js) ----------
@@ -5330,6 +5372,7 @@
       'mobile_index_auto',
       'system_prompt',
       'ai_scroll',
+      'readable_width',
       'font_scale',
       'note_start_mode',
       'button_labels',
@@ -5341,7 +5384,8 @@
       'query_rewrite',
       'smart_search',
       'mobile_index_auto',
-      'button_labels'
+      'button_labels',
+      'readable_width'
     ]);
 
     const FLOAT_SETTING_KEYS = new Set([
