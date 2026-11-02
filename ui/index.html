@@ -966,7 +966,15 @@
           <div id="notePreviewPane" class="flex-1 min-w-0 flex flex-col overflow-hidden">
             <div class="px-4 py-1.5 border-b border-[var(--border-subtle)] flex items-center justify-between text-[0.6875rem] text-sec app-surface">
               <label class="truncate">👁️ 실시간 프리뷰 (위키링크 클릭 시 해당 노트로 즉시 이동)</label>
-              <span id="noteCharCount" class="font-mono shrink-0">0자</span>
+              <span class="flex items-center gap-2 shrink-0">
+                <!-- 문서(PDF·HWP·DOCX…)에서 뽑은 글은 줄이 끊기고 모양이 엉망인 경우가 많다 → AI가 모양만 정리한 글로 바꿔 보기(내용은 그대로, tidy.py) -->
+                <span id="readTidyHint" class="text-mut"></span>
+                <span id="readSwitch" class="hidden items-center rounded-md border border-[var(--border-subtle)] overflow-hidden">
+                  <button class="px-2 py-0.5 bg-violet-600 text-white">📄 추출 원문</button>
+                  <button onclick="pickReadView('ai')" class="px-2 py-0.5 hover:text-white" title="AI가 줄 잇기·제목·목록·표만 정리한 글(내용은 한 글자도 바꾸지 않음)">✨ AI 정리본</button>
+                </span>
+                <span id="noteCharCount" class="font-mono">0자</span>
+              </span>
             </div>
             <div id="notePreviewBody" class="view-scroll flex-1 overflow-y-auto p-6 md-prose"></div>
           </div>
@@ -982,7 +990,10 @@
                 <button id="tidyResumeBtn" onclick="startTidy()" class="hidden px-2 py-0.5 rounded border border-teal-500/40 text-teal-300 hover:bg-teal-500/15">▶ 이어서</button>
                 <button id="tidySaveBtn" onclick="saveTidy()" class="hidden px-2 py-0.5 rounded border border-amber-500/40 text-amber-300 hover:bg-amber-500/15" title="원본은 그대로 두고 같은 폴더에 '이름 (정리).md'로 저장">💾 정리본 .md로 저장</button>
                 <button id="tidyApplyBtn" onclick="applyTidyToNote()" class="hidden px-2 py-0.5 rounded border border-violet-500/40 text-violet-300 hover:bg-violet-500/15" title="이 노트 편집기에 넣습니다(아직 저장 안 함 — 보고 Ctrl+S, 되돌리기 Ctrl+Z)">✏️ 이 노트에 적용</button>
-                <button onclick="pickNoteMode('preview')" class="px-2 py-0.5 rounded border border-[var(--border-subtle)] hover:text-white" title="원래 보기로">✕</button>
+                <span class="flex items-center rounded-md border border-[var(--border-subtle)] overflow-hidden">
+                  <button onclick="pickReadView('src')" class="px-2 py-0.5 hover:text-white" title="문서에서 뽑은 글 그대로(읽기 모드)">📄 추출 원문</button>
+                  <button class="px-2 py-0.5 bg-teal-600 text-white">✨ AI 정리본</button>
+                </span>
               </div>
               <div class="h-1 rounded bg-[var(--bg-elevated)] overflow-hidden"><div id="tidyBar" class="h-full bg-teal-500/70 transition-all" style="width:0%"></div></div>
             </div>
@@ -3269,6 +3280,7 @@
         if (isPdfNote(detail) && switchedNote && !isRestoringPageHistory && wantOriginal) setNoteEditorMode('original');
         else if (!isPdfNote(detail) && noteEditorMode === 'original') setNoteEditorMode('preview');
         if (switchedNote) { resetTidy(detail); sheetState = null; }
+        updateReadTidy(detail, switchedNote && !isRestoringPageHistory);
         document.getElementById('noteTabLabel').innerText = detail.title || detail.file_name || '노트'; fitTabs();
         document.getElementById('noteEmptyState').classList.add('hidden');
         if (remember) rememberLastNote(detail.rel_path);
@@ -3514,6 +3526,33 @@
     }, { passive: false });
     // PDF 원본 보기: 고른 적이 있으면 다음 PDF도 원본으로 연다(PDF를 다른 보기로 바꾸면 다시 읽기 모드로)
     const pdfPrefersOriginal = () => { try { return localStorage.getItem('hearth_pdf_original') === '1'; } catch (_) { return false; } };
+    // ---------- 읽기 모드의 '✨ AI 정리본' 보기 (2026-11-02, 사용자: "PDF 읽기 모드에서 AI가 보기 좋게 정리한 글로") ----------
+    // 문서(PDF·HWP·DOCX…, 표·코드 문서는 빼고)면 읽기 칸 머리에 [📄 추출 원문 | ✨ AI 정리본]. 고른 쪽을 기억해(hearth_read_tidy) 다음 문서도 그쪽으로:
+    // 이미 정리해 둔 문서(서버 캐시)는 AI 없이 바로, 짧은 문서(10구역 이하)는 저절로 정리, 긴 문서는 [정리 시작] 안내만(열기만 해도 AI 비용이 크게 들지 않게)
+    const isTidyReadDoc = (d) => Boolean(d && d.is_binary && !d.language && !isSheetNote(d));
+    const readTidyPref = () => { try { return localStorage.getItem('hearth_read_tidy') === '1'; } catch (_) { return false; } };
+    function pickReadView(view) {
+      try { localStorage.setItem('hearth_read_tidy', view === 'ai' ? '1' : '0'); } catch (_) {}
+      if (view === 'ai') startTidy(); else pickNoteMode('preview');
+    }
+    async function updateReadTidy(detail, autoOpen) {
+      const sw = document.getElementById('readSwitch'), hint = document.getElementById('readTidyHint');
+      const ok = isTidyReadDoc(detail);
+      sw.classList.toggle('hidden', !ok); sw.classList.toggle('flex', ok);
+      hint.innerHTML = '';
+      if (!ok) return;
+      let st = null;
+      try { st = await (await fetch(`/api/documents/tidy/status?path=${encodeURIComponent(detail.rel_path)}`)).json(); } catch (_) {}
+      if (!st || currentNoteDetail?.rel_path !== detail.rel_path) return;
+      const ready = st.total && st.cached >= st.total;
+      hint.innerHTML = ready ? '<span class="text-teal-300">✨ 정리본 있음</span>'
+        : st.cached ? `✨ ${st.cached}/${st.total}구역 정리됨` : `AI 정리 전 · ${st.total}구역 약 ${st.minutes}분`;
+      if (autoOpen && readTidyPref() && noteEditorMode === 'preview') {
+        if (ready || st.total <= 10) startTidy();
+        else hint.innerHTML += ` <button onclick="pickReadView('ai')" class="ml-1 px-1.5 rounded border border-teal-500/40 text-teal-300 hover:bg-teal-500/15">✨ 정리 시작</button>`;
+      }
+    }
+
     // ---------- ✨ 보기 좋게 정리 (tidy.py) ----------
     // 내용은 그대로, 모양만. 구역마다 받는 대로 붙이고, 멈췄다 [이어서]를 누르면 서버 캐시 덕에 된 구역은 바로 온다
     let tidyJob = null;   // { id, path, controller }

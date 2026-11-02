@@ -135,6 +135,15 @@ def _load_cache(path) -> Dict[str, Dict]:
 _cache_lock = threading.Lock()
 
 
+def status(content: str, size: int) -> Dict:
+    """AI를 부르지 않고: 구역 수·이미 정리해 둔 구역 수·글자 수 — 읽기 모드가 바로 보여 줄지·자동으로 시작할지 정한다"""
+    _, body = split_front(content)
+    sections = split_sections(body, size)
+    cache = _load_cache(_cache_path(content))
+    cached = sum(1 for s in sections if hashlib.sha1(s.encode("utf-8", "surrogatepass")).hexdigest()[:16] in cache)
+    return {"total": len(sections), "cached": cached, "chars": len(body)}
+
+
 def run(content: str, llm, parallel: int, size: int, stop: threading.Event) -> Iterator[Dict]:
     """정리 진행을 내보낸다: start → section(구역마다, 순서대로) … → done. 구역은 parallel개씩 동시에, 내보내기는 순서대로"""
     front, body = split_front(content)

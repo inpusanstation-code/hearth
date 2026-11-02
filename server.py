@@ -829,6 +829,32 @@ def _tidy_target(rel_path: str) -> str:
     return (folder + "/" if folder else "") + f"{stem} (정리).md"
 
 
+def _tidy_plan(settings: AppSettings):
+    """(동시에 정리할 구역 수, 구역 크기) — 이 PC에서 도는 모델(Ollama·localhost)은 하나씩·작게"""
+    cfg = settings.llm_config()
+    host = re.sub(r"^https?://", "", cfg.get("openai_url") or "").split("/")[0].split(":")[0]
+    on_this_pc = cfg.get("provider") == "ollama" or (cfg.get("provider") == "openai" and host in ("localhost", "127.0.0.1"))
+    return (1, 1500) if on_this_pc else (3, 3000)
+
+
+@app.get("/api/documents/tidy/status")
+def tidy_status(path: str = Query(...)):
+    """AI 정리본이 이미 있나(구역 수·정리해 둔 구역 수·예상 분) — AI를 부르지 않는다. 읽기 모드의 'AI 정리본' 보기가 쓴다"""
+    import tidy
+    settings = load_settings()
+    try:
+        detail = sync_manager.get_note_detail(path, settings)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail=f"문서를 찾을 수 없습니다: {path}")
+    if detail.get("language"):
+        return {"total": 0, "cached": 0, "chars": 0, "minutes": 0}
+    parallel, size = _tidy_plan(settings)
+    st = tidy.status(detail.get("content") or "", size)
+    # 구역 하나에 30~60초(생각하는 클라우드 모델 기준), parallel개씩
+    st["minutes"] = max(1, round((st["total"] - st["cached"]) * 45 / parallel / 60)) if st["total"] > st["cached"] else 0
+    return st
+
+
 @app.post("/api/documents/tidy/stream")
 def tidy_stream(req: TidyRequest):
     """구역마다 정리 결과를 NDJSON으로: start → section … → done. 멈춤은 /api/documents/tidy/stop"""
@@ -843,15 +869,13 @@ def tidy_stream(req: TidyRequest):
     content = detail.get("content") or ""
     if not content.strip():
         raise HTTPException(status_code=400, detail="정리할 글이 없습니다.")
-    cfg = settings.llm_config()
-    host = re.sub(r"^https?://", "", cfg.get("openai_url") or "").split("/")[0].split(":")[0]
-    on_this_pc = cfg.get("provider") == "ollama" or (cfg.get("provider") == "openai" and host in ("localhost", "127.0.0.1"))
+    parallel, size = _tidy_plan(settings)
     stop = tidy_stops[req.job_id or uuid.uuid4().hex] = threading.Event()
     llm_client = rag_engine_module.make_llm(settings)
 
     def gen():
         try:
-            for ev in tidy.run(content, llm_client, parallel=1 if on_this_pc else 3, size=1500 if on_this_pc else 3000, stop=stop):
+            for ev in tidy.run(content, llm_client, parallel=parallel, size=size, stop=stop):
                 if ev["type"] == "start":
                     ev.update(target=_tidy_target(detail["rel_path"]), title=detail.get("title") or detail.get("file_name"))
                 yield json.dumps(ev, ensure_ascii=False) + "\n"
