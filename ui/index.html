@@ -6,6 +6,9 @@
   <title>Hearth</title>
   <link rel="icon" type="image/svg+xml" href="/hearth.svg" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 수식(LaTeX/KaTeX): $…$ · $$…$$ · \(…\) · \[…\] — 못 받으면(오프라인) 수식 글 그대로 -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
   <!-- 코드 색칠(VS Code처럼): highlight.js 공통 묶음 + 볼트에 흔한 몇 언어. 못 받으면(오프라인) 색 없이 그대로 보인다 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/powershell.min.js"></script>
@@ -280,6 +283,9 @@
       margin: 0.22rem 0;
     }
     .md-prose blockquote p { margin: 0.3rem 0; }
+    .md-prose .math-block { overflow-x: auto; overflow-y: hidden; margin: 0.7rem 0; padding: 0.2rem 0; text-align: center; }
+    .md-prose .katex { font-size: 1.05em; word-break: normal; overflow-wrap: normal; }
+    .md-prose code.math-error { color: var(--accent-rose, #f43f5e); }
     .md-prose .md-table-wrap { overflow-x: auto; margin: 0.6rem 0; }
     .md-prose table { border-collapse: collapse; font-size: 0.8125rem; min-width: 50%; }
     .md-prose th, .md-prose td { border: 1px solid var(--border-subtle); padding: 0.3rem 0.6rem; vertical-align: top; }
@@ -500,6 +506,8 @@
     .pdf-page .textLayer { position: absolute; inset: 0; overflow: hidden; line-height: 1; text-size-adjust: none; forced-color-adjust: none; }
     .pdf-page .textLayer span, .pdf-page .textLayer br { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
     .pdf-page .textLayer ::selection { background: rgba(0, 110, 255, 0.28); }
+    ::highlight(find-hit) { background-color: rgba(250, 204, 21, 0.38); }
+    ::highlight(find-cur) { background-color: rgba(249, 115, 22, 0.85); color: #111; }
     .code-view .code-ln { display: inline-block; width: 3.2em; padding-right: 0.9em; text-align: right; color: var(--text-muted); opacity: 0.6; user-select: none; }
     .model-picker { background: var(--bg-elevated); border-color: var(--border-strong); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
     .model-pick-row { padding: 5px 12px; font-family: ui-monospace, Consolas, monospace; font-size: 0.75rem; cursor: pointer; white-space: nowrap; display: flex; gap: 8px; }
@@ -1597,6 +1605,18 @@
   </div>
 
   <!-- 우클릭 메뉴 (탐색기의 대화·질문) -->
+  <!-- Ctrl+F 찾기(읽기 모드·AI 정리본·코드·표·PDF 앱 보기·대화) — 브라우저 찾기는 이 창(pywebview)에서 안 떠서 앱이 직접 -->
+  <div id="findBar" class="hidden fixed z-[70] top-24 right-6 flex items-center gap-1.5 px-2 py-1.5 rounded-lg border shadow-xl text-xs"
+       style="background: var(--bg-elevated); border-color: var(--border-subtle);">
+    <span class="text-sec">🔍</span>
+    <input id="findInput" type="text" placeholder="찾을 말" autocomplete="off" class="w-48 app-input rounded px-2 py-1 text-xs"
+           oninput="scheduleFind()" onkeydown="findKey(event)" />
+    <span id="findCount" class="text-mut font-mono min-w-[4.5rem] text-center"></span>
+    <button onclick="findStep(-1)" class="px-1.5 rounded border border-[var(--border-subtle)] hover:text-white" title="이전 (Shift+Enter)">↑</button>
+    <button onclick="findStep(1)" class="px-1.5 rounded border border-[var(--border-subtle)] hover:text-white" title="다음 (Enter)">↓</button>
+    <button onclick="closeFind()" class="px-1.5 text-mut hover:text-white" title="닫기 (Esc)">✕</button>
+  </div>
+
   <div id="ctxMenu" class="float-pop hidden min-w-[190px] p-1 text-xs" oncontextmenu="event.preventDefault()"></div>
 
   <!-- 읽기 화면에서 글을 고르면 뜨는 작은 도구 -->
@@ -1773,6 +1793,19 @@
         .replace(/"/g, '&quot;');
     }
 
+    // 수식 하나 그리기 — KaTeX가 없거나(오프라인) 잘못된 수식이면 원래 글을 코드처럼(깨진 기호로 보이지 않게)
+    function renderMath(m) {
+      if (!m) return '';
+      const src = m.display ? `$$${m.tex}$$` : `$${m.tex}$`;
+      if (!window.katex) return `<code title="수식 그리기 도구를 받지 못해 원래 글로 보여 줍니다">${escapeHtml(src)}</code>`;
+      try {
+        const html = katex.renderToString(m.tex.trim(), { displayMode: m.display, throwOnError: true, strict: 'ignore', output: 'html' });
+        return m.display ? `<div class="math-block">${html}</div>` : html;
+      } catch (e) {
+        return `<code class="math-error" title="수식 오류: ${escapeHtml(e.message || e)}">${escapeHtml(src)}</code>`;
+      }
+    }
+
     // =========================================================================
     // 2. 마크다운 & [[위키링크]] & #태그 렌더러
     // =========================================================================
@@ -1796,6 +1829,19 @@
         );
         return `@@CODEBLOCK_${idx}@@`;
       });
+
+      // 수식 떼어 두기(2026-11-10, 사용자: "katex·latex 수식이 안 깨지게"): 마크다운 처리 전에 떼어 두었다가 마지막에 KaTeX로 그린다 —
+      // 안 그러면 수식 안의 * _ 가 굵게·기울임으로, \ 가 그대로 깨져 보인다. 인라인 코드 `…` 안의 $는 수식이 아니다
+      const mathBlocks = [], inlineCode = [];
+      body = body.replace(/`[^`\n]+`/g, m => `@@ICODE_${inlineCode.push(m) - 1}@@`);
+      const stashMath = (tex, display) => `@@MATH_${mathBlocks.push({ tex, display }) - 1}@@`;
+      body = body
+        .replace(/\$\$([\s\S]+?)\$\$/g, (_, t) => '\n' + stashMath(t, true) + '\n')
+        .replace(/\\\[([\s\S]+?)\\\]/g, (_, t) => '\n' + stashMath(t, true) + '\n')
+        .replace(/\\\(([\s\S]+?)\\\)/g, (_, t) => stashMath(t, false))
+        // 한 줄 $…$: 여는 $ 뒤·닫는 $ 앞에 빈칸이 없고, 닫는 $ 뒤에 숫자·글자가 붙지 않을 때만(“$5와 $10” 같은 금액은 수식이 아니다)
+        .replace(/(^|[^\\$\w])\$(?!\s)([^\n$]+?)(?<!\s)\$(?![\w$])/g, (_, pre, t) => pre + stashMath(t, false));
+      body = body.replace(/@@ICODE_(\d+)@@/g, (_, i) => inlineCode[+i]);
 
       const lines = body.split(/\r?\n/);
       const htmlOut = [];
@@ -1841,7 +1887,7 @@
           continue;
         }
 
-        if (/^@@CODEBLOCK_\d+@@$/.test(trimmed)) {
+        if (/^@@(CODEBLOCK|MATH)_\d+@@$/.test(trimmed)) {   // 코드 블록·한 줄짜리 수식 블록은 그대로 덩어리로
           closeLists();
           htmlOut.push(trimmed);
           continue;
@@ -1922,6 +1968,7 @@
       codeBlocks.forEach((block, idx) => {
         finalHtml = finalHtml.replace(`@@CODEBLOCK_${idx}@@`, block);
       });
+      finalHtml = finalHtml.replace(/@@MATH_(\d+)@@/g, (_, i) => renderMath(mathBlocks[+i]));
       return finalHtml;
     }
 
@@ -3340,6 +3387,9 @@
 
         renderNoteLivePreview();
         renderNoteMetadataAndInspectors(detail);
+        // 다른 문서를 열면 처음부터 — 예전엔 앞 문서에서 내려가 있던 자리가 그대로 남아 새 문서가 중간부터 보였다(사용자 지적: 눌러도 그 문서로 안 감)
+        if (switchedNote) ['notePreviewBody', 'noteTidyBody', 'noteContentTextarea', 'pdfScroll'].forEach(id => { const el = document.getElementById(id); if (el) el.scrollTop = 0; });
+        if (switchedNote && findOpen()) { findState.dirty = true; setTimeout(() => { positionFindBar(); runFind(0); }, 300); }
         // 사용자가 연 노트만 탐색기에서 펼쳐 보여 준다 — 앱 시작 때 '마지막 노트' 자동 열기·저장 뒤 다시 읽기는 폴더를 펼치지 않는다
         if (remember) { revealNoteInSidebar(detail.rel_path); graphFocusPending = true; }
         pushPageHistoryState({ tab: activeMainTab, notePath: detail.rel_path });
@@ -3492,7 +3542,7 @@
         pg.el.appendChild(canvas);
         pg.el.appendChild(text);
         pg.rendered = scale;
-        window.pdfjsLib.renderTextLayer({ textContentSource: page.streamTextContent(), container: text, viewport: vp, textDivs: [] });
+        pg.textReady = window.pdfjsLib.renderTextLayer({ textContentSource: page.streamTextContent(), container: text, viewport: vp, textDivs: [] }).promise;
       } catch (e) {
         if (e?.name !== 'RenderingCancelledException') console.warn('PDF 쪽 그리기 실패', num, e);
       } finally {
@@ -3917,6 +3967,169 @@
     function toggleCodeWrap() {
       try { localStorage.setItem('hearth_code_wrap', codeWrapPref() ? '0' : '1'); } catch (_) {}
       renderNoteLivePreview();
+    }
+
+    // ---------- Ctrl+F 찾기 (2026-11-10, 사용자: "읽기 모드·PDF 원본 보기에서 Ctrl+F") ----------
+    // 문서를 고치지 않고 찾은 자리에 색만 칠한다(CSS Custom Highlight API — 굵게·링크·코드 색칠 사이에 걸친 말도 찾는다).
+    // 읽기 모드·AI 정리본·코드·표(불러온 행)·대화는 화면의 글에서, PDF 앱 보기는 모든 쪽의 글(PDF.js)에서 찾고 그 쪽으로 가서 칠한다
+    let findState = { q: '', ranges: [], cur: -1, dirty: true, target: null, pdf: null, timer: null };
+    let findObserver = null;
+    const findOpen = () => !document.getElementById('findBar').classList.contains('hidden');
+    function findTarget() {
+      if (activeMainTab === 'chat') return { el: document.getElementById('chatMessages') };
+      if (activeMainTab !== 'note') return null;
+      if (noteEditorMode === 'original') return pdfNative ? { native: true } : { pdf: true };
+      if (noteEditorMode === 'tidy') return { el: document.getElementById('noteTidyBody') };
+      if (noteEditorMode === 'raw') return { raw: true };
+      return { el: document.getElementById('notePreviewBody') };
+    }
+    function openFind() {
+      const bar = document.getElementById('findBar'), input = document.getElementById('findInput');
+      const sel = String(window.getSelection?.() || '').trim();
+      bar.classList.remove('hidden');
+      positionFindBar();
+      if (sel && sel.length < 80 && !sel.includes('\n')) input.value = sel;   // 고른 글이 있으면 그걸로
+      input.focus(); input.select();
+      findState.dirty = true;
+      runFind(0);
+    }
+    // 찾는 글 칸의 오른쪽 위 안쪽에(도구 버튼을 가리지 않게, 스크롤바 옆)
+    function positionFindBar() {
+      const t = findTarget();
+      const el = t?.pdf ? document.getElementById('pdfScroll') : t?.el;
+      const bar = document.getElementById('findBar');
+      if (!el || !el.offsetParent) { bar.style.top = ''; bar.style.right = ''; return; }
+      const r = el.getBoundingClientRect();
+      bar.style.top = `${Math.max(8, r.top + 8)}px`;
+      bar.style.right = `${Math.max(8, window.innerWidth - r.right + 22)}px`;
+    }
+    window.addEventListener('resize', () => { if (findOpen()) positionFindBar(); });
+    function closeFind() {
+      document.getElementById('findBar').classList.add('hidden');
+      CSS.highlights?.delete('find-hit'); CSS.highlights?.delete('find-cur');
+      findObserver?.disconnect(); findObserver = null;
+      findState = { q: '', ranges: [], cur: -1, dirty: true, target: null, pdf: null, timer: null };
+    }
+    function scheduleFind() { clearTimeout(findState.timer); findState.dirty = true; findState.timer = setTimeout(() => runFind(0), 150); }
+    function findKey(e) {
+      if (e.key === 'Enter') { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFind(); }
+    }
+    function findStep(dir) {
+      if (findState.dirty) { runFind(dir > 0 ? 0 : -1); return; }
+      if (findState.pdf) { pdfFindGo(findState.cur + dir); return; }
+      const n = findState.ranges.length;
+      if (!n) return;
+      setFindCur((findState.cur + dir + n) % n);
+    }
+    function setFindCount(text) { document.getElementById('findCount').textContent = text; }
+    // 글 칸의 글자 마디를 이어 붙여 찾고, 찾은 자리를 마디 안의 범위(Range)로
+    function rangesIn(root, q, limit = 3000) {
+      const nodes = [], starts = [];
+      let all = '';
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode: (n) => n.parentElement?.closest('.code-ln, .sheet-table .rn, script, style') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) { nodes.push(n); starts.push(all.length); all += n.nodeValue; }
+      const hay = all.toLowerCase(), needle = q.toLowerCase(), out = [];
+      const at = (pos) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= pos) lo = mid; else hi = mid - 1; } return lo; };
+      for (let i = hay.indexOf(needle); i >= 0 && out.length < limit; i = hay.indexOf(needle, i + needle.length)) {
+        const a = at(i), b = at(i + needle.length - 1);
+        const r = document.createRange();
+        r.setStart(nodes[a], i - starts[a]);
+        r.setEnd(nodes[b], i + needle.length - starts[b]);
+        out.push(r);
+      }
+      return out;
+    }
+    function runFind(startAt) {
+      const q = document.getElementById('findInput').value.trim();
+      const t = findTarget();
+      CSS.highlights?.delete('find-hit'); CSS.highlights?.delete('find-cur');
+      findState = { ...findState, q, ranges: [], cur: -1, dirty: false, target: t, pdf: null };
+      if (!q) { setFindCount(''); return; }
+      if (!t) { setFindCount('여기선 못 찾음'); return; }
+      if (t.native) { setFindCount('브라우저 보기'); showToast('브라우저 PDF 보기에서는 그 보기 안을 누른 뒤 Ctrl+F를 쓰세요 — 앱 보기로 바꾸면 여기서 찾을 수 있어요.', 'info'); return; }
+      if (t.raw) { setFindCount('원본 편집 중'); showToast('마크다운 원본에선 찾기가 안 됩니다 — 읽기 모드나 분할 편집에서 찾아 주세요.', 'info'); return; }
+      if (t.pdf) { pdfFind(q, startAt); return; }
+      // 글이 바뀌면(AI 정리가 이어 붙는 중·다시 그림) 다음 ↑↓ 때 다시 찾는다
+      findObserver?.disconnect();
+      findObserver = new MutationObserver(() => { findState.dirty = true; });
+      findObserver.observe(t.el, { childList: true, subtree: true, characterData: true });
+      findState.ranges = rangesIn(t.el, q);
+      const n = findState.ranges.length;
+      if (!n) { setFindCount('없음'); return; }
+      CSS.highlights?.set('find-hit', new Highlight(...findState.ranges));
+      setFindCur(startAt < 0 ? n - 1 : 0);
+    }
+    function setFindCur(i) {
+      findState.cur = i;
+      const r = findState.ranges[i];
+      CSS.highlights?.set('find-cur', new Highlight(r));
+      const more = sheetState && noteEditorMode !== 'tidy' && isSheetNote(currentNoteDetail) && sheetState.rows && sheetState.rows.length < sheetState.total ? ' (불러온 행)' : '';
+      setFindCount(`${i + 1} / ${findState.ranges.length}${more}`);
+      scrollRangeIntoView(r);
+    }
+    // 그 칸 안에서만 굴려 찾은 자리를 가운데쯤으로(바깥 칸까지 움직이는 scrollIntoView는 쓰지 않는다)
+    function scrollRangeIntoView(r) {
+      const rect = r.getBoundingClientRect();
+      const box = scrollableAt(r.startContainer.parentElement) || mainScroller();
+      if (!box) return;
+      const b = box.getBoundingClientRect();
+      if (rect.top < b.top + 40 || rect.bottom > b.bottom - 40) box.scrollTop += rect.top - b.top - b.height / 3;
+      if (box.scrollWidth > box.clientWidth && (rect.left < b.left || rect.right > b.right)) box.scrollLeft += rect.left - b.left - b.width / 3;
+    }
+    // ---- PDF 앱 보기: 모든 쪽의 글을 PDF.js로 읽어 쪽마다 몇 번 나오는지 센 뒤, 그 쪽으로 가서 글자 층에 칠한다 ----
+    async function pdfFind(q, startAt) {
+      const v = pdfView;
+      if (!v?.doc) { setFindCount('PDF 여는 중'); return; }
+      const needle = q.toLowerCase();
+      v.texts = v.texts || [];
+      const hits = [];   // [{page, k}] — 그 쪽의 k번째
+      for (let i = 1; i <= v.doc.numPages; i++) {
+        if (findState.q !== q || pdfView !== v) return;   // 그사이 바뀜
+        if (v.texts[i] === undefined) {
+          if (i % 20 === 1) setFindCount(`찾는 중 ${i}/${v.doc.numPages}쪽`);
+          const tc = await (await v.doc.getPage(i)).getTextContent();
+          v.texts[i] = tc.items.map(it => it.str || '').join('').toLowerCase();
+        }
+        const t = v.texts[i];
+        let k = 0;
+        for (let j = t.indexOf(needle); j >= 0; j = t.indexOf(needle, j + needle.length)) hits.push({ page: i, k: k++ });
+      }
+      findState.pdf = { hits };
+      if (!hits.length) { setFindCount('없음'); return; }
+      // 지금 보는 쪽부터
+      const curPage = Number((document.getElementById('pdfPageText').textContent.match(/^(\d+)/) || [])[1] || 1);
+      let first = hits.findIndex(h => h.page >= curPage);
+      if (first < 0) first = 0;
+      pdfFindGo(startAt < 0 ? hits.length - 1 : first);
+    }
+    async function pdfFindGo(i) {
+      const hits = findState.pdf?.hits;
+      const v = pdfView;
+      if (!hits?.length || !v) return;
+      i = (i + hits.length) % hits.length;
+      findState.cur = i;
+      const h = hits[i];
+      setFindCount(`${i + 1} / ${hits.length} · ${h.page}쪽`);
+      const pg = v.pages[h.page - 1];
+      const scroll = document.getElementById('pdfScroll');
+      scroll.scrollTop += pg.el.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 12;
+      await renderPdfPage(v, pg, h.page);
+      try { await pg.textReady; } catch (_) {}
+      if (findState.cur !== i) return;
+      // 그려진 쪽들의 글자 층에서 모두 칠하고, 이 쪽의 k번째를 지금 자리로
+      const all = [];
+      let cur = null;
+      v.pages.forEach((p, idx) => {
+        const layer = p.el.querySelector('.textLayer');
+        if (!layer) return;
+        const rs = rangesIn(layer, findState.q, 500);
+        all.push(...rs);
+        if (idx === h.page - 1) cur = rs[h.k] || rs[rs.length - 1] || null;
+      });
+      if (all.length) CSS.highlights?.set('find-hit', new Highlight(...all));
+      if (cur) { CSS.highlights?.set('find-cur', new Highlight(cur)); scrollRangeIntoView(cur); }
     }
 
     // ---------- 코드 색칠 (highlight.js) ----------
@@ -6764,6 +6977,7 @@
         if (!help.classList.contains('hidden')) { closeHelp(); e.preventDefault(); return; }
         const card = document.getElementById('graphNodeCard');
         if (card && !card.classList.contains('hidden')) { closeGraphNodeCard(); e.preventDefault(); return; }
+        if (findOpen()) { closeFind(); e.preventDefault(); return; }
         if (activeChat) { stopActiveChat(); e.preventDefault(); return; }
         if (typing) { document.activeElement.blur(); e.preventDefault(); }   // 입력칸에서 빠져나오면 단축키가 동작한다
         return;
@@ -6784,6 +6998,7 @@
         if (e.key === '-') { e.preventDefault(); stepFontScale(-0.1); return; }
         if (e.key === '0') { e.preventDefault(); stepFontScale(0); return; }
         if (e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar(); return; }
+        if (e.key.toLowerCase() === 'f' && (activeMainTab === 'note' || activeMainTab === 'chat')) { e.preventDefault(); openFind(); return; }
         if (e.key.toLowerCase() === 'p') { e.preventDefault(); openPalette('commands'); return; }
         if (e.key.toLowerCase() === 'o') { e.preventDefault(); openPalette('notes'); return; }
         if (e.key.toLowerCase() === 'n' && !e.shiftKey) { e.preventDefault(); newChat(); return; }
