@@ -4040,7 +4040,7 @@
       const box = document.getElementById('noteInfoChips');
       const bl = (detail.backlinks || []).length, an = (detail.annotations || []).length, ch = (detail.chunks || []).length;
       const chip = (cls, text, target, tip) =>
-        `<button onclick="toggleNoteInspector(true, '${target}')" title="${tip}" class="px-1.5 py-0.5 rounded border text-[0.6875rem] whitespace-nowrap transition ${cls}">${text}</button>`;
+        `<button onclick="noteInfoChipClick('${target}')" title="${tip}" class="px-1.5 py-0.5 rounded border text-[0.6875rem] whitespace-nowrap transition ${cls}">${text}</button>`;
       const parts = [];
       if (bl) parts.push(chip('bg-violet-500/10 border-violet-500/30 text-violet-300 hover:bg-violet-500/20', `🔗 역링크 ${bl}`, 'backlinks', '이 문서를 [[링크]]한 다른 문서'));
       if (an) parts.push(chip('bg-violet-500/10 border-violet-500/30 text-violet-300 hover:bg-violet-500/20', `📎 연결 ${an}`, 'annotations', '이 문서에 건 링크·태그(연결 메모)'));
@@ -4050,11 +4050,18 @@
       box.innerHTML = parts.join('');
     }
 
+    // 칩을 누르면 그 구역으로 열고, 같은 칩을 한 번 더 누르면 닫는다(열린 채 다른 칩을 누르면 그 구역으로 옮긴다)
+    let inspectorSection = null;
+    function noteInfoChipClick(section) {
+      const open = !document.getElementById('noteInspectorSidebar').classList.contains('hidden');
+      toggleNoteInspector(!(open && inspectorSection === section), section);
+    }
     // 오른쪽 정보 칸(역링크·연결·색인 상세): 기본으로 숨김, 칩·✕로 여닫고 상태는 기억한다
     function toggleNoteInspector(open, section) {
       const side = document.getElementById('noteInspectorSidebar');
       if (open === undefined) open = side.classList.contains('hidden');
       side.classList.toggle('hidden', !open);
+      inspectorSection = open ? (section || null) : null;
       try { localStorage.setItem('hearth_inspector_open', open ? '1' : '0'); } catch (_) {}
       if (!open || !section) return;
       const target = { backlinks: 'noteBacklinksList', annotations: 'noteAnnotationsBox', chunks: 'noteChunksDetails' }[section];

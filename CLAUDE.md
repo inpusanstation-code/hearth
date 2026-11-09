@@ -402,7 +402,7 @@
 ## 노트 오른쪽 정보 칸 (2026-10-30, 사용자: "할 수 있는 것도 없고 청크는 반복 정보뿐인데 메인에 있을 이유가 있나")
 - `#noteInspectorSidebar`(이 문서에 건 연결·역방향 링크·색인 상세)는 **기본으로 숨긴다** — 본문이 넓게. 정보 줄(태그·나가는 링크 옆) `#noteInfoChips`에
   `🔗 역링크 n`·`📎 연결 n`(있을 때만)·`🧩 n조각`(또는 ⏳ 아직 색인 전)만 두고, 누르면 칸을 열어 그 자리로(`toggleNoteInspector(true, 구역)`, 칸 안에서만 굴림 —
-  scrollIntoView는 바깥 칸까지 옆으로 밀어 화면이 쏠렸다). 칸 위 ✕로 닫음, 열림 상태는 localStorage `hearth_inspector_open`.
+  scrollIntoView는 바깥 칸까지 옆으로 밀어 화면이 쏠렸다). 칸 위 ✕나 같은 칩을 한 번 더 누르면 닫음(`noteInfoChipClick`, 열린 채 다른 칩은 그 구역으로 옮김), 열림 상태는 localStorage `hearth_inspector_open`.
 - 조각 목록은 접힌 `<details id="noteChunksDetails">`(색인 상세) — 펼칠 때만 그리고(`renderNoteChunks`) 200개까지(조각이 수천 개인 문서는 늘 다 그리면 무겁다).
 
 ## 노트 화면 시작 (설정 `note_start_mode`)
