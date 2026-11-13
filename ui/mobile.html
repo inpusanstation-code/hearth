@@ -1396,7 +1396,7 @@ async function openDoc(path, back) {
         ${LOCAL && d.uri ? `<button class="btn" data-u="${esc(d.uri)}" data-m="${isPdf ? 'application/pdf' : ''}" onclick="APP.openFile(this.dataset.u, this.dataset.m)">${isPdf ? '다른 앱으로' : '📄 원본 열기'}</button>` : ''}
         ${(d.backlinks || []).length ? `<button class="btn" onclick="document.getElementById('bl').scrollIntoView({behavior:'smooth'})">🔗 역링크 ${d.backlinks.length}</button>` : ''}
       </div>
-      ${isHtml ? `<div class="filters" style="margin-bottom:8px"><button class="seg on" id="hvHtml" onclick="htmlMode(true)">${richKind === 'docx' ? '📄 문서 모양' : richKind === 'ebook' ? '📖 책 모양' : '🌐 HTML로 보기'}</button><button class="seg" id="hvText" onclick="htmlMode(false)">📝 글만</button>
+      ${isHtml ? `<div class="filters" style="margin-bottom:8px"><button class="seg on" id="hvHtml" onclick="htmlMode(true)">${richKind === 'docx' ? '📄 문서 모양' : richKind === 'ebook' ? '📖 책 모양' : '🌐 HTML로 보기'}</button><button class="seg" id="hvText" onclick="htmlMode(false)">📝 글만</button><button class="seg hidden" id="hzVal" onclick="setHtmlZoom(1)" title="두 손가락으로 늘리고 줄인 크기 — 누르면 100%로">100%</button>
           ${richKind === 'ebook' ? `<span style="width:8px;flex:none"></span><button class="seg" data-bfs onclick="bookFont(-1)" aria-label="글자 작게">가−</button><span class="seg" data-bfs id="bfsVal" style="pointer-events:none">${bookFs()}</span><button class="seg" data-bfs onclick="bookFont(1)" aria-label="글자 크게">가+</button>` : ''}
           ${richKind === 'html' ? `<span style="width:8px;flex:none"></span><button class="seg" data-fit="fit" onclick="setHtmlFit('fit')">↔ 맞춤</button><button class="seg" data-fit="read" onclick="setHtmlFit('read')">📖 읽기</button><button class="seg" data-fit="orig" onclick="setHtmlFit('orig')">원래 크기</button>` : ''}</div>
         ${richKind === 'ebook' ? `<div class="filters bk-themes" data-bfs style="margin:-2px 0 8px">${BOOK_THEMES.map(t => `<button class="bk-sw" data-bk-theme="${t.id}" onclick="setBookTheme('${t.id}')" title="${esc(t.name)}" style="background:${t.bg};color:${t.fg}"><b>가</b><span>${esc(t.name)}</span></button>`).join('')}</div>` : ''}
@@ -1441,24 +1441,63 @@ function htmlFit() {
   let st = d.getElementById('hearth-reflow');
   if (mode === 'read') { if (!st) { st = d.createElement('style'); st.id = 'hearth-reflow'; st.textContent = REFLOW_CSS; (d.head || d.documentElement).appendChild(st); } }
   else if (st) st.remove();
-  const cw = wrap.clientWidth;
-  fr.style.transform = ''; fr.style.width = cw + 'px'; fr.style.height = '0px';   // 먼저 화면 폭으로 줄여 내용의 진짜 크기를 잰다
-  let sw = Math.max(d.documentElement.scrollWidth, d.body ? d.body.scrollWidth : 0);
-  if ((mode === 'fit' || mode === 'orig') && sw > cw + 4) {
+  // 두 손가락 확대·축소(htmlZoom): 글이 흐르는 문서는 '화면 폭 ÷ 배율'로 다시 흘린 뒤 배율만큼 줄이고 늘린다
+  // → 줄이면 한 줄에 더 많이(휴대폰 브라우저 축소처럼), 늘리면 글이 커지고 화면 폭에 다시 맞는다. 고정 폭 페이지는 맞춤 크기 × 배율.
+  const Z = htmlZoomOf(), cw = wrap.clientWidth, lw = Math.max(160, Math.round(cw / Z));
+  fr.style.transform = ''; fr.style.marginLeft = '0'; fr.style.width = lw + 'px'; fr.style.height = window.innerHeight + 'px';   // 먼저 그 폭으로(높이는 화면 높이 — 문서의 vh가 0이 되지 않게) 내용의 진짜 크기를 잰다
+  void fr.offsetWidth;   // 바깥 배치를 먼저 — 안 그러면 상자 안 문서가 예전 폭으로 잰다
+  let sw = Math.max(d.documentElement.scrollWidth, d.body ? d.body.scrollWidth : 0), k = Z;
+  if ((mode === 'fit' || mode === 'orig') && sw > lw + 4) {
     fr.style.width = sw + 'px';                         // 페이지가 원하는 폭으로 펴고
     sw = Math.max(sw, d.documentElement.scrollWidth);
     fr.style.width = sw + 'px';
-    const sh = d.documentElement.scrollHeight;
-    fr.style.height = sh + 'px';
-    if (mode === 'fit') {
-      const k = cw / sw;                                 // 화면 폭에 맞춰 줄인다(모양은 그대로)
-      fr.style.transform = `scale(${k})`;
-      wrap.style.height = Math.ceil(sh * k) + 'px'; wrap.style.overflowX = 'hidden';
-    } else { wrap.style.height = ''; wrap.style.overflowX = 'auto'; }
-  } else {
-    fr.style.height = Math.max(120, d.documentElement.scrollHeight + 4) + 'px';
-    wrap.style.height = ''; wrap.style.overflowX = 'hidden';
-  }
+    k = mode === 'fit' ? cw / sw * Z : Z;               // 맞춤: 화면 폭에 맞춘 크기 × 배율
+  } else sw = lw;
+  void fr.offsetWidth;
+  const de = d.documentElement, bd = d.body;
+  const sh = Math.max(120, Math.ceil(Math.max(de.getBoundingClientRect().height, bd ? bd.getBoundingClientRect().bottom + parseFloat(getComputedStyle(bd).marginBottom || 0) : 0)) + 4);   // 내용 높이(scrollHeight는 상자 높이보다 작아지지 않는다)
+  fr.style.height = sh + 'px';
+  const vw = sw * k;
+  fr.style.transform = Math.abs(k - 1) > 0.001 ? `scale(${k})` : '';
+  if (vw < cw - 1) fr.style.marginLeft = Math.round((cw - vw) / 2) + 'px';   // 화면보다 작으면 가운데
+  wrap.style.height = Math.ceil(sh * k) + 'px';
+  wrap.style.overflowX = vw > cw + 1 ? 'auto' : 'hidden';
+}
+const HZ_MIN = 0.3, HZ_MAX = 3;
+function htmlZoomOf() { const v = parseFloat(ls.get('hearth_html_zoom_' + (showHtml.kind || 'html')) || '1'); return Math.max(HZ_MIN, Math.min(HZ_MAX, v || 1)); }
+function setHtmlZoom(z, cy) {
+  const wrap = $('htmlWrap'), body = $('docBody'); if (!wrap) return;
+  z = Math.max(HZ_MIN, Math.min(HZ_MAX, z)); if (Math.abs(z - 1) < 0.04) z = 1;
+  const br = wrap.getBoundingClientRect(), y = cy ?? (body.getBoundingClientRect().top + body.clientHeight / 2), fy = br.height ? (y - br.top) / br.height : 0;
+  ls.set('hearth_html_zoom_' + (showHtml.kind || 'html'), String(z));
+  htmlFit(); setTimeout(htmlFit, 60);
+  const nb = wrap.getBoundingClientRect(); body.scrollTop += (nb.top + fy * nb.height) - y;   // 손가락 아래 자리를 그대로
+  const zb = $('hzVal'); if (zb) { zb.textContent = Math.round(z * 100) + '%'; zb.classList.toggle('hidden', z === 1); }
+}
+// 상자(iframe) 안에서 두 손가락: 움직이는 동안은 그림만 늘리고 줄이다가 손을 떼면 그 배율로 다시 그린다(PDF 보기와 같은 방식)
+function hookHtmlPinch(fr) {
+  const d = fr.contentDocument; if (!d) return;
+  let pz = null;
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  d.addEventListener('touchstart', e => {
+    if (e.touches.length !== 2) return;
+    const fr2 = fr.getBoundingClientRect(), k = fr2.width / (fr.offsetWidth || fr2.width);
+    pz = { d: dist(e.touches), f: 1, z0: htmlZoomOf(), cy: fr2.top + (e.touches[0].clientY + e.touches[1].clientY) / 2 * k, cx: fr2.left + (e.touches[0].clientX + e.touches[1].clientX) / 2 * k };
+    const w = $('htmlWrap'), r = w.getBoundingClientRect(); w.style.transformOrigin = `${pz.cx - r.left}px ${pz.cy - r.top}px`;
+  }, { passive: true });
+  d.addEventListener('touchmove', e => {
+    if (!pz || e.touches.length !== 2) return;
+    e.preventDefault();
+    pz.f = Math.max(HZ_MIN / pz.z0, Math.min(HZ_MAX / pz.z0, dist(e.touches) / pz.d));
+    $('htmlWrap').style.transform = `scale(${pz.f})`;
+  }, { passive: false });
+  const end = () => {
+    if (!pz) return; const p = pz; pz = null;
+    const w = $('htmlWrap'); w.style.transform = ''; w.style.transformOrigin = '';
+    if (Math.abs(p.f - 1) > 0.03) setHtmlZoom(p.z0 * p.f, p.cy);
+  };
+  d.addEventListener('touchend', e => { if (e.touches.length < 2) end(); });
+  d.addEventListener('touchcancel', end);
 }
 // 📚 전자책 글자 크기(책 모양 보기에서만, 12~26px, 기억 hearth_book_fs) — 앱 전체 글자 크기와 따로
 // 📚 읽기 색(전자책 앱들처럼 눈이 덜 피로한 배경·글자 짝) — 기억 hearth_book_theme
@@ -1514,6 +1553,7 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
     }
     fr.onload = () => {
       if (kind === 'ebook') { applyBookFs(); applyBookTheme(); }
+      try { hookHtmlPinch(fr); } catch (e) {}
       try { fr.contentDocument.addEventListener('click', e => frameTap(e, fr)); fr.contentDocument.addEventListener('selectionchange', () => selWatch(fr)); mkPaintRoot(fr.contentDocument.body); } catch (e) {}
       htmlFit(); setTimeout(htmlFit, 400); setTimeout(htmlFit, 1500); setTimeout(htmlFit, 4000);   // CSS·그림이 늦게 오면 다시 잰다
       try { fr.contentDocument.querySelectorAll('img').forEach(im => im.addEventListener('load', () => htmlFit())); } catch (e) {}
@@ -1540,6 +1580,7 @@ function htmlMode(on, quiet) {
   document.querySelectorAll('[data-fit]').forEach(b => { b.classList.toggle('hidden', !on); b.classList.toggle('on', b.dataset.fit === htmlFitMode); });
   document.querySelectorAll('[data-bfs]').forEach(b => b.classList.toggle('hidden', !on));
   if (on) setTimeout(htmlFit, 0);
+  const zb = $('hzVal'); if (zb) { const z = htmlZoomOf(); zb.textContent = Math.round(z * 100) + '%'; zb.classList.toggle('hidden', !on || z === 1); }
   $('hvHtml').classList.toggle('on', on); $('hvText').classList.toggle('on', !on);
   if (!quiet) ls.set('hearth_l_view_' + (showHtml.kind || 'html'), on ? 'rich' : 'text');   // 고른 보기를 같은 형식의 다음 문서에도
 }
