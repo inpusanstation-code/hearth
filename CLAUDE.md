@@ -219,6 +219,26 @@
   앱용 코드는 `window.AndroidApp`이 있을 때만 돈다(앱 저장소·`pcPaired`·`reconnect`·`hearthBack`·`hearthUpdate`·📲 앱 업데이트 카드).
 - 휴대폰 화면이 새 API를 쓰면 `mobile_link.ALLOWED`에도 넣는다(아니면 휴대폰에서 403).
 
+## 휴대폰 기능을 데스크톱에도 + 휴대폰 PC 연결 모드와 같은 데이터 (2026-11-13, 사용자: "모바일에만 있는 기능 데스크톱에도, 연동되게 싱크")
+- 사용자가 고른 범위: 북마크·주석 / 고른 글 상자 / 녹음 파일로 노트 / 전자책·DOCX·HTML 서식 보기, 싱크는 **PC 연결 모드에서 같은 데이터**(휴대폰 모드(휴대폰 폴더)는 따로 둔다).
+- **🔖 북마크·💬 주석** `mark_store.py`(`data/marks.json`) + `GET/POST /api/marks`, `DELETE /api/marks/{id}` — 휴대폰 mobile.html과 같은 모양 {id, path, title, kind pdf|frame|text, page, para, idx, where, text, note, ts, edited}.
+  데스크톱: 글을 끌어 고른 상자의 [🔖 북마크]·[💬 주석](주석 창 `mkEditModal`, Ctrl+Enter 저장), 문단 왼쪽 노란 띠(글 보기·서식 보기 `paintMarksIn` — 덩어리 순번 → 글 앞 24자로 `mkLocate`),
+  PDF 앱 보기는 글자 층에 노란 칠(CSS Highlight `hmark`, 글 첫 줄 앞 28자를 그 쪽에서 `rangesIn`), 정보 줄 칩 [🔖 n · 💬 n] → 목록(`openMarksModal`), 팔레트 "🔖 모든 북마크·주석" → 모두(✕ 지우기, 📤 노트로 모으기), 누르면 `jumpMark`(문서 열기 → 그 자리로 굴리고 반짝).
+  휴대폰 PC 연결 모드는 `marksAll/marksSave`가 이 API를 쓴다(받아 둔 목록 + 바뀐 것만 POST/DELETE, 문서를 열 때·🔖 보기에서 다시 받음) → 데스크톱에서 단 것이 휴대폰에, 휴대폰에서 단 것이 데스크톱에.
+- **고른 글 상자**(예전 `selBubble`의 🔗 링크·# 태그를 넓힘): 노트 읽기·AI 정리본·PDF 앱 보기(글자 층)·서식 보기(iframe — 그 문서에 mouseup) 어디서 고르든(`captureAny`/`captureFrame`)
+  [묻기 칸] 📋 복사 · 🌍 웹 검색 · 🔎 문서에서 찾기(Ctrl+F 찾기 줄에) · 📖 뜻(40자 이하) · 💡 쉽게 설명 · 📝 요약 · 🌐 영어로/한국어로 · 🔖 · 💬 · (노트 읽기의 300자 이하만) 🔗 링크 · # 태그.
+  답은 오른쪽 아래 답 칸(`#ansPanel`: 흘려 받기·이어 묻기·⏹·답 복사·대화에서 이어 보기) ← **`POST /api/passage/stream`**(kind passage|doc, 휴대폰과 같은 프롬프트 `prompts.PASSAGE_SYSTEM/DOC_SYSTEM`, doc은 서버가 문서 글을 읽어 3만 자(Ollama 6천 자)까지, history [{q,a}], chat_id면 '📄 문서 이름' 대화에 남김, 멈춤은 /api/chat/stop).
+  문서 전체: 메타 줄 [💬 문서에 묻기]·[❓ 확인 문제], 팔레트 "지금 문서 요약·핵심 정리·확인 문제". 휴대폰 PC 연결 모드의 답도 이 API(예전엔 RAG 묻기).
+- **🎧 녹음 파일로 노트**: 탐색기 위 [🎧 녹음]·팔레트 → `recModal`(정리 방식 고르기 → 파일) → **`POST /api/notes/transcribe`**(`transcribe.py`: 설정의 Gemini 키면 소리를 직접(14MB 넘으면 서버에서 Gemini 파일 올리기 — 브라우저처럼 CORS에 막히지 않음, m4a는 audio/mp4 → 400이면 audio/aac), 없으면 OpenAI Whisper(25MB), 정리는 지금 AI로 `prompts.REC_SYSTEM`)
+  → [✨ 정리한 메모 | 🎧 받아쓴 글] 오가기 → [📝 새 노트로 열기] = `openNewNoteEditor('녹음 메모/날짜 제목.md')`(Ctrl+S로 저장). 휴대폰 PC 연결 모드의 녹음 메모도 이 API(키는 PC에).
+- **서식 보기** `doc_render.py` + `GET /api/notes/rendered?path=`: DOCX(**mammoth** — 새 의존성), EPUB(차례대로 장, 그림은 data:, 책 CSS·스크립트 뺌, DRM 안내), FB2, HTML(원문, 같은 폴더 파일은 `GET /api/notes/asset/<경로>` — 볼트·소스 안, 그림·CSS·글꼴·소리·영상만;
+  `?path=` 꼴은 base로 상대 경로가 안 풀려 경로 꼴을 둠). 노트 읽기에서 `renderRichPreview`가 [📄 문서 모양/📖 책 모양/🌐 HTML 모양 | 📝 뽑은 글](형식별 기억 `hearth_view_<kind>`)·스크립트 막은 iframe(`#richFrame`, 높이는 내용에 맞춤),
+  전자책은 글자 크기 가−/가+ · 읽기 색 5가지(휴대폰과 같은 `BOOK_THEMES`). 스크립트 HTML은 "멈춘 모양 — 파일 위치에서 브라우저로" 안내. MOBI는 서식 보기 없음(뽑은 글만). 휴대폰 PC 연결 모드의 문서 모양 보기도 이 API.
+- **FB2 색인**: `document_extractor`에 .fb2(`doc_render.fb2_markdown` — 장 제목 ##, 문단).
+- `mobile_link.ALLOWED`에 /api/notes/rendered · /api/marks(GET|POST, DELETE /{id}) · /api/passage/stream · /api/notes/transcribe.
+- 시험(빈 data, 시험 문서 6개, CDN이 막혀 Tailwind 없이·pdf.js는 npm 판): 서식 보기 4형식(그림 포함)·전자책 색, 고른 글 상자 버튼·답(가로챈 흉내 AI), 주석 → 서버 저장 → 띠·칩, 휴대폰이 단 PDF 북마크 → 칠·목록·그 자리로, PDF 글자 층 고르기, 녹음 → 새 노트.
+  휴대폰 화면을 PC의 /m으로 열어(PC 연결 모드): DOCX 문서 모양, 데스크톱 북마크가 🔖 1로 보임, 휴대폰 북마크가 서버에, 답이 /api/passage/stream, 녹음이 /api/notes/transcribe. **실제 AI·실제 녹음·실제 휴대폰은 아직.**
+
 ## 대화 세션 (2026-10-27)
 - `chat_store.py`: `data/chats/<id>.json` 하나가 대화 하나. localStorage에 두지 않는다(포트가 바뀌면 브라우저 저장소가 바뀐다).
 - `/api/chat/stream`에 `chat_id`를 주면 서버가 끝날 때(멈춤·끊김 포함) 질문·답·출처를 저장하고, 이어 묻기 history도 저장된 대화에서 다시 조립한다.

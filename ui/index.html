@@ -539,6 +539,28 @@
     .float-pop { position: fixed; z-index: 65; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow-card); }
     .sel-btn { padding: 0.3rem 0.6rem; font-size: 0.75rem; color: var(--text-secondary); border-radius: 6px; white-space: nowrap; }
     .sel-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .sb-note { margin-bottom: 6px; padding: 6px 9px; border-radius: 8px; background: rgba(245,165,36,.14); border-left: 3px solid #f5a524; font-size: .78rem; white-space: pre-wrap; max-height: 7em; overflow-y: auto; cursor: pointer; }
+    #selBubble { box-shadow: 0 10px 34px rgba(0,0,0,.45); border-color: color-mix(in srgb, var(--accent-primary) 45%, var(--border-strong)); }
+    .ans-quote { font-size: .75rem; line-height: 1.45; color: var(--text-secondary); border-left: 3px solid var(--accent-primary); padding-left: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .ans-q { font-weight: 600; font-size: .82rem; margin: 10px 0 2px; } .ans-q:first-child { margin-top: 2px; }
+    .ans-st { font-size: .7rem; color: var(--text-muted); margin-bottom: 4px; }
+    .ans-md { font-size: .82rem; }
+    #ansPanel { border-color: color-mix(in srgb, var(--accent-primary) 45%, var(--border-strong)) !important; }
+    .mk-row { padding: 9px 4px; border-bottom: 1px solid var(--border-subtle); cursor: pointer; } .mk-row:hover { background: var(--bg-hover); }
+    .mk-head { display: flex; align-items: center; gap: 6px; font-size: .78rem; } .mk-w { color: var(--text-muted); font-size: .72rem; } .mk-when { margin-left: auto; color: var(--text-muted); font-size: .7rem; }
+    .mk-del { color: var(--text-muted); padding: 0 4px; border-radius: 4px; } .mk-del:hover { color: #fb7185; background: var(--bg-hover); }
+    .mk-quote { font-size: .78rem; color: var(--text-secondary); border-left: 2px solid var(--border-strong); padding-left: 7px; margin: 3px 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .mk-note { font-size: .8rem; padding: 5px 8px; margin: 3px 0; border-radius: 6px; background: rgba(245,165,36,.13); white-space: pre-wrap; }
+    .hmk-flash { animation: hmkFlash 1.6s ease; } @keyframes hmkFlash { 0%, 40% { outline: 3px solid #f5a524; outline-offset: 2px; } 100% { outline: 3px solid transparent; } }
+    ::highlight(hmark) { background-color: rgba(245, 165, 36, 0.32); }
+    .rich-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 10px; }
+    .rich-seg { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border-subtle); font-size: .72rem; color: var(--text-secondary); }
+    .rich-seg.on { border-color: var(--accent-primary); color: var(--text-primary); background: color-mix(in srgb, var(--accent-primary) 18%, transparent); }
+    .rich-gap { width: 10px; } .rich-val { font-size: .72rem; min-width: 1.6rem; text-align: center; color: var(--text-secondary); }
+    .rich-note { font-size: .7rem; color: var(--text-muted); margin-left: 8px; }
+    .bk-sw { width: 1.7rem; height: 1.7rem; border-radius: 999px; border: 1px solid var(--border-subtle); font-size: .72rem; font-weight: 700; }
+    .bk-sw.on { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
+    .rich-wrap iframe { width: 100%; border: 0; border-radius: 8px; background: #fff; display: block; }
     @keyframes msgFlash { 0%, 40% { box-shadow: 0 0 0 2px var(--accent-primary); border-radius: 1rem; } 100% { box-shadow: none; } }
 
     /* 밝은 테마: 어두운 바탕용 연한 글자색(…-200/300/400)을 진하게 — 형식 표시·칩 글자가 안 보이지 않게 */
@@ -601,9 +623,10 @@
             <span>＋</span><span>새 대화</span>
           </button>
           <button onclick="openNewNoteEditor()" class="btn-ghost px-2.5 py-1.5 rounded-lg text-xs font-medium" title="새 노트">📝<span class="btn-label btn-label-inline">새 노트</span></button>
+          <button onclick="recOpen()" class="btn-ghost px-2.5 py-1.5 rounded-lg text-xs font-medium" title="녹음 파일로 노트(받아 적고 정리)">🎧<span class="btn-label btn-label-inline">녹음</span></button>
           <label for="mdFileUpload" title="문서 가져오기 (.md, .txt, .docx, .hwp, .hwpx, .xlsx, .pdf, .epub, .mobi, .pptx, .csv)" class="btn-ghost px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer">
             📤<span class="btn-label btn-label-inline">가져오기</span>
-            <input id="mdFileUpload" type="file" accept=".md,.markdown,.txt,.csv,.tsv,.json,.yaml,.yml,.html,.htm,.rtf,.docx,.hwp,.hwpx,.xlsx,.xlsm,.xls,.pdf,.epub,.mobi,.azw,.azw3,.pptx" multiple class="hidden" onchange="handleMarkdownUpload(event)" />
+            <input id="mdFileUpload" type="file" accept=".md,.markdown,.txt,.csv,.tsv,.json,.yaml,.yml,.html,.htm,.rtf,.docx,.hwp,.hwpx,.xlsx,.xlsm,.xls,.pdf,.epub,.mobi,.azw,.azw3,.fb2,.pptx" multiple class="hidden" onchange="handleMarkdownUpload(event)" />
           </label>
           <button onclick="toggleSidebar(false)" class="btn-ghost px-2 py-1.5 rounded-lg text-xs" title="사이드바 접기 (Ctrl+B)">«</button>
         </div>
@@ -952,6 +975,8 @@
           <!-- 역링크·연결·색인 칩: 누르면 오른쪽 정보 칸이 그 자리로 열린다(정보 칸은 기본으로 숨김) -->
           <div id="noteInfoChips" class="flex flex-wrap items-center gap-1"></div>
           <div class="flex flex-wrap items-center justify-end gap-1.5 ml-auto">
+            <button onclick="docAskPrompt()" title="문서 전체를 근거로 AI에게 묻기(고른 글에 묻기는 글을 끌어 고르면)" class="px-2 py-0.5 rounded bg-fuchsia-500/15 hover:bg-fuchsia-500/25 text-fuchsia-300 border border-fuchsia-500/30 text-[0.6875rem] font-medium">💬 문서에 묻기</button>
+            <button onclick="docAsk('quiz')" title="이 문서 내용을 확인하는 문제 5개(답은 접힌 채로)" class="px-2 py-0.5 rounded bg-fuchsia-500/15 hover:bg-fuchsia-500/25 text-fuchsia-300 border border-fuchsia-500/30 text-[0.6875rem] font-medium">❓ 확인 문제</button>
             <button onclick="analyzeCurrentDocument('summary', false)" class="px-2 py-0.5 rounded bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 text-[0.6875rem] font-medium transition whitespace-nowrap">
               📑 핵심요약
             </button>
@@ -1662,9 +1687,68 @@
   <div id="ctxMenu" class="float-pop hidden min-w-[190px] p-1 text-xs" oncontextmenu="event.preventDefault()"></div>
 
   <!-- 읽기 화면에서 글을 고르면 뜨는 작은 도구 -->
-  <div id="selBubble" class="float-pop hidden flex items-center p-0.5" onmousedown="event.preventDefault()">
-    <button class="sel-btn" onclick="linkFromSelection()" title="고른 글을 다른 노트로 잇기 (Ctrl+L)">🔗 링크</button>
-    <button class="sel-btn" onclick="tagFromSelection()" title="고른 글을 태그로 (Ctrl+Shift+L)"># 태그</button>
+  <div id="selBubble" class="float-pop hidden p-1.5 w-[25rem] max-w-[95vw]" onmousedown="if (!event.target.closest('input')) event.preventDefault()">
+    <div id="sbNoteText" class="hidden sb-note" onclick="selComment()"></div>
+    <div class="flex gap-1 mb-1"><input id="sbAskIn" class="flex-1 min-w-0 px-2 py-1 rounded-md text-xs border" style="background: var(--bg-input, var(--bg-base)); border-color: var(--border-subtle);" placeholder="고른 부분에 대해 묻기… (Enter)" onkeydown="if (event.key === 'Enter' && !event.isComposing) selAsk('ask'); if (event.key === 'Escape') hideSelBubble();"></div>
+    <div class="flex flex-wrap gap-0.5">
+      <button class="sel-btn" onclick="selCopy()">📋 복사</button>
+      <button class="sel-btn" onclick="selWeb()" title="구글에서 찾기">🌍 웹 검색</button>
+      <button class="sel-btn" onclick="selFind()" title="이 문서에서 이 말 찾기 (Ctrl+F)">🔎 문서에서 찾기</button>
+      <button class="sel-btn" id="sbMean" onclick="selAsk('mean')">📖 뜻</button>
+      <button class="sel-btn" onclick="selAsk('explain')">💡 쉽게 설명</button>
+      <button class="sel-btn" onclick="selAsk('summary')">📝 요약</button>
+      <button class="sel-btn" id="sbTrans" onclick="selAsk('trans')">🌐 번역</button>
+      <button class="sel-btn" id="sbMark" onclick="selBookmark()">🔖 북마크</button>
+      <button class="sel-btn" id="sbNote" onclick="selComment()">💬 주석</button>
+      <button class="sel-btn" id="sbLink" onclick="linkFromSelection()" title="고른 글을 다른 노트로 잇기 (Ctrl+L)">🔗 링크</button>
+      <button class="sel-btn" id="sbTag" onclick="tagFromSelection()" title="고른 글을 태그로 (Ctrl+Shift+L)"># 태그</button>
+    </div>
+  </div>
+  <!-- 고른 글·문서에 묻기 답 칸 -->
+  <div id="ansPanel" class="hidden fixed z-[66] right-4 bottom-10 w-[30rem] max-w-[calc(100vw-2rem)] max-h-[72vh] flex flex-col rounded-xl border shadow-2xl" style="background: var(--bg-elevated); border-color: var(--border-strong);">
+    <div class="flex items-start gap-2 px-3 pt-3"><div id="ansQuote" class="ans-quote flex-1 min-w-0"></div><button onclick="closeAnsPanel()" class="btn-ghost px-2 py-0.5 rounded text-xs" title="닫기">✕</button></div>
+    <div id="ansBody" class="flex-1 min-h-0 overflow-y-auto px-3 py-2"><div id="ansLog"></div></div>
+    <div class="flex flex-wrap gap-1 px-3 pb-1.5">
+      <button id="ansStopBtn" onclick="ansStop()" class="hidden sel-btn border">⏹ 멈추기</button>
+      <button onclick="ansCopy()" class="sel-btn border">📋 답 복사</button>
+      <button onclick="ansToChat()" class="sel-btn border">💬 대화에서 이어 보기</button>
+    </div>
+    <div class="flex gap-1.5 px-3 pb-3"><input id="ansIn" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-md text-xs border" style="background: var(--bg-base); border-color: var(--border-subtle);" placeholder="이어서 묻기…" onkeydown="if (event.key === 'Enter' && !event.isComposing) ansFollow()"><button onclick="ansFollow()" class="btn-primary px-3 rounded-md text-xs">➤</button></div>
+  </div>
+  <!-- 💬 주석 쓰기 -->
+  <div id="mkEditModal" class="hidden fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4" onmousedown="if (event.target === this) closeNoteEditor(false)">
+    <div class="w-full max-w-lg rounded-xl border shadow-2xl p-5" style="background: var(--bg-elevated); border-color: var(--border-strong);">
+      <h3 id="mkEditTitle" class="text-sm font-semibold mb-2">💬 주석</h3>
+      <div id="mkEditQuote" class="mk-quote mb-2"></div>
+      <textarea id="mkEditText" rows="6" class="w-full px-3 py-2 rounded-md text-sm border" style="background: var(--bg-base); border-color: var(--border-subtle);" placeholder="이 부분에 대한 생각·메모…" onkeydown="if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) closeNoteEditor(true); if (event.key === 'Escape') closeNoteEditor(false);"></textarea>
+      <div class="mt-3 flex justify-end gap-2"><button onclick="closeNoteEditor(false)" class="btn-ghost px-4 py-1.5 rounded-md text-xs font-semibold">취소</button><button onclick="closeNoteEditor(true)" class="btn-primary px-4 py-1.5 rounded-md text-xs font-semibold">저장 (Ctrl+Enter)</button></div>
+    </div>
+  </div>
+  <!-- 🔖 북마크 목록 -->
+  <div id="mkListModal" class="hidden fixed inset-0 z-[75] flex items-center justify-center bg-black/50 p-4" onmousedown="if (event.target === this) closeMarksModal()">
+    <div class="w-full max-w-2xl max-h-[80vh] flex flex-col rounded-xl border shadow-2xl" style="background: var(--bg-elevated); border-color: var(--border-strong);">
+      <div class="flex items-center gap-2 px-5 pt-4 pb-2"><h3 id="mkListTitle" class="text-sm font-semibold flex-1">🔖 북마크·주석</h3>
+        <button onclick="marksExportNote()" class="btn-ghost px-2.5 py-1 rounded-md text-xs" title="모든 북마크·주석을 새 노트로">📤 노트로 모으기</button><button onclick="closeMarksModal()" class="btn-ghost px-2 py-1 rounded-md text-xs">✕</button></div>
+      <div id="mkListBody" class="flex-1 min-h-0 overflow-y-auto px-5 pb-4"></div>
+    </div>
+  </div>
+  <!-- 🎧 녹음 파일로 노트 -->
+  <div id="recModal" class="hidden fixed inset-0 z-[75] flex items-center justify-center bg-black/50 p-4" onmousedown="if (event.target === this) recClose()">
+    <div class="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-xl border shadow-2xl p-5" style="background: var(--bg-elevated); border-color: var(--border-strong);">
+      <div class="flex items-center gap-2 mb-1"><h3 class="text-sm font-semibold flex-1">🎧 녹음 파일로 노트</h3><button onclick="recClose()" class="btn-ghost px-2 py-1 rounded-md text-xs">✕</button></div>
+      <p class="text-xs text-sec mb-3">회의·강의·통화 녹음(m4a·mp3·wav·ogg·flac…)을 AI가 받아 적고 메모로 정리합니다. 받아쓰기는 설정의 <b>Gemini</b>(소리를 직접 들음) 또는 <b>OpenAI</b> 키로, 정리는 지금 고른 AI로 합니다.</p>
+      <div id="recPickRow" class="flex flex-wrap items-center gap-2">
+        <select id="recStyle" class="px-2 py-1.5 rounded-md text-xs border" style="background: var(--bg-base); border-color: var(--border-subtle);"><option value="clean">✨ 정리(요약·내용·할 일)</option><option value="list">📋 목록으로</option><option value="raw">받아쓴 글 그대로</option></select>
+        <label class="btn-primary px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer">🎧 녹음 파일 고르기<input type="file" class="hidden" accept="audio/*,.m4a,.mp3,.wav,.ogg,.aac,.flac,.amr,.3gp,.opus,.webm" onchange="recSend(this.files[0]); this.value = ''"></label>
+      </div>
+      <div id="recProgress" class="hidden text-xs text-sec py-3"><span id="recProgLabel">🎧 받아 적는 중…</span></div>
+      <div id="recResult" class="hidden flex flex-col min-h-0 gap-2 mt-1">
+        <input id="recTitle" class="px-3 py-1.5 rounded-md text-sm border" style="background: var(--bg-base); border-color: var(--border-subtle);" placeholder="제목">
+        <div class="flex gap-1"><button class="rich-seg on" data-recv="ai" onclick="recShow('ai')">✨ 정리한 메모</button><button class="rich-seg" data-recv="raw" onclick="recShow('raw')">🎧 받아쓴 글</button></div>
+        <textarea id="recText" rows="14" class="w-full min-h-0 px-3 py-2 rounded-md text-sm border" style="background: var(--bg-base); border-color: var(--border-subtle);"></textarea>
+        <div class="flex justify-end gap-2"><button onclick="recOpen()" class="btn-ghost px-3 py-1.5 rounded-md text-xs">다른 녹음</button><button onclick="recToNote()" class="btn-primary px-4 py-1.5 rounded-md text-xs font-semibold">📝 새 노트로 열기</button></div>
+      </div>
+    </div>
   </div>
   <!-- [[링크]]에 마우스를 올리면 그 노트 미리보기 -->
   <div id="linkPreview" class="float-pop hidden w-80 p-3 text-xs" onmouseleave="hideLinkPreview()"></div>
@@ -3430,6 +3514,7 @@
 
         renderNoteLivePreview();
         renderNoteMetadataAndInspectors(detail);
+        loadMarks(detail.rel_path);   // 🔖 이 문서의 북마크·주석(휴대폰과 같은 /api/marks)
         // 다른 문서를 열면 처음부터 — 예전엔 앞 문서에서 내려가 있던 자리가 그대로 남아 새 문서가 중간부터 보였다(사용자 지적: 눌러도 그 문서로 안 감)
         if (switchedNote) ['notePreviewBody', 'noteTidyBody', 'noteContentTextarea', 'pdfScroll'].forEach(id => { const el = document.getElementById(id); if (el) el.scrollTop = 0; });
         if (switchedNote && findOpen()) { findState.dirty = true; setTimeout(() => { positionFindBar(); runFind(0); }, 300); }
@@ -3586,6 +3671,7 @@
         pg.el.appendChild(text);
         pg.rendered = scale;
         pg.textReady = window.pdfjsLib.renderTextLayer({ textContentSource: page.streamTextContent(), container: text, viewport: vp, textDivs: [] }).promise;
+        pg.textReady.then(() => paintPdfMarks()).catch(() => {});   // 🔖 북마크한 글에 노란 칠
       } catch (e) {
         if (e?.name !== 'RenderingCancelledException') console.warn('PDF 쪽 그리기 실패', num, e);
       } finally {
@@ -3907,8 +3993,10 @@
       pv.classList.toggle('readable', appSettings.readable_width !== false);
       if (isSheetNote(currentNoteDetail)) { renderSheetView(); return; }
       pv.classList.remove('sheet-mode');
+      if (isRichDoc(currentNoteDetail)) { if (renderRichPreview(pv)) return; applyAnnotations(); paintAllMarks(); return; }   // DOCX·EPUB·FB2·HTML 서식 보기
       pv.innerHTML = renderMarkdown(raw);
       applyAnnotations();
+      paintAllMarks();
     }
 
     // ---------- 표 문서 보기 (xlsx·xlsm·xls·csv·tsv) — /api/notes/sheet(sheet_view.py) ----------
@@ -4300,6 +4388,8 @@
       const parts = [];
       if (bl) parts.push(chip('bg-violet-500/10 border-violet-500/30 text-violet-300 hover:bg-violet-500/20', `🔗 역링크 ${bl}`, 'backlinks', '이 문서를 [[링크]]한 다른 문서'));
       if (an) parts.push(chip('bg-violet-500/10 border-violet-500/30 text-violet-300 hover:bg-violet-500/20', `📎 연결 ${an}`, 'annotations', '이 문서에 건 링크·태그(연결 메모)'));
+      if (typeof marksPath !== 'undefined' && marksPath === detail.rel_path && marksHere.length)
+        parts.push(`<button onclick="openMarksModal(false)" title="이 문서의 북마크·주석 — 누르면 목록, 그 자리로" class="px-1.5 py-0.5 rounded border text-[0.6875rem] whitespace-nowrap transition bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/20">🔖 ${marksHere.length}${marksHere.some(m => m.note) ? ` · 💬 ${marksHere.filter(m => m.note).length}` : ''}</button>`);
       parts.push(ch
         ? chip('border-[var(--border-subtle)] text-sec hover:text-white', `🧩 ${ch.toLocaleString()}조각`, 'chunks', '검색에 쓰려고 나눠 둔 조각 수 — 누르면 색인 상세')
         : chip('border-violet-500/30 text-violet-300', detail.indexing_pending ? '⏳ 아직 색인 전' : '🧩 색인 없음', 'chunks', '색인 상세'));
@@ -6640,12 +6730,471 @@
     }
 
     // ---------- 명령 팔레트 (Ctrl+P) · 노트 빠르게 열기 (Ctrl+O) ----------
+    // ==================================================================================================
+    // 휴대폰 앱에서 먼저 만든 것을 데스크톱에도(2026-11-13, 사용자: "모바일에만 있는 기능 데스크톱에도, 연동되게") —
+    // 서식 보기 · 고른 글 상자(설명·요약·번역·뜻·묻기·웹·찾기·북마크·주석) · 🔖 북마크·💬 주석(/api/marks — 휴대폰 PC 연결 모드와 같은 데이터) · 🎧 녹음 파일로 노트
+    // ==================================================================================================
+    const RICH_EXT = /\.(docx|epub|fb2|html?)$/i;
+    const isRichDoc = (d) => !!d && RICH_EXT.test(d.rel_path || d.file_name || '') && !d.language;
+    const richKindOf = (d) => /\.(epub|fb2)$/i.test(d?.rel_path || '') ? 'ebook' : /\.docx$/i.test(d?.rel_path || '') ? 'docx' : 'html';
+    const lsGet = (k, d = '') => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
+    const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+    const richPref = (kind) => lsGet('hearth_view_' + kind, 'rich');
+    const DOC_CSS = `<style>body{font:15px/1.7 "Pretendard Variable",-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;color:#222;background:#fff;padding:18px 26px;margin:0 auto;max-width:56rem;word-break:keep-all}
+h1{font-size:1.5em;margin:.6em 0 .4em}h1.doc-title{font-size:1.75em;border-bottom:2px solid #ddd;padding-bottom:.3em}h2{font-size:1.25em;margin:1.1em 0 .4em}h3{font-size:1.1em}
+p{margin:.5em 0}table{border-collapse:collapse;margin:.8em 0}td,th{border:1px solid #aaa;padding:5px 9px;vertical-align:top}tr:first-child td{background:#f3f3f3;font-weight:600}
+ul,ol{padding-left:1.4em}img{display:block;margin:.6em 0;max-width:min(100%,640px);height:auto}a{color:#7046e0}</style>`;
+    const BOOK_THEMES = [
+      { id: 'white', name: '흰 종이', bg: '#ffffff', fg: '#222222', ac: '#6d4aff' },
+      { id: 'sepia', name: '세피아', bg: '#f4ecd8', fg: '#5b4636', ac: '#9a6b3c' },
+      { id: 'green', name: '연두', bg: '#cee8cc', fg: '#26331f', ac: '#3f7a3a' },
+      { id: 'gray', name: '회색 밤', bg: '#2b2c30', fg: '#c9c6bd', ac: '#b9a8ff', img: 'brightness(.85)' },
+      { id: 'black', name: '검정', bg: '#000000', fg: '#a8a39a', ac: '#9d8cff', img: 'brightness(.75)' },
+    ];
+    const BOOK_CSS = `<style>html,body{background:var(--bk-bg,#fff);color:var(--bk-fg,#222)}
+body{font:var(--bfs,17px)/1.85 "Pretendard Variable",-apple-system,"Apple SD Gothic Neo","Noto Serif KR",serif;padding:22px 26px;word-break:keep-all;max-width:42em;margin:auto;transition:background .2s,color .2s}
+h1{font-size:1.5em;margin:.4em 0}h2{font-size:1.25em;margin:1.4em 0 .5em}h3{font-size:1.08em}p{margin:.6em 0}img,svg,image{max-width:100%;height:auto;display:block;margin:.8em auto}
+.bk-title{font-size:1.7em;font-weight:800;margin:.2em 0}.bk-author{opacity:.6;margin-bottom:1.4em}hr.bk-sep{border:0;border-top:1px solid color-mix(in srgb,currentColor 15%,transparent);margin:2.2em 0}
+blockquote{margin:.8em 0;padding:.2em 1em;border-left:3px solid var(--bk-ac,#c8c0ff);opacity:.85}table{border-collapse:collapse}td,th{border:1px solid color-mix(in srgb,currentColor 25%,transparent);padding:4px 8px}a{color:var(--bk-ac,#6d4aff)}
+img{filter:var(--bk-img,none)}</style>`;
+    const richCache = new Map();
+    const richFrame = () => document.getElementById('richFrame');
+    function richBarHtml(kind, rich) {
+      const seg = (on, label, fn, tip = '') => `<button class="rich-seg${on ? ' on' : ''}" onclick="${fn}" title="${tip}">${label}</button>`;
+      const name = kind === 'docx' ? '📄 문서 모양' : kind === 'ebook' ? '📖 책 모양' : '🌐 HTML 모양';
+      let h = `<div class="rich-bar">${seg(rich, name, `setRichView('${kind}','rich')`, '원본의 제목·표·그림 모양 그대로')}${seg(!rich, '📝 뽑은 글', `setRichView('${kind}','text')`, '색인·찾기에 쓰는 글(링크·태그 걸기)')}`;
+      if (rich && kind === 'ebook') {
+        const t = lsGet('hearth_book_theme', 'white');
+        h += `<span class="rich-gap"></span>${seg(false, '가−', 'bookFont(-1)', '글자 작게')}<span class="rich-val" id="bfsVal">${bookFs()}</span>${seg(false, '가+', 'bookFont(1)', '글자 크게')}<span class="rich-gap"></span>`
+          + BOOK_THEMES.map(x => `<button class="bk-sw${x.id === t ? ' on' : ''}" data-bk="${x.id}" onclick="setBookTheme('${x.id}')" title="${x.name}" style="background:${x.bg};color:${x.fg}">가</button>`).join('');
+      }
+      if (rich && kind === 'html' && richCache.get(currentNoteDetail?.rel_path)?.has_script)
+        h += `<span class="rich-note">⚙ 스크립트로 움직이는 부분은 멈춘 모양입니다 — <a href="#" onclick="revealInExplorer(currentNoteDetail.rel_path); return false;">파일 위치</a>에서 브라우저로 여세요</span>`;
+      return h + '</div>';
+    }
+    function setRichView(kind, v) { lsSet('hearth_view_' + kind, v); renderNoteLivePreview(); }
+    const bookFs = () => Math.max(12, Math.min(28, parseInt(lsGet('hearth_book_fs', '17'), 10) || 17));
+    function bookFont(d) { lsSet('hearth_book_fs', String(Math.max(12, Math.min(28, bookFs() + d)))); applyBookLook(); const v = document.getElementById('bfsVal'); if (v) v.textContent = bookFs(); }
+    function setBookTheme(id) { lsSet('hearth_book_theme', id); applyBookLook(); document.querySelectorAll('[data-bk]').forEach(b => b.classList.toggle('on', b.dataset.bk === id)); }
+    function applyBookLook() {
+      const fr = richFrame(); if (!fr || fr.dataset.kind !== 'ebook') return;
+      const t = BOOK_THEMES.find(x => x.id === lsGet('hearth_book_theme', 'white')) || BOOK_THEMES[0];
+      try { const st = fr.contentDocument.documentElement.style; st.setProperty('--bk-bg', t.bg); st.setProperty('--bk-fg', t.fg); st.setProperty('--bk-ac', t.ac); st.setProperty('--bk-img', t.img || 'none'); st.setProperty('--bfs', bookFs() + 'px'); } catch (e) {}
+      fr.style.background = t.bg; fitRichFrame();
+    }
+    function fitRichFrame() {
+      const fr = richFrame(); if (!fr) return;
+      try {
+        const d = fr.contentDocument; if (!d || !d.body) return;
+        fr.style.height = '200px'; void fr.offsetHeight;
+        fr.style.height = Math.max(200, Math.ceil(Math.max(d.documentElement.getBoundingClientRect().height, d.body.getBoundingClientRect().bottom)) + 24) + 'px';
+      } catch (e) {}
+    }
+    // 노트 읽기 화면에서 서식 보기를 그린다(renderNoteLivePreview가 부른다). true면 그렸다
+    function renderRichPreview(pv) {
+      const d = currentNoteDetail, kind = richKindOf(d), rich = richPref(kind) !== 'text';
+      if (!rich) { pv.innerHTML = richBarHtml(kind, false) + renderMarkdown(document.getElementById('noteContentTextarea').value || ''); return false; }
+      pv.innerHTML = richBarHtml(kind, true) + `<div class="rich-wrap"><div class="text-xs text-sec py-6">⏳ 문서 모양을 그리는 중…</div></div>`;
+      const path = d.rel_path, key = path + '|' + (d.modified_at || '');
+      const draw = (r) => {
+        if (currentNoteDetail?.rel_path !== path) return;
+        const wrap = pv.querySelector('.rich-wrap'); if (!wrap) return;
+        if (r.error) { wrap.innerHTML = `<div class="text-xs text-rose-300 py-4">⚠ ${escapeHtml(r.error)} — [📝 뽑은 글]로 보세요.</div>`; return; }
+        pv.querySelector('.rich-bar').outerHTML = richBarHtml(kind, true);
+        const head = kind === 'ebook' ? BOOK_CSS + (r.title ? '' : '') : kind === 'docx' ? DOC_CSS : (r.base ? `<base href="${location.origin}${r.base}">` : '') + '<style>html{-webkit-text-size-adjust:100%}</style>';
+        const body = kind === 'ebook' ? `<div class="bk-title">${escapeHtml(r.title || d.title || '')}</div>${r.author ? `<div class="bk-author">${escapeHtml(r.author)}</div>` : ''}${r.html}` : r.html;
+        const html = kind === 'html' ? (/<head[^>]*>/i.test(r.html) ? r.html.replace(/<head[^>]*>/i, m => m + head) : head + r.html)
+          : `<!doctype html><html><head><meta charset="utf-8">${head}</head><body>${body}</body></html>`;
+        wrap.innerHTML = `<iframe id="richFrame" data-kind="${kind}" sandbox="allow-same-origin" referrerpolicy="no-referrer" title="문서 모양"></iframe>`;
+        const fr = richFrame();
+        fr.onload = () => {
+          applyBookLook(); fitRichFrame(); setTimeout(fitRichFrame, 400); setTimeout(fitRichFrame, 1500);
+          try {
+            const cd = fr.contentDocument;
+            cd.querySelectorAll('img').forEach(im => im.addEventListener('load', fitRichFrame));
+            cd.addEventListener('mouseup', (e) => { if (e.button === 0) setTimeout(() => showSelBox(captureFrame()), 0); });
+            cd.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); setRichView(kind, 'text'); setTimeout(openFind, 200); } });
+            cd.addEventListener('scroll', hideSelBubble, true);
+          } catch (e) {}
+          paintMarksIn(fr.contentDocument?.body);
+        };
+        fr.srcdoc = html;
+      };
+      if (richCache.has(key)) draw(richCache.get(key));
+      else fetch('/api/notes/rendered?path=' + encodeURIComponent(path)).then(async r => {
+        const j = await r.json().catch(() => ({}));
+        const v = r.ok ? j : { error: j.detail || `서식을 그리지 못했습니다 (${r.status})` };
+        if (r.ok) { richCache.set(key, v); richCache.set(path, v); }
+        draw(v);
+      }).catch(e => draw({ error: String(e) }));
+      return true;
+    }
+    window.addEventListener('resize', () => { if (richFrame()) fitRichFrame(); });
+
+    // ---------- 고른 글 상자 ----------
+    const TAP_BLOCK = 'p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,th,dd,dt,figcaption,caption,summary';
+    let selCtx = null;   // { text, rect, kind: text|pdf|frame, root, page, idx, where, near }
+    function blockOf(node, root) { let el = node?.nodeType === 1 ? node : node?.parentElement; const b = el?.closest?.(TAP_BLOCK); return b && root.contains(b) ? b : el; }
+    function nearText(root, t) { const all = (root.innerText || '').replace(/\n{3,}/g, '\n\n'); const at = Math.max(0, all.indexOf(t.slice(0, 40))); return all.length > 3500 ? all.slice(Math.max(0, at - 1700), at + t.length + 1700) : all; }
+    function sectionOf(el, root) { while (el && el !== root) { let p = el; while ((p = p.previousElementSibling)) if (/^H[1-3]$/.test(p.tagName)) return p.innerText.trim().slice(0, 40); el = el.parentElement; } return ''; }
+    // 화면(노트 읽기·AI 정리본·PDF 앱 보기)에서 고른 글
+    function captureAny() {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount || !currentNoteDetail) return null;
+      const range = sel.getRangeAt(0), text = sel.toString().trim();
+      if (!text) return null;
+      const node = range.commonAncestorContainer;
+      const pdf = document.getElementById('pdfScroll'), pv = document.getElementById('notePreviewBody'), td = document.getElementById('noteTidyBody');
+      let ctx = null;
+      if (pdf && pdf.contains(node)) {
+        const pg = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest('.pdf-page');
+        const page = pg ? +pg.dataset.page : 0;
+        const pt = pdfView?.texts?.[page - 1] || '';
+        ctx = { kind: 'pdf', root: pg, page, where: page ? `p.${page}` : '', near: pt ? pt.slice(Math.max(0, pt.indexOf(text.slice(0, 20)) - 1700), pt.indexOf(text.slice(0, 20)) + 1800) : '', idx: -1 };
+      } else if (pv && pv.contains(node)) {
+        const b = blockOf(range.startContainer, pv);
+        ctx = { kind: 'text', root: pv, idx: [...pv.querySelectorAll(TAP_BLOCK)].indexOf(b), where: sectionOf(b, pv), near: nearText(pv, text) };
+      } else if (td && td.contains(node)) {
+        const b = blockOf(range.startContainer, td);
+        ctx = { kind: 'text', root: td, idx: -1, where: sectionOf(b, td), near: nearText(td, text) };
+      }
+      if (!ctx) return null;
+      return { ...ctx, text, rect: range.getBoundingClientRect(), short: text.replace(/\s+/g, ' ').length <= 300 && ctx.root === pv };
+    }
+    function captureFrame() {
+      const fr = richFrame(); if (!fr) return null;
+      const d = fr.contentDocument, sel = d.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+      const range = sel.getRangeAt(0), text = sel.toString().trim(); if (!text) return null;
+      const b = blockOf(range.startContainer, d.body), r = range.getBoundingClientRect(), f = fr.getBoundingClientRect();
+      return { kind: 'frame', root: d.body, idx: [...d.body.querySelectorAll(TAP_BLOCK)].indexOf(b), where: sectionOf(b, d.body), near: nearText(d.body, text), text,
+        rect: { left: f.left + r.left, top: f.top + r.top, width: r.width, height: r.height, bottom: f.top + r.bottom }, short: false };
+    }
+    const isKoText = t => { const h = (t.match(/[가-힣]/g) || []).length, a = (t.match(/[A-Za-z]/g) || []).length; return h >= a * 0.5; };
+    function showSelBox(s) {
+      const bubble = document.getElementById('selBubble');
+      if (!s) { hideSelBubble(); return; }
+      selCtx = s; lastSelection = s.short ? { text: s.text.replace(/\s+/g, ' '), before: (() => { try { const pv = document.getElementById('notePreviewBody'), sel = window.getSelection(), r = sel.getRangeAt(0), pre = document.createRange(); pre.setStart(pv, 0); pre.setEnd(r.startContainer, r.startOffset); return pre.toString(); } catch (e) { return ''; } })(), rect: s.rect } : lastSelection;
+      const mk = markFind(s);
+      document.getElementById('sbLink').classList.toggle('hidden', !s.short);
+      document.getElementById('sbTag').classList.toggle('hidden', !s.short);
+      document.getElementById('sbMean').classList.toggle('hidden', s.text.length > 40);
+      document.getElementById('sbTrans').textContent = isKoText(s.text) ? '🌐 영어로' : '🌐 한국어로';
+      document.getElementById('sbMark').textContent = mk ? '🔖 북마크 해제' : '🔖 북마크';
+      document.getElementById('sbNote').textContent = mk?.note ? '💬 주석 고치기' : '💬 주석';
+      const note = document.getElementById('sbNoteText');
+      note.classList.toggle('hidden', !mk?.note); note.textContent = mk?.note || '';
+      bubble.classList.remove('hidden');
+      const w = bubble.offsetWidth, h = bubble.offsetHeight;
+      bubble.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, s.rect.left + s.rect.width / 2 - w / 2))}px`;
+      let top = s.rect.top - h - 8; if (top < 8) top = (s.rect.bottom ?? s.rect.top + s.rect.height) + 8;
+      bubble.style.top = `${Math.min(window.innerHeight - h - 8, top)}px`;
+    }
+    function selCopy() { if (selCtx) navigator.clipboard?.writeText(selCtx.text).then(() => showToast('복사했습니다', 'info')); hideSelBubble(); }
+    function selWeb() { if (!selCtx) return; window.open('https://www.google.com/search?q=' + encodeURIComponent(selCtx.text.replace(/\s+/g, ' ').slice(0, 200)), '_blank', 'noopener'); hideSelBubble(); }
+    function selFind() {
+      if (!selCtx) return; const q = selCtx.text.replace(/\s+/g, ' ').trim().slice(0, 79);
+      hideSelBubble();
+      if (selCtx.kind === 'frame') setRichView(richKindOf(currentNoteDetail), 'text');
+      setTimeout(() => { window.getSelection()?.removeAllRanges(); openFind(); document.getElementById('findInput').value = q; findState.dirty = true; runFind(0); }, selCtx.kind === 'frame' ? 250 : 0);
+    }
+    const SEL_ACTS = {
+      explain: ['💡 쉽게 설명', '고른 부분을 쉬운 말로 풀어 설명해 주세요. 어려운 낱말·개념이 있으면 짧게 뜻도 알려 주세요.'],
+      summary: ['📝 요약', '고른 부분을 핵심만 3줄 이내로 요약해 주세요.'],
+      mean: ['📖 뜻', '고른 낱말(또는 짧은 구절)의 뜻을 알려 주세요: ① 사전식 뜻 ② 이 문서의 맥락에서의 뜻 ③ 짧은 예문 하나. 외국어면 발음·품사도.'],
+    };
+    function selAsk(kind) {
+      const s = selCtx; if (!s) return;
+      let q, label;
+      if (kind === 'ask') { q = document.getElementById('sbAskIn').value.trim(); if (!q) { document.getElementById('sbAskIn').focus(); return; } label = q; }
+      else if (kind === 'trans') { const ko = isKoText(s.text); q = ko ? '고른 부분을 자연스러운 영어로 번역해 주세요. 번역문만 쓰세요.' : '고른 부분을 자연스러운 한국어로 번역해 주세요. 번역문만 쓰세요.'; label = ko ? '🌐 영어로 번역' : '🌐 한국어로 번역'; }
+      else [label, q] = SEL_ACTS[kind];
+      document.getElementById('sbAskIn').value = '';
+      hideSelBubble();
+      openAnsPanel({ kind: 'passage', text: s.text, near: s.near, where: s.where, quote: s.text }, q, label);
+    }
+    // 문서 전체에 묻기(노트 도구 줄 'AI 문서' 메뉴·팔레트)
+    const DOC_ACTS = { summary: ['📝 이 문서 요약', '이 문서를 요약해 주세요. 맨 위에 무엇에 관한 문서인지 한 줄, 그다음 핵심 3~5줄.'],
+      key: ['🔑 핵심 정리', '이 문서의 핵심 내용을 소제목과 목록으로 정리해 주세요. 중요한 낱말·숫자·이름은 굵게.'],
+      quiz: ['❓ 확인 문제', '이 문서 내용을 잘 이해했는지 확인할 문제 5개를 내 주세요. 문제마다 바로 아래에 접힌 답(> 답: …)을 달아 주세요.'] };
+    function docAsk(kind, q) {
+      if (!currentNoteDetail) return showToast('먼저 노트를 여세요.', 'warn');
+      const [label, prompt] = kind === 'ask' ? [q, q] : DOC_ACTS[kind];
+      openAnsPanel({ kind: 'doc', text: '', quote: `📄 ${currentNoteDetail.title || currentNoteDetail.file_name} — 문서 전체` }, prompt, label);
+    }
+
+    // ---------- 답 칸(오른쪽 아래에 떠 있음) — /api/passage/stream, 문서마다 '📄 문서 이름' 대화에 남긴다 ----------
+    const ans = { ctx: null, hist: [], ctrl: null, job: '', chats: {}, last: '' };
+    async function docChatId(path, title) {
+      if (ans.chats[path]) return ans.chats[path];
+      try { const r = await fetch('/api/chats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: '📄 ' + (title || path).slice(0, 60) }) }); const j = await r.json(); ans.chats[path] = j.chat?.id || j.id || ''; } catch (e) {}
+      return ans.chats[path];
+    }
+    function openAnsPanel(ctx, q, label) {
+      const d = currentNoteDetail;
+      ans.ctx = { ...ctx, path: d.rel_path, title: d.title || d.file_name }; ans.hist = [];
+      document.getElementById('ansQuote').textContent = (ctx.quote || '').replace(/\s+/g, ' ').slice(0, 220) + ((ctx.quote || '').length > 220 ? '…' : '');
+      document.getElementById('ansLog').innerHTML = '';
+      document.getElementById('ansPanel').classList.remove('hidden');
+      ansRun(q, label);
+    }
+    function closeAnsPanel() { ansStop(); document.getElementById('ansPanel').classList.add('hidden'); }
+    function ansStop() { if (ans.ctrl) { ans.ctrl.abort(); fetch('/api/chat/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: ans.job }) }).catch(() => {}); } }
+    async function ansRun(q, label) {
+      const c = ans.ctx, log = document.getElementById('ansLog');
+      log.insertAdjacentHTML('beforeend', `<div class="ans-q">${escapeHtml(label)}</div><div class="ans-st">⏳ 답을 쓰는 중…</div><div class="ans-md md-prose"></div>`);
+      const st = log.querySelectorAll('.ans-st'), md = log.querySelectorAll('.ans-md'), stEl = st[st.length - 1], mdEl = md[md.length - 1];
+      ans.ctrl = new AbortController(); ans.job = Math.random().toString(16).slice(2);
+      document.getElementById('ansStopBtn').classList.remove('hidden');
+      let text = '', raf = 0; const t0 = Date.now();
+      const paint = () => { raf = 0; mdEl.innerHTML = renderMarkdown(text); };
+      try {
+        const chat_id = await docChatId(c.path, c.title);
+        const r = await fetch('/api/passage/stream', { method: 'POST', signal: ans.ctrl.signal, headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ kind: c.kind, path: c.path, title: c.title, text: c.text || '', near: c.near || '', where: c.where || '', question: q, history: ans.hist, chat_id, label, job_id: ans.job }) });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
+        const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '', err = '';
+        for (;;) {
+          const { value, done } = await reader.read(); if (done) break;
+          buf += dec.decode(value, { stream: true }); let nl;
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1); if (!line) continue;
+            let ev; try { ev = JSON.parse(line); } catch (e) { continue; }
+            if (ev.type === 'chunk') { text += ev.text; if (!raf) raf = requestAnimationFrame(paint); }
+            else if (ev.type === 'done') { err = ev.error || ''; if (ev.answer) text = ev.answer; }
+          }
+        }
+        if (raf) cancelAnimationFrame(raf);
+        mdEl.innerHTML = renderMarkdown(text || '');
+        stEl.textContent = err && !text ? '⚠ ' + err : `${((Date.now() - t0) / 1000).toFixed(1)}초`;
+        if (text) ans.hist.push({ q, a: text });
+        ans.last = text;
+      } catch (e) {
+        stEl.textContent = ans.ctrl.signal.aborted ? '⏹ 멈춤' : '⚠ ' + (e.message || e);
+        if (text) mdEl.innerHTML = renderMarkdown(text);
+      } finally {
+        ans.ctrl = null; document.getElementById('ansStopBtn').classList.add('hidden');
+        const body = document.getElementById('ansBody'); body.scrollTop = body.scrollHeight;
+      }
+    }
+    function ansFollow() { const i = document.getElementById('ansIn'), q = i.value.trim(); if (!q || ans.ctrl) return; i.value = ''; ansRun(q, q); }
+    function ansCopy() { navigator.clipboard?.writeText(ans.last || '').then(() => showToast('답을 복사했습니다', 'info')); }
+    function ansToChat() { const id = ans.chats[ans.ctx?.path]; if (!id) return; closeAnsPanel(); switchMainTab('chat'); openChat(id); }
+
+    // ---------- 🔖 북마크·💬 주석 (/api/marks — 휴대폰 PC 연결 모드와 같은 데이터) ----------
+    let marksHere = [], marksPath = '';
+    const mkNorm = t => (t || '').replace(/\s+/g, '').slice(0, 40);
+    async function loadMarks(path) {
+      marksPath = path;
+      try { const r = await fetch('/api/marks?path=' + encodeURIComponent(path)); marksHere = (await r.json()).marks || []; } catch (e) { marksHere = []; }
+      if (currentNoteDetail?.rel_path !== path) return;
+      renderNoteInfoChips(currentNoteDetail); paintAllMarks();
+    }
+    function markFind(s) {
+      const k = mkNorm(s.text); if (!k) return null;
+      return marksHere.find(m => mkNorm(m.text) === k) || null;
+    }
+    function newMarkFrom(s) {
+      const d = currentNoteDetail;
+      return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), path: d.rel_path, title: d.title || d.file_name, kind: s.kind,
+        page: s.page || 0, para: -1, idx: s.idx ?? -1, where: s.where || '', text: s.text.trim().slice(0, 400), note: '', ts: Date.now() };
+    }
+    async function saveMark(m) {
+      const r = await fetch('/api/marks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(m) });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
+      const saved = (await r.json()).mark;
+      marksHere = marksHere.filter(x => x.id !== saved.id).concat(saved);
+      return saved;
+    }
+    async function dropMark(id) { await fetch('/api/marks/' + encodeURIComponent(id), { method: 'DELETE' }); marksHere = marksHere.filter(x => x.id !== id); }
+    async function selBookmark() {
+      const s = selCtx; if (!s) return; hideSelBubble();
+      const ex = markFind(s);
+      try {
+        if (ex) {
+          if (ex.note && !(await appConfirm({ title: '북마크를 지울까요?', body: '이 부분에 단 주석도 함께 지워집니다.', ok: '지우기', icon: '🔖' }))) return;
+          await dropMark(ex.id); showToast('🔖 북마크를 풀었습니다', 'info');
+        } else { await saveMark(newMarkFrom(s)); showToast('🔖 북마크했습니다 — 정보 줄의 🔖 또는 팔레트 "모든 북마크"에서 바로 갑니다', 'info'); }
+      } catch (e) { showToast('북마크를 저장하지 못했습니다: ' + e.message, 'error'); }
+      renderNoteInfoChips(currentNoteDetail); paintAllMarks();
+    }
+    let noteEditResolve = null;
+    function noteEditor(title, value, quote) {
+      document.getElementById('mkEditTitle').textContent = title;
+      document.getElementById('mkEditQuote').textContent = (quote || '').replace(/\s+/g, ' ').slice(0, 200);
+      const ta = document.getElementById('mkEditText'); ta.value = value || '';
+      document.getElementById('mkEditModal').classList.remove('hidden');
+      setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0);
+      return new Promise(res => { noteEditResolve = res; });
+    }
+    function closeNoteEditor(save) { document.getElementById('mkEditModal').classList.add('hidden'); const r = noteEditResolve; noteEditResolve = null; if (r) r(save ? document.getElementById('mkEditText').value : null); }
+    async function selComment() {
+      const s = selCtx; if (!s) return; hideSelBubble();
+      const ex = markFind(s), m = ex ? { ...ex } : newMarkFrom(s);
+      const v = await noteEditor(ex?.note ? '💬 주석 고치기' : '💬 주석 달기', m.note, m.text);
+      if (v == null) return;
+      m.note = v.trim(); m.edited = Date.now();
+      try { if (m.note || ex) await saveMark(m); } catch (e) { return showToast('주석을 저장하지 못했습니다: ' + e.message, 'error'); }
+      showToast(m.note ? '💬 주석을 달았습니다' : '🔖 주석을 비우고 북마크로 남겼습니다', 'info');
+      renderNoteInfoChips(currentNoteDetail); paintAllMarks();
+    }
+    // 화면에 표시: 덩어리(문단) 왼쪽 노란 띠(글 보기·서식 보기), PDF는 글자 층에 노란 칠
+    function mkLocate(root, m) {
+      if (!root) return null;
+      const blocks = [...root.querySelectorAll(TAP_BLOCK)], k = mkNorm(m.text).slice(0, 24);
+      if (!k) return null;
+      if (m.idx >= 0 && blocks[m.idx] && mkNorm(blocks[m.idx].innerText).includes(k.slice(0, 16))) return blocks[m.idx];
+      const hits = blocks.filter(b => mkNorm(b.innerText).includes(k));
+      return hits.sort((a, b) => a.innerText.length - b.innerText.length)[0] || blocks.find(b => k.includes(mkNorm(b.innerText).slice(0, 16)) && mkNorm(b.innerText).length >= 8) || null;
+    }
+    function paintMarksIn(root) {
+      if (!root) return;
+      root.querySelectorAll('[data-hmk]').forEach(el => { el.classList.remove('hmk', 'hmk-note'); el.style.removeProperty('box-shadow'); el.style.removeProperty('background-color'); el.removeAttribute('data-hmk'); el.removeAttribute('title'); });
+      for (const m of marksHere) {
+        const el = mkLocate(root, m); if (!el) continue;
+        el.setAttribute('data-hmk', m.id); if (m.note) el.setAttribute('title', '💬 ' + m.note);
+        el.style.setProperty('box-shadow', 'inset 3px 0 0 #f5a524', 'important'); el.style.setProperty('background-color', 'rgba(245,165,36,.13)', 'important');
+      }
+    }
+    const pdfMarkPrefix = m => (m.text || '').split('\n')[0].replace(/\s+/g, ' ').trim().slice(0, 28);
+    function paintPdfMarks() {
+      if (!pdfView?.pages || !window.CSS?.highlights) return;
+      const rs = [];
+      for (const m of marksHere) {
+        const q = pdfMarkPrefix(m); if (q.length < 2) continue;
+        const pages = m.page ? [pdfView.pages[m.page - 1]] : pdfView.pages;
+        for (const pg of pages) { const layer = pg?.el.querySelector('.textLayer'); if (layer) rs.push(...rangesIn(layer, q, 3)); }
+      }
+      if (rs.length) CSS.highlights.set('hmark', new Highlight(...rs)); else CSS.highlights.delete('hmark');
+    }
+    function paintAllMarks() {
+      if (!currentNoteDetail || marksPath !== currentNoteDetail.rel_path) return;
+      paintMarksIn(document.getElementById('notePreviewBody'));
+      try { paintMarksIn(richFrame()?.contentDocument?.body); } catch (e) {}
+      paintPdfMarks();
+    }
+    // 목록(이 문서 / 모두) · 그 자리로
+    async function openMarksModal(all) {
+      let list = marksHere;
+      if (all) { try { list = (await (await fetch('/api/marks')).json()).marks || []; } catch (e) { list = []; } }
+      list = [...list].sort((a, b) => all ? (b.edited || b.ts) - (a.edited || a.ts) : (a.page - b.page) || (a.idx - b.idx) || (a.ts - b.ts));
+      const when = ts => { const d = new Date(ts); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+      document.getElementById('mkListTitle').textContent = all ? `🔖 모든 북마크·주석 ${list.length}개` : `🔖 이 문서의 북마크·주석 ${list.length}개`;
+      window.__mkList = list;
+      document.getElementById('mkListBody').innerHTML = list.length ? list.map((m, i) => `
+        <div class="mk-row" onclick="closeMarksModal(); jumpMark(window.__mkList[${i}])">
+          <div class="mk-head">${m.note ? '💬' : '🔖'} ${all ? `<b>${escapeHtml(m.title)}</b>` : ''}<span class="mk-w">${escapeHtml(m.where || (m.page ? 'p.' + m.page : ''))}</span><span class="mk-when">${when(m.edited || m.ts)}</span>
+            <button class="mk-del" title="지우기" onclick="event.stopPropagation(); delMarkRow('${m.id}', ${all})">✕</button></div>
+          <div class="mk-quote">${escapeHtml(m.text.replace(/\s+/g, ' ').slice(0, 180))}</div>${m.note ? `<div class="mk-note">${escapeHtml(m.note)}</div>` : ''}
+        </div>`).join('') : `<div class="text-xs text-sec py-6 text-center">${all ? '아직 북마크가 없습니다.' : '이 문서에는 아직 북마크가 없습니다.'}<br>글을 끌어 고른 뒤 🔖 북마크 · 💬 주석 — 휴대폰(PC 연결)에서 단 것도 여기 모입니다.</div>`;
+      document.getElementById('mkListModal').classList.remove('hidden');
+    }
+    function closeMarksModal() { document.getElementById('mkListModal').classList.add('hidden'); }
+    async function delMarkRow(id, all) {
+      if (!(await appConfirm({ title: '이 북마크를 지울까요?', body: '주석이 있으면 함께 지워집니다.', ok: '지우기', icon: '🔖' }))) return;
+      await dropMark(id); renderNoteInfoChips(currentNoteDetail || {}); paintAllMarks(); openMarksModal(all);
+    }
+    function marksExportNote() {
+      fetch('/api/marks').then(r => r.json()).then(j => {
+        const by = new Map(); (j.marks || []).sort((a, b) => (a.page - b.page) || (a.ts - b.ts)).forEach(m => { if (!by.has(m.path)) by.set(m.path, []); by.get(m.path).push(m); });
+        const md = [...by.values()].map(l => `## [[${l[0].title}]]\n\n` + l.map(m => `> ${m.text.replace(/\s+/g, ' ').slice(0, 300)}\n> — ${m.where || (m.page ? 'p.' + m.page : '')}${m.note ? '\n\n' + m.note : ''}`).join('\n\n')).join('\n\n');
+        closeMarksModal();
+        openNewNoteEditor(`북마크·주석 모음 ${new Date().toISOString().slice(0, 10)}.md`, `---\ntags: [북마크]\n---\n# 북마크·주석 모음\n\n${md}\n`);
+      });
+    }
+    const waitFor = (fn, ms = 9000) => new Promise(res => { const t0 = Date.now(); const tick = () => { let v; try { v = fn(); } catch (e) {} if (v) return res(v); if (Date.now() - t0 > ms) return res(null); setTimeout(tick, 120); }; tick(); });
+    async function jumpMark(m) {
+      if (currentNoteDetail?.rel_path !== m.path) { await openNoteByTitleOrPath(m.path); await waitFor(() => currentNoteDetail?.rel_path === m.path && !isLoadingNote); }
+      else switchMainTab('note', false);
+      const flash = (el) => { el.classList.add('hmk-flash'); setTimeout(() => el.classList.remove('hmk-flash'), 1600); };
+      if (noteEditorMode === 'original' && pdfView?.doc) {
+        await waitFor(() => pdfView?.pages?.length);
+        const q = pdfMarkPrefix(m), scroll = document.getElementById('pdfScroll');
+        const order = m.page ? [m.page, ...pdfView.pages.map((_, i) => i + 1).filter(n => n !== m.page)] : pdfView.pages.map((_, i) => i + 1);
+        for (const n of order) {
+          const pg = pdfView.pages[n - 1]; if (!pg) continue;
+          scroll.scrollTop += pg.el.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 12;
+          await renderPdfPage(pdfView, pg, n); try { await pg.textReady; } catch (e) {}
+          const r = rangesIn(pg.el.querySelector('.textLayer') || pg.el, q, 1)[0];
+          if (r) { CSS.highlights?.set('find-cur', new Highlight(r)); scrollRangeIntoView(r); setTimeout(() => CSS.highlights?.delete('find-cur'), 2500); paintPdfMarks(); return; }
+          if (!m.page || n !== m.page) continue;
+        }
+        return showToast('그 자리를 찾지 못했습니다 — 문서가 바뀌었을 수 있어요.', 'warn');
+      }
+      if (noteEditorMode !== 'preview' && noteEditorMode !== 'split') setNoteEditorMode('preview');
+      await waitFor(() => marksPath === m.path);
+      let el = null;
+      if (richFrame()) { await waitFor(() => richFrame()?.contentDocument?.body?.children.length, 5000); el = mkLocate(richFrame().contentDocument.body, m);
+        if (el) { const fr = richFrame(), pv = document.getElementById('notePreviewBody'); pv.scrollTop += fr.getBoundingClientRect().top + el.getBoundingClientRect().top - pv.getBoundingClientRect().top - pv.clientHeight / 4; flash(el); return; } }
+      el = mkLocate(document.getElementById('notePreviewBody'), m);
+      if (!el) return showToast('그 자리를 찾지 못했습니다 — 문서가 바뀌었을 수 있어요.', 'warn');
+      const pv = document.getElementById('notePreviewBody'); pv.scrollTop += el.getBoundingClientRect().top - pv.getBoundingClientRect().top - pv.clientHeight / 4; flash(el);
+    }
+
+    // ---------- 🎧 녹음 파일로 노트 (/api/notes/transcribe — 키는 이 PC 설정의 Gemini/OpenAI) ----------
+    const rec = { res: null, view: 'ai', timer: 0 };
+    function recOpen() { document.getElementById('recResult').classList.add('hidden'); document.getElementById('recProgress').classList.add('hidden'); document.getElementById('recPickRow').classList.remove('hidden'); document.getElementById('recModal').classList.remove('hidden'); }
+    function recClose() { document.getElementById('recModal').classList.add('hidden'); clearInterval(rec.timer); }
+    async function recSend(f) {
+      if (!f) return;
+      const fd = new FormData(); fd.append('file', f, f.name); fd.append('style', document.getElementById('recStyle').value);
+      document.getElementById('recPickRow').classList.add('hidden'); document.getElementById('recProgress').classList.remove('hidden');
+      const t0 = Date.now(), lab = document.getElementById('recProgLabel');
+      clearInterval(rec.timer); rec.timer = setInterval(() => { lab.textContent = `🎧 ${f.name} (${(f.size / 1e6).toFixed(1)}MB) — 받아 적고 정리하는 중 · ${Math.round((Date.now() - t0) / 1000)}초 (긴 녹음은 몇 분 걸립니다)`; }, 500);
+      try {
+        const r = await fetch('/api/notes/transcribe', { method: 'POST', body: fd });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.detail || r.status);
+        rec.res = j; rec.view = j.title || j.body !== j.raw ? 'ai' : 'raw';
+        document.getElementById('recTitle').value = j.title || f.name.replace(/\.[^.]+$/, '');
+        recShow(rec.view);
+        document.getElementById('recResult').classList.remove('hidden');
+        if (j.tidy_error) showToast('AI가 정리하지 못해 받아쓴 글을 그대로 넣었습니다: ' + j.tidy_error, 'warn');
+      } catch (e) {
+        document.getElementById('recPickRow').classList.remove('hidden');
+        showToast('녹음을 받아 적지 못했습니다: ' + e.message, 'error');
+      } finally { clearInterval(rec.timer); document.getElementById('recProgress').classList.add('hidden'); }
+    }
+    function recShow(v) {
+      const ta = document.getElementById('recText'), r = rec.res; if (!r) return;
+      if (rec.view === 'ai') r.body = ta.value || r.body; else if (rec.view === 'raw') r.raw = ta.value || r.raw;   // 손으로 고친 것도 지킨다
+      rec.view = v; ta.value = v === 'ai' ? r.body : r.raw;
+      document.querySelectorAll('[data-recv]').forEach(b => b.classList.toggle('on', b.dataset.recv === v));
+    }
+    function recToNote() {
+      const r = rec.res; if (!r) return;
+      recShow(rec.view);
+      const title = (document.getElementById('recTitle').value || '녹음 메모').trim().replace(/[\\/:*?"<>|]/g, ' ');
+      const date = new Date().toISOString().slice(0, 10);
+      const body = rec.view === 'ai' ? r.body : r.raw;
+      recClose();
+      openNewNoteEditor(`녹음 메모/${date} ${title}.md`, `---\ntags: [녹음메모]\nsource: "${(r.file_name || '').replace(/"/g, "'")}"\n---\n# ${title}\n\n${body}\n`);
+      showToast('새 노트로 열었습니다 — Ctrl+S로 저장하세요.', 'info');
+    }
+
+    function docAskPrompt() {
+      if (!currentNoteDetail) return showToast('먼저 노트를 여세요.', 'warn');
+      const d = currentNoteDetail;
+      ans.ctx = { kind: 'doc', text: '', path: d.rel_path, title: d.title || d.file_name }; ans.hist = [];
+      document.getElementById('ansQuote').textContent = `📄 ${d.title || d.file_name} — 문서 전체`;
+      document.getElementById('ansLog').innerHTML = '<div class="ans-st">이 문서에 대해 묻고 싶은 것을 아래에 쓰세요.</div>';
+      document.getElementById('ansPanel').classList.remove('hidden');
+      setTimeout(() => document.getElementById('ansIn').focus(), 0);
+    }
+
     const PALETTE_COMMANDS = [
       { name: '새 대화', key: 'Ctrl+N', run: () => newChat() },
       { name: '💡 아이디어 발굴 (범위를 정해 새 아이디어)', run: () => { switchMainTab('chat'); setQueryMode('idea'); } },
       { name: '노트 빠르게 열기', key: 'Ctrl+O', run: () => openPalette('notes') },
       { name: '📱 휴대폰 연결 (QR 코드로 짝짓기)', run: () => { switchMainTab('settings'); setTimeout(() => document.getElementById('mobileLinkCard').scrollIntoView({ block: 'start' }), 60); } },
       { name: '새 노트 만들기', run: () => openNewNoteEditor() },
+      { name: '🎧 녹음 파일로 노트 (받아 적고 정리 — Gemini/OpenAI 키)', run: () => recOpen() },
+      { name: '🔖 이 문서의 북마크·주석', run: () => currentNoteDetail ? openMarksModal(false) : showToast('먼저 노트를 여세요.', 'warn') },
+      { name: '🔖 모든 북마크·주석 (휴대폰과 같은 목록)', run: () => openMarksModal(true) },
+      { name: '💬 지금 문서에 묻기 (문서 전체로 AI 답)', run: () => docAskPrompt() },
+      { name: '📝 지금 문서 요약 (문서 전체 — AI)', run: () => docAsk('summary') },
+      { name: '🔑 지금 문서 핵심 정리 (AI)', run: () => docAsk('key') },
+      { name: '❓ 지금 문서로 확인 문제 (AI)', run: () => docAsk('quiz') },
       { name: '문서 가져오기 (PDF·HWP·DOCX…)', run: () => document.getElementById('mdFileUpload').click() },
       { name: '화면: AI 대화', key: '1', run: () => switchMainTab('chat') },
       { name: '화면: 노트', key: '2', run: () => switchMainTab('note') },
@@ -6873,16 +7422,8 @@
     }
     function hideSelBubble() { document.getElementById('selBubble').classList.add('hidden'); }
     document.addEventListener('mouseup', (e) => {
-      if (e.button !== 0 || e.target.closest?.('#selBubble')) return;
-      setTimeout(() => {
-        const s = captureSelection();
-        const bubble = document.getElementById('selBubble');
-        if (!s) { hideSelBubble(); return; }
-        lastSelection = s;
-        bubble.classList.remove('hidden');
-        bubble.style.left = `${Math.max(8, Math.min(window.innerWidth - 170, s.rect.left + s.rect.width / 2 - 75))}px`;
-        bubble.style.top = `${Math.max(8, s.rect.top - 40)}px`;
-      }, 0);
+      if (e.button !== 0 || e.target.closest?.('#selBubble, #ansPanel, .float-pop')) return;
+      setTimeout(() => showSelBox(captureAny()), 0);   // 고른 글 상자(휴대폰 앱과 같은 메뉴) — 링크·태그는 노트 읽기 화면의 짧은 글일 때만
     });
     document.addEventListener('scroll', hideSelBubble, true);
 

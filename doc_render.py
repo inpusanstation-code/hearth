@@ -181,5 +181,5 @@ def render(path: Path, rel_path: str) -> dict:
         has_script = bool(re.search(r"<script\b", text, re.I))
         soup = _clean(BeautifulSoup(text, "html.parser"))
         d = posixpath.dirname(rel_path)
-        return {"kind": "html", "html": str(soup), "base": "/api/notes/asset?path=" + quote((d + "/") if d else "", safe="/"), "has_script": has_script}
+        return {"kind": "html", "html": str(soup), "base": "/api/notes/asset/" + quote((d + "/") if d else "", safe="/@"), "has_script": has_script}
     raise ValueError("서식 보기를 지원하지 않는 형식입니다.")

@@ -640,6 +640,12 @@ ASSET_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".ttf": "font/ttf", ".otf": "font/otf", ".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav"}
 
 
+@app.get("/api/notes/asset/{path:path}")
+def note_asset_path(path: str):
+    """서식 보기 HTML의 <base>가 가리키는 꼴(/api/notes/asset/폴더/…) — 상대 경로 그림·CSS가 그대로 풀린다"""
+    return note_asset(path)
+
+
 @app.get("/api/notes/asset")
 def note_asset(path: str = Query(...)):
     """HTML 서식 보기 옆 파일(같은 폴더의 그림·CSS·글꼴) — 볼트·자료 소스 안의 것만, 그림·CSS·글꼴·소리·영상만"""

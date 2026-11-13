@@ -1307,7 +1307,9 @@ function renderChats() {
 let notes = [], tags = [], notesAt = 0, noteLimit = 60, noteTag = '';
 // 📁 경로별 보기: 'recent'(최근 순 전체) | 'folder'(폴더를 따라 들어가기). 지금 폴더도 기억
 let noteView = ls.get('hearth_note_view') || 'recent', noteDir = ls.get('hearth_note_dir') || '';
-function setNoteView(v) { noteView = v; ls.set('hearth_note_view', v); noteLimit = 60; renderNotes(); $('notesView').scrollTop = 0; }
+function setNoteView(v) { if (v === 'marks' && !LOCAL) marksLoad(true).then(() => noteView === 'marks' && renderNotes());
+  setNoteView0(v); }
+function setNoteView0(v) { noteView = v; ls.set('hearth_note_view', v); noteLimit = 60; renderNotes(); $('notesView').scrollTop = 0; }
 function goDir(d) { noteDir = d; ls.set('hearth_note_dir', d); noteLimit = 200; renderNotes(); $('notesView').scrollTop = 0; }
 async function loadNotes(force) {
   if (!force && notes.length && Date.now() - notesAt < 30000) return renderNotes();
@@ -1390,7 +1392,8 @@ async function openDoc(path, back) {
     const d = await api('/api/notes/detail?path=' + encodeURIComponent(path));
     $('docTitle').textContent = d.title || d.file_name;
     const isPdf = d.ext === '.pdf';
-    const richKind = LOCAL && d.uri ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.epub': 'ebook', '.mobi': 'ebook', '.azw': 'ebook', '.azw3': 'ebook', '.fb2': 'ebook' })[d.ext] : '';
+    const richKind = LOCAL && d.uri ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.epub': 'ebook', '.mobi': 'ebook', '.azw': 'ebook', '.azw3': 'ebook', '.fb2': 'ebook' })[d.ext]
+      : !LOCAL ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.epub': 'ebook', '.fb2': 'ebook' })[d.ext] || '' : '';   // PC 연결 모드: PC가 그려 준다(/api/notes/rendered)
     const isHtml = !!richKind;
     const content = d.content || '';
     const big = content.length > 400000;
@@ -1419,6 +1422,7 @@ async function openDoc(path, back) {
         <button class="row" data-doc="${esc(b.rel_path)}" onclick="openDoc(this.dataset.doc)"><div class="t">${esc(b.title)}</div><div class="p">${esc(b.preview || '')}</div></button>`).join('') : ''}`;
     $('docBody').dataset.title = d.title || d.file_name;
     $('docBody').dataset.path = d.rel_path || '';
+    if (!LOCAL) marksLoad(true).then(() => { if ($('docBody').dataset.path === (d.rel_path || '')) refreshMarks(); });   // 데스크톱에서 단 것도
     TAP.doc = { path: d.rel_path || '', title: d.title || d.file_name, text: content, backlinks: d.backlinks || [], uri: d.uri || '' };
     refreshMarks();
     // PDF는 원본 보기가 기본(사용자 요청). '📝 글로'를 누르면 다음 PDF부터 글로 연다
@@ -1549,9 +1553,16 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
   const fr = $('htmlFrame'); if (!fr) return;
   showHtml.kind = kind;
   try {
+    let html;
+    if (!LOCAL) {   // PC 연결 모드: PC가 서식을 그려 준다(데스크톱 서식 보기와 같은 것)
+      const j = await api('/api/notes/rendered?path=' + encodeURIComponent(relPath));
+      html = kind === 'docx' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${j.html}</body></html>`
+        : kind === 'ebook' ? `<!doctype html><html><head><meta charset="utf-8">${BOOK_CSS}</head><body><div class="bk-title">${esc(j.title || '')}</div>${j.author ? `<div class="bk-author">${esc(j.author)}</div>` : ''}${j.html}</body></html>`
+        : '<!doctype html><html><head><meta charset="utf-8"></head><body>' + j.html + '</body></html>';
+    } else {
     const r = await fetch('/file?u=' + encodeURIComponent(uri));
     const buf = await r.arrayBuffer();
-    let html = kind === 'docx' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${await docxHtml(buf, true)}</body></html>`
+    html = kind === 'docx' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${await docxHtml(buf, true)}</body></html>`
       : kind === 'ebook' ? await ebookHtml(buf, extOf(relPath))
       : decodeText(buf);
     if (kind === 'html') {
@@ -1562,6 +1573,7 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
       html = html.replace(/<base\b[^>]*>/gi, '');
       const head = (base ? `<base href="${base}">` : '') + '<style>html{-webkit-text-size-adjust:100%}</style>';
       html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + head) : head + html;
+    }
     }
     fr.onload = () => {
       if (kind === 'ebook') { applyBookFs(); applyBookTheme(); }
@@ -2007,9 +2019,10 @@ async function tapRun(q, label) {
       let id = TAP.chat[c.path || c.title];
       if (!id) { id = (await api('/api/chats', { method: 'POST', json: { title: '📄 ' + c.title.slice(0, 60) } })).chat.id; TAP.chat[c.path || c.title] = id; }
       TAP.lastChat = id;
-      const question = TAP.hist.length ? q : c.doc ? `「${c.title}」 문서에 대해: ${q}` : `${q}\n\n[「${c.title}」${c.where ? ' ' + c.where : ''}에서 고른 부분]\n${c.text.slice(0, 3000)}`;
-      st.textContent = '⏳ 찾는 중…';
-      const r = await api('/api/chat/stream', { method: 'POST', raw: true, signal: TAP.ctrl.signal, json: { question, mode: 'rag', chat_id: id, top_k: 4 } });
+      // PC의 /api/passage/stream — 데스크톱 고른 글 상자와 같은 프롬프트(PC 키로), 같은 '📄 문서' 대화에 남는다
+      st.textContent = '✍️ 답을 쓰는 중…';
+      const r = await api('/api/passage/stream', { method: 'POST', raw: true, signal: TAP.ctrl.signal, json: { kind: c.doc ? 'doc' : 'passage', path: c.path, title: c.title,
+        text: c.doc ? '' : c.text, near: c.near || '', where: c.where || '', question: q, history: TAP.hist, chat_id: id, label } });
       const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
       for (;;) {
         const { value, done } = await reader.read(); if (done) break;
@@ -2017,10 +2030,8 @@ async function tapRun(q, label) {
         while ((nl = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1); if (!line) continue;
           let ev; try { ev = JSON.parse(line); } catch (e) { continue; }
           if (ev.type === 'id') TAP.qid = ev.id;
-          else if (ev.type === 'status') st.textContent = '⏳ ' + ev.text;
-          else if (ev.type === 'meta') st.textContent = '✍️ 답을 쓰는 중…';
           else if (ev.type === 'chunk') { text += ev.text; if (!raf) raf = requestAnimationFrame(paint); }
-          else if (ev.type === 'replace') { text = ev.text; if (!raf) raf = requestAnimationFrame(paint); } }
+          else if (ev.type === 'done') { if (ev.answer) text = ev.answer; if (ev.error && !text) throw new Error(ev.error); } }
       }
       TAP.hist.push({ q, a: text });
     }
@@ -2269,8 +2280,20 @@ function syncSelMenu() {
 // ===== 🔖 북마크·주석(사용자 요청): 고른 문단에 북마크/주석을 달고, 나중에 그 자리로 바로 =====
 // 저장: 앱 저장소(휴대폰 모드 hearth_l_marks / PC 모드 hearth_m_marks — 경로가 달라서 따로). 한 표시 = 문서 경로 + 자리(PDF 쪽·문단, 아니면 덩어리 순번) + 글 앞부분(자리가 바뀌어도 글로 다시 찾는다) + 주석.
 const MARK_KEY = LOCAL ? 'hearth_l_marks' : 'hearth_m_marks';
-function marksAll() { try { return JSON.parse(ls.get(MARK_KEY) || '[]'); } catch (e) { return []; } }
-function marksSave(a) { ls.set(MARK_KEY, JSON.stringify(a)); }
+// PC 연결 모드: 북마크·주석은 PC(/api/marks)에 — 데스크톱 Hearth와 같은 목록. 화면은 받아 둔 것(MKS.list)을 쓰고 바뀐 것만 보낸다
+const MKS = { list: null, at: 0 };
+function marksAll() { if (!LOCAL) return (MKS.list || []).map(m => ({ ...m })); try { return JSON.parse(ls.get(MARK_KEY) || '[]'); } catch (e) { return []; } }
+function marksSave(a) {
+  if (LOCAL) { ls.set(MARK_KEY, JSON.stringify(a)); return; }
+  const old = new Map((MKS.list || []).map(m => [m.id, JSON.stringify(m)])), now = new Set(a.map(m => m.id));
+  MKS.list = a.map(m => ({ ...m }));
+  for (const m of a) if (old.get(m.id) !== JSON.stringify(m)) api('/api/marks', { method: 'POST', json: m }).catch(e => toast('⚠ PC에 북마크를 저장하지 못했습니다: ' + e.message, 3000));
+  for (const id of old.keys()) if (!now.has(id)) api('/api/marks/' + encodeURIComponent(id), { method: 'DELETE' }).catch(() => {});
+}
+async function marksLoad(force) {
+  if (LOCAL || (!force && Date.now() - MKS.at < 4000)) return;
+  try { MKS.list = (await api('/api/marks')).marks || []; MKS.at = Date.now(); } catch (e) {}
+}
 const marksOf = path => marksAll().filter(m => m.path === path);
 const mkNorm = t => (t || '').replace(/\s+/g, '').slice(0, 40);
 function markFind(sel, path) {
@@ -2707,6 +2730,7 @@ const REC = { ctrl: null };
 function recKeyFor() { if (llmKey('gemini')) return 'gemini'; if (llmKey('openai')) return 'openai'; return ''; }
 function recPick() {
   if (REC.ctrl) return toast('녹음을 받아 적는 중입니다');
+  if (!LOCAL) { $('recFile').value = ''; $('recFile').click(); return; }   // PC 연결 모드: PC가 PC의 키로 받아 적고 정리
   if (!recKeyFor()) return askSheet('녹음 파일로 메모', '녹음을 받아 적으려면 <b>Gemini</b>(소리를 직접 들음) 또는 <b>OpenAI</b> 키가 필요해요. Claude·Ollama는 소리를 받지 못합니다.<br>⚙ 설정 → 🤖 AI에서 키를 넣어 주세요(정리는 지금 고른 AI로 합니다).', '설정으로').then(ok => ok && showTab('link'));
   $('recFile').value = ''; $('recFile').click();
 }
@@ -2769,6 +2793,7 @@ async function recWhisper(f, signal) {
 }
 async function recFromFile(f) {
   if (!f) return;
+  if (!LOCAL) return recViaPc(f);
   const via = recKeyFor(), mb = (f.size / 1e6).toFixed(1), t0 = Date.now();
   const before0 = { body: $('memoBody').value, title: $('memoTitle').value };
   REC.ctrl = new AbortController();
@@ -2788,6 +2813,26 @@ async function recFromFile(f) {
   if (!raw) { $('vmDone').innerHTML = '⚠ 녹음에서 알아들은 말이 없습니다.'; $('vmDone').classList.remove('hidden'); return; }
   if (!$('memoTitle').value.trim() && $('vmStyle').value === 'raw') $('memoTitle').value = f.name.replace(/\.[^.]+$/, '');
   await memoFromRaw(raw, 'rec', before0);
+}
+async function recViaPc(f) {
+  const t0 = Date.now(), body = $('memoBody'), title = $('memoTitle');
+  const before0 = { body: body.value, title: title.value };
+  REC.ctrl = new AbortController();
+  $('recLive').classList.remove('hidden'); $('recText').textContent = ''; $('vmDone').classList.add('hidden');
+  $('recName').textContent = `${f.name} · ${(f.size / 1e6).toFixed(1)}MB`;
+  const tick = setInterval(() => { $('recState').textContent = `PC로 보내 받아 적고 정리하는 중 · ${Math.round((Date.now() - t0) / 1000)}초 (긴 녹음은 몇 분)`; }, 500);
+  try {
+    const fd = new FormData(); fd.append('file', f, f.name); fd.append('style', $('vmStyle').value);
+    const j = await api('/api/notes/transcribe', { method: 'POST', body: fd, signal: REC.ctrl.signal });
+    const at = body.selectionStart ?? body.value.length, b4 = body.value.slice(0, at), af = body.value.slice(at);
+    const build = t => b4 + (b4 && !b4.endsWith('\n') ? '\n\n' : '') + t + (af && !af.startsWith('\n') ? '\n' : '') + af;
+    vm.undo = { body: before0.body, title: before0.title, raw: j.raw, kind: 'rec', rawBody: build(j.raw) };
+    if (j.body && j.body !== j.raw) { vm.undo.aiBody = build(j.body); vm.undo.aiTitle = before0.title.trim() || j.title || before0.title; voiceShow('ai'); }
+    else { body.value = vm.undo.rawBody; if (!title.value.trim()) title.value = f.name.replace(/\.[^.]+$/, ''); body.dispatchEvent(new Event('input')); voiceShow('raw'); }
+    if (j.tidy_error) toast('⚠ PC의 AI가 정리하지 못해 받아쓴 글을 넣었습니다', 3000);
+  } catch (e) {
+    $('vmDone').innerHTML = REC.aborted ? '⏹ 녹음 받아쓰기를 멈췄습니다.' : '⚠ ' + esc(e.message); $('vmDone').classList.remove('hidden'); REC.aborted = false;
+  } finally { clearInterval(tick); REC.ctrl = null; $('recLive').classList.add('hidden'); }
 }
 function recStop() { if (REC.ctrl) { REC.aborted = true; REC.ctrl.abort(); } }
 // 다듬은 글 ↔ 받아쓴 말 그대로 ↔ 말하기 전: 언제든 오갈 수 있다(사용자: 원래대로 돌렸다가 다시 교정된 걸로)
