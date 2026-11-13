@@ -1446,15 +1446,16 @@ async function openDoc(path, back) {
     const content = d.content || '';
     const big = content.length > 400000;
     const body = d.language
-      ? `<div class="md"><pre><code>${esc(big ? content.slice(0, 400000) : content)}</code></pre></div>`
+      ? `<div class="md" id="docMd"><pre><code>${esc(big ? content.slice(0, 400000) : content)}</code></pre></div>`
       : (() => { mdCtx = { relPath: d.rel_path, folder: (LOCAL && L.files.get(d.rel_path) || {}).folder || '' };
-          try { return `<div class="md">${renderMd(big ? content.slice(0, 400000) : content, { props: d.ext === '.md' || d.ext === '.markdown' })}</div>`; } finally { mdCtx = null; } })();
+          try { return `<div class="md"${isHtml ? '' : ' id="docMd"'}>${renderMd(big ? content.slice(0, 400000) : content, { props: d.ext === '.md' || d.ext === '.markdown' })}</div>`; } finally { mdCtx = null; } })();
     $('docBody').innerHTML = `
       <div class="dmeta">${LOCAL || isPhoneDoc(d.rel_path, d.origin, d.content) ? '' : '<span class="og-badge pc">💻 PC</span>'} ${esc(d.format || '')} · ${esc(d.modified_at || '')} · ${esc(d.rel_path)}${d.read_only ? ' · 📦 읽기 전용' : ''}
         ${(d.tags || []).length ? '<br>' + d.tags.map(t => `<span class="tag">#${esc(t)}</span>`).join(' ') : ''}</div>
       <div class="dact">
         <button class="btn" onclick="askAbout()">💬 이 문서에 묻기</button>
         <button class="btn hidden" id="mkBtn" onclick="marksSheet()">🔖</button>
+        ${isHtml || isPdf ? '' : `<button class="btn${mdZoom() === 1 ? ' hidden' : ''}" id="mdZoomVal" onclick="setMdZoom(1)" title="누르면 100%로">${Math.round(mdZoom() * 100)}%</button>`}
         ${isPdf ? `<button class="btn" data-src="${esc(pdfSrc(d))}" data-t="${esc(d.title || d.file_name)}" onclick="ls.set('hearth_pdf_view', 'pdf'); openPdf(this.dataset.src, this.dataset.t)">📄 원본 PDF</button>` : ''}
         ${LOCAL && d.uri ? `<button class="btn" data-u="${esc(d.uri)}" data-m="${isPdf ? 'application/pdf' : ''}" onclick="APP.openFile(this.dataset.u, this.dataset.m)">${isPdf ? '다른 앱으로' : '📄 원본 열기'}</button>` : ''}
         ${(d.backlinks || []).length ? `<button class="btn" onclick="document.getElementById('bl').scrollIntoView({behavior:'smooth'})">🔗 역링크 ${d.backlinks.length}</button>` : ''}
@@ -1475,6 +1476,7 @@ async function openDoc(path, back) {
     refreshMarks();
     // PDF는 원본 보기가 기본(사용자 요청). '📝 글로'를 누르면 다음 PDF부터 글로 연다
     if (isPdf && !back && ls.get('hearth_pdf_view') !== 'text') openPdf(pdfSrc(d), d.title || d.file_name, true);
+    applyMdZoom();
     if (isHtml) showHtml(d.uri, ls.get('hearth_l_view_' + richKind) !== 'text', richKind, d.rel_path, (L.files.get(d.rel_path) || {}).folder);
   } catch (e) {
     if (!(e instanceof NeedPair)) $('docBody').innerHTML = `<div class="empty">⚠ ${esc(e.message)}</div>`;
@@ -1528,6 +1530,43 @@ function htmlFit() {
   wrap.style.overflowX = vw > cw + 1 ? 'auto' : 'hidden';
 }
 const HZ_MIN = 0.3, HZ_MAX = 3;
+// 📝 글 보기(MD·TXT·코드·글로 본 문서)도 두 손가락 확대·축소(사용자: "md도 html·docx처럼") — CSS zoom이라 줄이면 한 줄에 더 많이, 늘리면 글이 커지고 폭에 맞게 다시 흐른다.
+// 배율은 글 보기 모두 하나로 기억(hearth_md_zoom, 50~250%). 움직이는 동안은 transform으로 늘렸다 줄였다, 떼면 zoom으로 다시 그림 + 손가락 아래 자리 지킴
+const MZ_MIN = 0.5, MZ_MAX = 2.5;
+function mdZoom() { const v = parseFloat(ls.get('hearth_md_zoom') || '1'); return Math.max(MZ_MIN, Math.min(MZ_MAX, v || 1)); }
+function applyMdZoom() { const el = $('docMd'); if (el) el.style.zoom = mdZoom() === 1 ? '' : String(mdZoom()); }
+function setMdZoom(z, cy) {
+  const el = $('docMd'), body = $('docBody'); if (!el) return;
+  z = Math.max(MZ_MIN, Math.min(MZ_MAX, z)); if (Math.abs(z - 1) < 0.04) z = 1;
+  const br = el.getBoundingClientRect(), y = cy ?? (body.getBoundingClientRect().top + body.clientHeight / 2), fy = br.height ? (y - br.top) / br.height : 0;
+  ls.set('hearth_md_zoom', String(z)); applyMdZoom();
+  const nb = el.getBoundingClientRect(); body.scrollTop += (nb.top + fy * nb.height) - y;
+  const zb = $('mdZoomVal'); if (zb) { zb.textContent = Math.round(z * 100) + '%'; zb.classList.toggle('hidden', z === 1); }
+}
+(function hookMdPinch() {
+  const body = document.getElementById('docBody'); if (!body) return;
+  let pz = null;
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  body.addEventListener('touchstart', e => {
+    const el = $('docMd'); if (!el || e.touches.length !== 2 || !el.offsetParent) return;
+    const r = el.getBoundingClientRect(), cx = (e.touches[0].clientX + e.touches[1].clientX) / 2, cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    pz = { d: dist(e.touches), f: 1, z0: mdZoom(), cy };
+    el.style.transformOrigin = `${cx - r.left}px ${cy - r.top}px`;
+  }, { passive: true });
+  body.addEventListener('touchmove', e => {
+    if (!pz || e.touches.length !== 2) return;
+    e.preventDefault();
+    pz.f = Math.max(MZ_MIN / pz.z0, Math.min(MZ_MAX / pz.z0, dist(e.touches) / pz.d));
+    $('docMd').style.transform = `scale(${pz.f})`;
+  }, { passive: false });
+  const end = () => {
+    if (!pz) return; const p = pz; pz = null;
+    const el = $('docMd'); if (el) { el.style.transform = ''; el.style.transformOrigin = ''; }
+    if (Math.abs(p.f - 1) > 0.03) setMdZoom(p.z0 * p.f, p.cy);
+  };
+  body.addEventListener('touchend', e => { if (e.touches.length < 2) end(); });
+  body.addEventListener('touchcancel', end);
+})();
 function htmlZoomOf() { const v = parseFloat(ls.get('hearth_html_zoom_' + (showHtml.kind || 'html')) || '1'); return Math.max(HZ_MIN, Math.min(HZ_MAX, v || 1)); }
 function setHtmlZoom(z, cy) {
   const wrap = $('htmlWrap'), body = $('docBody'); if (!wrap) return;
