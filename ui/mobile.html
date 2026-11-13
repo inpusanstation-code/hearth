@@ -143,6 +143,13 @@
   .steps { padding-left: 1.2em; color: var(--tx2); font-size: .88rem; }
   .err { color: var(--bad); font-size: .88rem; margin-top: 8px; min-height: 1.2em; }
 
+  .picker { display: flex; align-items: center; gap: 8px; text-align: left; }
+  .picker #lcModelName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #modelSheet { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; }
+  #modelSheet .sheet { width: 100%; max-height: 82vh; background: var(--bg); border-radius: 16px 16px 0 0; padding: 10px 14px calc(var(--safe-b) + 14px); display: flex; flex-direction: column; }
+  #modelSheet .sheet-top { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+  #msList { overflow-y: auto; flex: 1; min-height: 120px; }
+  #msList .row.cur .t { color: var(--ac2); }
   #toast { position: fixed; left: 50%; bottom: calc(var(--safe-b) + 76px); transform: translateX(-50%); z-index: 50; background: var(--bg3); border: 1px solid var(--line);
     padding: 8px 14px; border-radius: 10px; font-size: .86rem; max-width: calc(100% - 32px); box-shadow: 0 6px 20px rgba(0,0,0,.35); opacity: 0; transition: opacity .2s; pointer-events: none; }
   #toast.show { opacity: 1; }
@@ -245,8 +252,8 @@
             <option value="openai">OpenAI 호환 (OpenAI·Groq 등)</option>
             <option value="openrouter">OpenRouter</option>
           </select>
-          <label class="l" for="lcModelName">모델</label>
-          <input class="field" id="lcModelName" autocomplete="off" autocapitalize="off" />
+          <label class="l" for="lcModelBtn">모델</label>
+          <button type="button" class="field picker" id="lcModelBtn" onclick="openModelSheet()"><span id="lcModelName">—</span><span class="hint" id="lcModelCount"></span><b>▾</b></button>
           <div id="lcBaseRow" class="hidden"><label class="l" for="lcBase">주소</label><input class="field" id="lcBase" autocomplete="off" autocapitalize="off" /></div>
           <label class="l" for="lcKey">API 키</label>
           <input class="field" id="lcKey" type="password" autocomplete="off" />
@@ -314,6 +321,20 @@
     <button data-tab="memo" onclick="showTab('memo')"><b>✏️</b>메모</button>
     <button data-tab="link" onclick="showTab('link')"><b>🔗</b>연결</button>
   </nav>
+
+  <!-- AI 모델 고르기(휴대폰 모드) -->
+  <div id="modelSheet" class="hidden" onclick="if (event.target === this) closeModelSheet()">
+    <div class="sheet">
+      <div class="sheet-top">
+        <b style="flex:1">모델 고르기</b>
+        <button class="hbtn" onclick="loadModels(true)" title="목록 새로 받기">⟳</button>
+        <button class="hbtn" onclick="closeModelSheet()" aria-label="닫기">✕</button>
+      </div>
+      <input class="field" id="msFilter" type="search" placeholder="찾기 (예: flash, sonnet, 4o)" oninput="renderModelSheet()" autocomplete="off" autocapitalize="off" />
+      <div class="hint" id="msMsg" style="margin:6px 2px"></div>
+      <div id="msList"></div>
+    </div>
+  </div>
 
   <!-- 문서 보기(전체 화면) -->
   <div id="docView" class="hidden">
@@ -798,6 +819,7 @@ async function openDoc(path, back) {
 function closeDoc() { history.back(); }
 // 안드로이드 뒤로 가기: 문서 보기를 닫고, 다른 탭이면 묻기로. 처리했으면 true(아니면 앱을 뒤로 보낸다)
 window.hearthBack = function () {
+  if (!$('modelSheet').classList.contains('hidden')) { closeModelSheet(); return true; }
   if (!$('pairView').classList.contains('hidden')) return false;
   if (!$('docView').classList.contains('hidden')) { closeDoc(); return true; }
   if (tab !== 'ask') { showTab('ask'); return true; }
@@ -1748,7 +1770,10 @@ function renderLocalCards() {
   $('lcModelOff').classList.toggle('hidden', m.state === 'off');
   const c = llmCfg();
   if (document.activeElement !== $('lcProv')) $('lcProv').value = c.provider;
-  if (document.activeElement !== $('lcModelName')) $('lcModelName').value = c.model;
+  $('lcModelName').textContent = c.model || '고르세요';
+  const cache = modelCache(c.provider);
+  $('lcModelCount').textContent = modelsBusy[c.provider] ? '목록 받는 중…' : (cache ? `${cache.list.length}개 중` : '');
+  if (llmKey(c.provider) && !modelsBusy[c.provider] && (!cache || Date.now() - cache.t > 6 * 3600e3)) loadModels(false);
   if (document.activeElement !== $('lcBase')) $('lcBase').value = c.base;
   $('lcBaseRow').classList.toggle('hidden', c.provider !== 'openai');
   const k = llmKey(c.provider);
@@ -1756,13 +1781,113 @@ function renderLocalCards() {
 }
 function onProvChange() {
   const p = $('lcProv').value;
-  ls.set('hearth_l_llm', JSON.stringify({ provider: p, model: LLM_PROVIDERS[p].model, base: LLM_PROVIDERS[p].base || '' }));
+  let saved = {}; try { saved = JSON.parse(ls.get('hearth_l_llm_' + p) || '{}'); } catch (e) {}
+  ls.set('hearth_l_llm', JSON.stringify({ provider: p, model: saved.model || LLM_PROVIDERS[p].model, base: saved.base || LLM_PROVIDERS[p].base || '' }));
   $('lcKey').value = ''; renderLocalCards();
+}
+
+// --- AI 모델 목록: 키를 넣으면 그 키로 쓸 수 있는 모델을 받아 고르게(직접 쓰지 않게) ---
+const modelsBusy = {};
+const GEMINI_SKIP = ['embedding', 'image', 'tts', 'live', 'audio', 'veo', 'imagen', 'computer-use', 'robotics', 'aqa', 'transcribe', 'banana', 'omni', 'customtools', 'antigravity', 'deep-research', 'lyria', 'learnlm', 'gemma'];
+const OPENAI_SKIP = ['embedding', 'tts', 'whisper', 'dall-e', 'moderation', 'audio', 'realtime', 'image', 'transcribe', 'search', 'davinci', 'babbage', 'codex', 'computer-use', 'sora'];
+function modelCache(p) {
+  try { const c = JSON.parse(ls.get('hearth_l_models_' + p) || 'null'); return c && c.list ? c : null; } catch (e) { return null; }
+}
+function verKey(id) { const m = id.match(/(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; }
+async function fetchJson(url, headers) {
+  const r = await fetch(url, { headers });
+  if (!r.ok) {
+    let t = ''; try { t = await r.text(); } catch (e) {}
+    let msg = t; try { const j = JSON.parse(t); msg = (j.error && (j.error.message || j.error)) || t; } catch (e) {}
+    throw new Error(r.status === 401 || r.status === 403 || r.status === 400 ? `키를 확인하세요 (${r.status}: ${String(msg).slice(0, 120)})` : `목록을 받지 못했습니다 (${r.status})`);
+  }
+  return r.json();
+}
+async function listModels(c, key) {
+  if (c.provider === 'gemini') {
+    const j = await fetchJson(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=${encodeURIComponent(key)}`);
+    const list = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map(m => ({ id: m.name.replace(/^models\//, ''), label: m.displayName || '' }))
+      .filter(m => m.id.startsWith('gemini') && !GEMINI_SKIP.some(s => m.id.includes(s)));
+    // 목록엔 있어도 은퇴해 404인 모델이 있다(데스크톱과 같은 문제) → 짧게 물어 답하는 것만 남긴다
+    const ok = await Promise.all(list.map(async m => {
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m.id)}:generateContent?key=${encodeURIComponent(key)}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'OK' }] }], generationConfig: { maxOutputTokens: 600 } }) });
+        return r.status !== 404 && r.status !== 400;
+      } catch (e) { return true; }
+    }));
+    return list.filter((m, i) => ok[i]).sort((a, b) => verKey(b.id) - verKey(a.id) || /preview|exp/.test(a.id) - /preview|exp/.test(b.id) || (a.id < b.id ? -1 : 1));
+  }
+  if (c.provider === 'anthropic') {
+    const j = await fetchJson('https://api.anthropic.com/v1/models?limit=100', { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' });
+    return (j.data || []).map(m => ({ id: m.id, label: m.display_name || '' }));   // 새것 먼저로 온다
+  }
+  if (c.provider === 'openrouter') {
+    const j = await fetchJson('https://openrouter.ai/api/v1/models', { Authorization: 'Bearer ' + key });
+    return (j.data || []).filter(m => !m.architecture || (m.architecture.output_modalities || ['text']).includes('text'))
+      .map(m => ({ id: m.id, label: (m.name || '') + (m.pricing && +m.pricing.prompt === 0 ? ' · 무료' : '') }))
+      .sort((a, b) => (a.id < b.id ? -1 : 1));
+  }
+  const j = await fetchJson(c.base.replace(/\/$/, '') + '/models', { Authorization: 'Bearer ' + key });
+  const official = /api\.openai\.com/.test(c.base);
+  return (j.data || []).map(m => ({ id: m.id, label: '' }))
+    .filter(m => !official || (/^(gpt|o\d|chatgpt)/.test(m.id) && !OPENAI_SKIP.some(s => m.id.includes(s))))
+    .sort((a, b) => verKey(b.id) - verKey(a.id) || (a.id < b.id ? -1 : 1));
+}
+async function loadModels(force) {
+  const c = llmCfg(), key = llmKey(c.provider), p = c.provider;
+  if (!key) { $('msMsg').textContent = '먼저 API 키를 넣고 저장하세요.'; return; }
+  if (modelsBusy[p]) return;
+  if (!force) { const cache = modelCache(p); if (cache && Date.now() - cache.t < 6 * 3600e3) return; }
+  modelsBusy[p] = true; $('msMsg').textContent = p === 'gemini' ? '⏳ 이 키로 쓸 수 있는 모델을 확인하는 중…(10초쯤)' : '⏳ 모델 목록을 받는 중…';
+  renderLocalCards();
+  try {
+    const list = await listModels(c, key);
+    ls.set('hearth_l_models_' + p, JSON.stringify({ t: Date.now(), base: c.base, list }));
+    $('msMsg').textContent = `${list.length}개 · 이 키로 쓸 수 있는 모델`;
+    // 지금 고른 모델이 목록에 없으면(기본값이 은퇴 등) 맨 앞 모델로
+    if (list.length && !list.some(m => m.id === c.model)) { pickModel(list[0].id, true); toast(`모델을 ${list[0].id}(으)로 골랐습니다 — 바꾸려면 모델 칸을 누르세요`); }
+  } catch (e) {
+    $('msMsg').textContent = '⚠ ' + e.message;
+    if (force) toast('⚠ ' + e.message, 4000);
+  } finally { modelsBusy[p] = false; renderLocalCards(); renderModelSheet(); }
+}
+function pickModel(id, quiet) {
+  const c = llmCfg();
+  const cfg = { provider: c.provider, model: id, base: c.base };
+  ls.set('hearth_l_llm', JSON.stringify(cfg));
+  ls.set('hearth_l_llm_' + c.provider, JSON.stringify(cfg));   // 공급자를 오가도 고른 모델을 기억
+  if (!quiet) { closeModelSheet(); toast('🤖 ' + id); }
+  renderLocalCards();
+}
+function openModelSheet() {
+  $('modelSheet').classList.remove('hidden'); $('msFilter').value = '';
+  const c = llmCfg(), cache = modelCache(c.provider);
+  $('msMsg').textContent = !llmKey(c.provider) ? '먼저 API 키를 넣고 저장하세요.' : cache ? `${cache.list.length}개 · ⟳로 새로 받기` : '';
+  renderModelSheet();
+  if (llmKey(c.provider)) loadModels(false);
+}
+function closeModelSheet() { $('modelSheet').classList.add('hidden'); }
+function renderModelSheet() {
+  if ($('modelSheet').classList.contains('hidden')) return;
+  const c = llmCfg(), cache = modelCache(c.provider), f = $('msFilter').value.trim().toLowerCase();
+  const list = (cache ? cache.list : []).filter(m => !f || (m.id + ' ' + m.label).toLowerCase().includes(f));
+  const custom = f && !list.some(m => m.id.toLowerCase() === f)
+    ? `<button class="row" data-id="${esc($('msFilter').value.trim())}" onclick="pickModel(this.dataset.id)"><div class="t">✏️ "${esc($('msFilter').value.trim())}" 그대로 쓰기</div><div class="s">목록에 없는 모델 이름을 직접</div></button>` : '';
+  $('msList').innerHTML = list.slice(0, 300).map(m => `<button class="row${m.id === c.model ? ' cur' : ''}" data-id="${esc(m.id)}" onclick="pickModel(this.dataset.id)">
+      <div class="t">${m.id === c.model ? '✓ ' : ''}${esc(m.id)}</div>${m.label && m.label !== m.id ? `<div class="s">${esc(m.label)}</div>` : ''}</button>`).join('')
+    + (list.length > 300 ? `<div class="hint" style="padding:8px">… ${list.length - 300}개 더 — 찾기로 좁히세요</div>` : '') + custom
+    || (modelsBusy[c.provider] ? '<div class="empty">⏳ 받는 중…</div>' : '<div class="empty">목록이 없습니다</div>');
 }
 function saveAi() {
   const p = $('lcProv').value;
-  ls.set('hearth_l_llm', JSON.stringify({ provider: p, model: $('lcModelName').value.trim() || LLM_PROVIDERS[p].model, base: $('lcBase').value.trim() || LLM_PROVIDERS[p].base || '' }));
-  const k = $('lcKey').value.trim(); if (k) { ls.set('hearth_l_key_' + p, k); $('lcKey').value = ''; }
+  const prevBase = llmCfg().base;
+  ls.set('hearth_l_llm', JSON.stringify({ provider: p, model: llmCfg().model || LLM_PROVIDERS[p].model, base: $('lcBase').value.trim() || LLM_PROVIDERS[p].base || '' }));
+  const k = $('lcKey').value.trim();
+  if (k) { ls.set('hearth_l_key_' + p, k); $('lcKey').value = ''; }
+  if (k || prevBase !== llmCfg().base) { ls.set('hearth_l_models_' + p, null); loadModels(true); }   // 새 키·주소면 그 키로 쓸 수 있는 모델을 다시
   toast('💾 AI 설정을 저장했습니다'); renderLocalCards();
 }
 async function testAi() {
