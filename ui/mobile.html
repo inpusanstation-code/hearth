@@ -1298,6 +1298,7 @@ async function openDoc(path, back) {
         ${(d.backlinks || []).length ? `<button class="btn" onclick="document.getElementById('bl').scrollIntoView({behavior:'smooth'})">🔗 역링크 ${d.backlinks.length}</button>` : ''}
       </div>
       ${isHtml ? `<div class="filters" style="margin-bottom:8px"><button class="seg on" id="hvHtml" onclick="htmlMode(true)">${richKind === 'docx' ? '📄 문서 모양' : richKind === 'ebook' ? '📖 책 모양' : '🌐 HTML로 보기'}</button><button class="seg" id="hvText" onclick="htmlMode(false)">📝 글만</button>
+          ${richKind === 'ebook' ? `<span style="width:8px;flex:none"></span><button class="seg" data-bfs onclick="bookFont(-1)" aria-label="글자 작게">가−</button><span class="seg" data-bfs id="bfsVal" style="pointer-events:none">${bookFs()}</span><button class="seg" data-bfs onclick="bookFont(1)" aria-label="글자 크게">가+</button>` : ''}
           ${richKind === 'html' ? `<span style="width:8px;flex:none"></span><button class="seg" data-fit="fit" onclick="setHtmlFit('fit')">↔ 맞춤</button><button class="seg" data-fit="read" onclick="setHtmlFit('read')">📖 읽기</button><button class="seg" data-fit="orig" onclick="setHtmlFit('orig')">원래 크기</button>` : ''}</div>
         <div id="htmlWrap"><iframe id="htmlFrame" sandbox="allow-same-origin" referrerpolicy="no-referrer" title="HTML 문서"></iframe></div>
         <div id="htmlText" class="hidden">${body}</div>` : body}
@@ -1356,6 +1357,15 @@ function htmlFit() {
     wrap.style.height = ''; wrap.style.overflowX = 'hidden';
   }
 }
+// 📚 전자책 글자 크기(책 모양 보기에서만, 12~26px, 기억 hearth_book_fs) — 앱 전체 글자 크기와 따로
+function bookFs() { const v = parseInt(ls.get('hearth_book_fs') || '15', 10); return Math.max(12, Math.min(26, v || 15)); }
+function applyBookFs() {
+  const fr = $('htmlFrame'); if (!fr || showHtml.kind !== 'ebook') return;
+  try { fr.contentDocument.documentElement.style.setProperty('--bfs', bookFs() + 'px'); } catch (e) {}
+  const v = $('bfsVal'); if (v) v.textContent = bookFs();
+  htmlFit();   // 글이 길어지거나 줄어든 만큼 높이를 다시
+}
+function bookFont(d) { ls.set('hearth_book_fs', String(Math.max(12, Math.min(26, bookFs() + d)))); applyBookFs(); }
 // 같은 폴더의 CSS·그림(저장한 웹 페이지의 '이름_files/' 등)이 보이게: 앱이 https://hearth.local/tree/<폴더>/<경로>로 내준다(v1.8)
 function htmlBase(relPath, folderUri) {
   if (!folderUri || !relPath) return '';
@@ -1379,6 +1389,7 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
       html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + head) : head + html;
     }
     fr.onload = () => {
+      if (kind === 'ebook') applyBookFs();
       htmlFit(); setTimeout(htmlFit, 400); setTimeout(htmlFit, 1500); setTimeout(htmlFit, 4000);   // CSS·그림이 늦게 오면 다시 잰다
       try { fr.contentDocument.querySelectorAll('img').forEach(im => im.addEventListener('load', () => htmlFit())); } catch (e) {}
     };
@@ -1391,6 +1402,7 @@ function htmlMode(on, quiet) {
   if (!$('htmlFrame')) return;
   $('htmlWrap').classList.toggle('hidden', !on); $('htmlText').classList.toggle('hidden', on);
   document.querySelectorAll('[data-fit]').forEach(b => { b.classList.toggle('hidden', !on); b.classList.toggle('on', b.dataset.fit === htmlFitMode); });
+  document.querySelectorAll('[data-bfs]').forEach(b => b.classList.toggle('hidden', !on));
   if (on) setTimeout(htmlFit, 0);
   $('hvHtml').classList.toggle('on', on); $('hvText').classList.toggle('on', !on);
   if (!quiet) ls.set('hearth_l_view_' + (showHtml.kind || 'html'), on ? 'rich' : 'text');   // 고른 보기를 같은 형식의 다음 문서에도
@@ -2320,8 +2332,8 @@ async function ebookText(buf, ext) {
   return (b.title ? `# ${b.title}\n\n` : '') + htmlToMd(body);
 }
 // 보기용 책 모양 HTML
-const BOOK_CSS = `<style>body{font:17px/1.8 'Pretendard Variable',-apple-system,"Apple SD Gothic Neo","Noto Serif KR",serif;color:#222;padding:18px 20px;word-break:keep-all;max-width:44em;margin:auto}
-h1{font-size:1.5em;margin:.4em 0}h2{font-size:1.25em;margin:1.4em 0 .5em}h3{font-size:1.08em}p{margin:.6em 0;text-align:justify}img,svg{max-width:100%;height:auto;display:block;margin:.8em auto}
+const BOOK_CSS = `<style>body{font:var(--bfs,15px)/1.8 'Pretendard Variable',-apple-system,"Apple SD Gothic Neo","Noto Serif KR",serif;color:#222;padding:18px 20px;word-break:keep-all;max-width:44em;margin:auto}
+h1{font-size:1.5em;margin:.4em 0}h2{font-size:1.25em;margin:1.4em 0 .5em}h3{font-size:1.08em}p{margin:.6em 0;text-align:start}img,svg{max-width:100%;height:auto;display:block;margin:.8em auto}
 .ch{border-top:1px solid #e3e3ea;margin-top:2em;padding-top:1em}.bk-title{font-size:1.6em;font-weight:800;margin:.2em 0}.bk-author{color:#777;margin-bottom:1.4em}
 blockquote{margin:.8em 0;padding:.2em 1em;border-left:3px solid #c8c0ff;color:#555}hr.pb{border:0;height:1.4em}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}a{color:#6d4aff}</style>`;
 async function ebookHtml(buf, ext) {
