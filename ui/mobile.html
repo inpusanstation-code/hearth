@@ -154,6 +154,16 @@
   #pdfPages.pinch { transform-origin: 0 0; }
   #htmlFrame { width: 100%; height: 75vh; border: 1px solid var(--line); border-radius: 10px; background: #fff; display: block; }
   #htmlFrame.hidden { display: none; }
+  .row, nav button, .chip { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .row.pressing { background: var(--bg3); }
+  #actSheet { position: fixed; inset: 0; z-index: 45; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; }
+  #actSheet .sheet { width: 100%; max-height: 85vh; overflow-y: auto; background: var(--bg); border-radius: 16px 16px 0 0; padding: 12px 14px calc(var(--safe-b) + 12px); }
+  #actSheet .ttl { font-weight: 700; padding: 2px 4px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #actSheet .sub { font-size: .78rem; color: var(--tx3); padding: 0 4px 8px; overflow-wrap: anywhere; }
+  #actSheet .act { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 13px 6px; font-size: .98rem; }
+  #actSheet .act:active { background: var(--bg2); }
+  #actSheet .act.dng { color: var(--bad); }
+  #actSheet .act.cancel { color: var(--tx2); text-align: center; }
   .picker { display: flex; align-items: center; gap: 8px; text-align: left; }
   .picker #lcModelName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #modelSheet { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; }
@@ -342,9 +352,13 @@
       <button class="hbtn" onclick="pdfZoom(1 / 1.25)" aria-label="작게">－</button>
       <button class="hbtn" onclick="pdfZoom(1.25)" aria-label="크게">＋</button>
       <button class="hbtn" onclick="pdfFit()" aria-label="폭 맞춤">↔</button>
+      <button class="hbtn" onclick="pdfAsText()" aria-label="글로 보기" style="font-size:.85rem">📝글</button>
     </div>
     <div id="pdfPages"></div>
   </div>
+
+  <!-- 꾹 누르기 메뉴·확인·입력 -->
+  <div id="actSheet" class="hidden" onclick="if (event.target === this) closeAct()"><div class="sheet" id="actBody"></div></div>
 
   <!-- AI 모델 고르기(휴대폰 모드) -->
   <div id="modelSheet" class="hidden" onclick="if (event.target === this) closeModelSheet()">
@@ -811,7 +825,7 @@ function renderChats() {
   const f = $('chatFilter').value.trim().toLowerCase();
   const list = chats.filter(c => !f || (c.title || '').toLowerCase().includes(f) || c.questions.some(q => q.text.toLowerCase().includes(f)));
   $('chatList').innerHTML = list.length ? list.map(c => `
-    <button class="row" onclick="openChat('${esc(c.id)}')">
+    <button class="row" data-chat="${esc(c.id)}" onclick="openChat(this.dataset.chat)">
       <div class="t">${c.pinned ? '📌 ' : ''}${esc(c.title || '새 대화')}</div>
       <div class="s">${ago(c.updated)} · 질문 ${c.questions.length}개${c.id === chatId ? ' · 지금 대화' : ''}</div>
     </button>`).join('') : `<div class="empty">${f ? '맞는 대화가 없습니다' : '아직 대화가 없습니다'}</div>`;
@@ -841,11 +855,13 @@ function renderNotes() {
     const hay = (n.title + ' ' + n.rel_path).toLowerCase();
     return words.every(w => hay.includes(w));
   });
+  const pins = docPins();
+  if (pins.length) list.sort((a, b) => (pins.includes(b.rel_path) ? 1 : 0) - (pins.includes(a.rel_path) ? 1 : 0));   // 고정한 문서를 위로
   const shown = list.slice(0, noteLimit);
   $('noteList').innerHTML = shown.length ? shown.map(n => {
     const folder = n.rel_path.includes('/') ? n.rel_path.slice(0, n.rel_path.lastIndexOf('/')) : '';
     return `<button class="row" data-doc="${esc(n.rel_path)}" onclick="openDoc(this.dataset.doc)">
-      <div class="t">${n.ext && n.ext !== '.md' ? `<span class="badge">${esc(n.format || n.ext.slice(1).toUpperCase())}</span>` : ''}${esc(n.title)}</div>
+      <div class="t">${pins.includes(n.rel_path) ? '📌 ' : ''}${n.ext && n.ext !== '.md' ? `<span class="badge">${esc(n.format || n.ext.slice(1).toUpperCase())}</span>` : ''}${esc(n.title)}</div>
       <div class="s">${esc(n.modified_at || '')}${folder ? ' · ' + esc(folder) : ''}</div>
     </button>`;
   }).join('') + (list.length > noteLimit ? `<button class="btn more" onclick="noteLimit += 100; renderNotes()">더 보기 (${list.length - noteLimit}개 남음)</button>` : '')
@@ -877,7 +893,7 @@ async function openDoc(path, back) {
         ${(d.tags || []).length ? '<br>' + d.tags.map(t => `<span class="tag">#${esc(t)}</span>`).join(' ') : ''}</div>
       <div class="dact">
         <button class="btn" onclick="askAbout()">💬 이 문서에 묻기</button>
-        ${isPdf ? `<button class="btn" data-src="${esc(LOCAL ? '/file?u=' + encodeURIComponent(d.uri || '') : '/api/notes/original?path=' + encodeURIComponent(d.rel_path))}" data-t="${esc(d.title || d.file_name)}" onclick="openPdf(this.dataset.src, this.dataset.t)">📄 원본 PDF</button>` : ''}
+        ${isPdf ? `<button class="btn" data-src="${esc(pdfSrc(d))}" data-t="${esc(d.title || d.file_name)}" onclick="ls.set('hearth_pdf_view', 'pdf'); openPdf(this.dataset.src, this.dataset.t)">📄 원본 PDF</button>` : ''}
         ${LOCAL && d.uri ? `<button class="btn" data-u="${esc(d.uri)}" data-m="${isPdf ? 'application/pdf' : ''}" onclick="APP.openFile(this.dataset.u, this.dataset.m)">${isPdf ? '다른 앱으로' : '📄 원본 열기'}</button>` : ''}
         ${(d.backlinks || []).length ? `<button class="btn" onclick="document.getElementById('bl').scrollIntoView({behavior:'smooth'})">🔗 역링크 ${d.backlinks.length}</button>` : ''}
       </div>
@@ -888,6 +904,8 @@ async function openDoc(path, back) {
       ${(d.backlinks || []).length ? `<h3 id="bl" style="margin-top:28px;font-size:1rem">🔗 이 문서를 링크한 문서</h3>` + d.backlinks.map(b => `
         <button class="row" data-doc="${esc(b.rel_path)}" onclick="openDoc(this.dataset.doc)"><div class="t">${esc(b.title)}</div><div class="p">${esc(b.preview || '')}</div></button>`).join('') : ''}`;
     $('docBody').dataset.title = d.title || d.file_name;
+    // PDF는 원본 보기가 기본(사용자 요청). '📝 글로'를 누르면 다음 PDF부터 글로 연다
+    if (isPdf && !back && ls.get('hearth_pdf_view') !== 'text') openPdf(pdfSrc(d), d.title || d.file_name, true);
     if (isHtml) showHtml(d.uri, ls.get('hearth_l_view_' + richKind) !== 'text', richKind);
   } catch (e) {
     if (!(e instanceof NeedPair)) $('docBody').innerHTML = `<div class="empty">⚠ ${esc(e.message)}</div>`;
@@ -928,6 +946,7 @@ function htmlMode(on, quiet) {
 }
 // 안드로이드 뒤로 가기: 문서 보기를 닫고, 다른 탭이면 묻기로. 처리했으면 true(아니면 앱을 뒤로 보낸다)
 window.hearthBack = function () {
+  if (!$('actSheet').classList.contains('hidden')) { closeAct(); return true; }
   if (!$('modelSheet').classList.contains('hidden')) { closeModelSheet(); return true; }
   if (!$('pdfView').classList.contains('hidden')) { closePdf(); return true; }
   if (!$('pairView').classList.contains('hidden')) return false;
@@ -936,16 +955,22 @@ window.hearthBack = function () {
   return false;
 };
 window.addEventListener('popstate', () => {
-  if (!$('pdfView').classList.contains('hidden')) { hidePdf(); return; }   // PDF 보기만 닫는다
+  if (!$('pdfView').classList.contains('hidden')) {
+    hidePdf();
+    if (!PV.closeDoc) return;   // PDF 보기만 닫는다
+    PV.closeDoc = false;        // 바로 뜬 원본 보기에서 뒤로: 문서 화면도 닫는다
+  }
   docStack.pop();
   if (docStack.length) openDoc(docStack[docStack.length - 1], true);
   else $('docView').classList.add('hidden');
 });
 // ===== 📄 PDF 원본 보기(앱 안): pdf.js로 쪽을 그린다. 보이는 쪽 근처만 그리고 멀어지면 비운다(메모리) =====
-const PV = { doc: null, scale: 1, base: 1, seq: 0, pages: [] };
+const PV = { doc: null, scale: 1, base: 1, seq: 0, pages: [], auto: false, closeDoc: false };
+const pdfSrc = d => LOCAL ? '/file?u=' + encodeURIComponent(d.uri || '') : '/api/notes/original?path=' + encodeURIComponent(d.rel_path);
 const PDFJS_BASE = LOCAL ? '/lib/' : 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
-async function openPdf(src, title) {
+async function openPdf(src, title, auto) {
   const seq = ++PV.seq;
+  PV.auto = !!auto;   // 문서를 열며 바로 뜬 보기면 뒤로 가기에 문서 화면까지 닫는다(목록으로)
   $('pdfView').classList.remove('hidden'); $('pdfTitle').textContent = title || 'PDF'; $('pdfPageNo').textContent = '';
   const box = $('pdfPages'); box.innerHTML = '<div class="empty" style="color:#ddd">⏳ PDF를 여는 중…</div>'; box.scrollTop = 0;
   history.pushState({ pdf: 1 }, '');
@@ -1012,7 +1037,11 @@ function hidePdf() {
   if (PV.doc) { PV.doc.destroy(); PV.doc = null; }
   PV.pages = []; $('pdfPages').innerHTML = '';
 }
-function closePdf() { if (history.state && history.state.pdf) history.back(); else hidePdf(); }
+function closePdf() {
+  if (!(history.state && history.state.pdf)) return hidePdf();
+  if (PV.auto) { PV.closeDoc = true; history.go(-2); } else history.back();
+}
+function pdfAsText() { ls.set('hearth_pdf_view', 'text'); PV.auto = false; toast('📝 PDF를 글로 봅니다 — 다음 PDF도 글로 열고, [📄 원본 PDF]로 돌아옵니다'); closePdf(); }
 (() => {
   const box = $('pdfPages');
   let raf = 0;
@@ -1043,6 +1072,155 @@ function closePdf() { if (history.state && history.state.pdf) history.back(); el
   box.addEventListener('touchcancel', end);
   window.addEventListener('resize', () => { if (PV.doc) pdfRender(); });
 })();
+
+// ===== 👆 꾹 누르기 메뉴: 문서(열기·묻기·고정·이름·공유·다른 앱·경로·지우기) / 대화(열기·이름·고정·공유·지우기) =====
+const PIN_KEY = LOCAL ? 'hearth_l_pins' : 'hearth_m_pins';
+function docPins() { try { return JSON.parse(ls.get(PIN_KEY) || '[]'); } catch (e) { return []; } }
+function togglePin(path) {
+  const p = docPins(), i = p.indexOf(path);
+  i >= 0 ? p.splice(i, 1) : p.unshift(path);
+  ls.set(PIN_KEY, JSON.stringify(p.slice(0, 200)));
+  toast(i >= 0 ? '📌 고정을 풀었습니다' : '📌 문서 목록 맨 위에 고정했습니다');
+  renderNotes();
+}
+let actResolve = null;
+function openAct(html) { $('actBody').innerHTML = html; $('actSheet').classList.remove('hidden'); }
+function closeAct(v) { $('actSheet').classList.add('hidden'); const r = actResolve; actResolve = null; if (r) r(v ?? null); }
+let actItems = [];
+function actionSheet(title, sub, items) {
+  actItems = items.filter(Boolean);
+  openAct(`<div class="ttl">${esc(title)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}`
+    + actItems.map((it, i) => `<button class="act${it.danger ? ' dng' : ''}" onclick="const it = actItems[${i}]; closeAct(); it.run()">${it.label}</button>`).join('')
+    + '<button class="act cancel" onclick="closeAct()">닫기</button>');
+}
+function askSheet(title, body, ok, danger) {
+  return new Promise(res => {
+    actResolve = res;
+    openAct(`<div class="ttl">${esc(title)}</div><div class="sub">${body}</div>
+      <button class="act${danger ? ' dng' : ''}" onclick="closeAct(true)">${esc(ok)}</button><button class="act cancel" onclick="closeAct(false)">취소</button>`);
+  });
+}
+function inputSheet(title, value, hint) {
+  return new Promise(res => {
+    actResolve = res;
+    openAct(`<div class="ttl">${esc(title)}</div>${hint ? `<div class="sub">${esc(hint)}</div>` : ''}
+      <input class="field" id="actInput" value="${esc(value)}" autocomplete="off" />
+      <button class="act" onclick="closeAct($('actInput').value)">저장</button><button class="act cancel" onclick="closeAct(null)">취소</button>`);
+    setTimeout(() => { const i = $('actInput'); i.focus(); const dot = i.value.lastIndexOf('.'); i.setSelectionRange(0, dot > 0 ? dot : i.value.length); }, 50);
+    $('actInput').addEventListener('keydown', e => { if (e.key === 'Enter') closeAct($('actInput').value); });
+  });
+}
+const needNewApp = () => toast('이 기능은 새 앱(v1.5)에서 됩니다 — ⚙ 설정 → 📲 앱 업데이트에서 받으세요', 4000);
+const MIME = { pdf: 'application/pdf', md: 'text/markdown', txt: 'text/plain', html: 'text/html', htm: 'text/html', csv: 'text/csv',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  xls: 'application/vnd.ms-excel', hwp: 'application/x-hwp', hwpx: 'application/hwp+zip' };
+async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('📋 복사했습니다'); } catch (e) { toast(t, 4000); } }
+function docMenu(path) {
+  const f = LOCAL ? L.files.get(path) : null;
+  const n = notes.find(x => x.rel_path === path) || {};
+  const title = (f && f.title) || n.title || path.split('/').pop();
+  const pinned = docPins().includes(path), ext = extOf(path);
+  actionSheet(title, path, [
+    { label: '📖 열기', run: () => openDoc(path) },
+    { label: '💬 이 문서에 묻기', run: () => askAboutPath(title) },
+    { label: pinned ? '📌 고정 풀기' : '📌 목록 맨 위에 고정', run: () => togglePin(path) },
+    f && { label: '✏️ 이름 바꾸기', run: () => renameDoc(path) },
+    f && { label: '📤 공유 (카톡·메일·Drive…)', run: () => APP.shareFile ? APP.shareFile(f.uri, MIME[ext] || '*/*', title) : needNewApp() },
+    f && { label: '📱 다른 앱으로 열기', run: () => APP.openFile(f.uri, MIME[ext] || '') },
+    { label: '📋 경로 복사', run: () => copyText(path) },
+    f && { label: '🗑 지우기 (폴더의 휴지통으로)', danger: true, run: () => deleteDoc(path) },
+  ]);
+}
+async function afterFileGone(path) {
+  if (LOCAL) { await removeLocalFile(path); buildKeyword(); L.vec = null; }
+  const p = docPins(); if (p.includes(path)) { p.splice(p.indexOf(path), 1); ls.set(PIN_KEY, JSON.stringify(p)); }
+  notes = notes.filter(n => n.rel_path !== path); notesAt = 0; renderNotes();
+  if (!$('docView').classList.contains('hidden') && docStack[docStack.length - 1] === path) closeDoc();
+}
+async function deleteDoc(path) {
+  const f = L.files.get(path); if (!f) return;
+  if (!APP.trashFile) return needNewApp();
+  const name = path.split('/').pop();
+  if (!await askSheet(`'${name}'을(를) 지울까요?`, `고른 폴더 맨 위의 <b>.trash</b> 폴더(Obsidian 휴지통과 같은 곳)로 옮깁니다 — 파일 앱으로 되살릴 수 있습니다.`, '🗑 휴지통으로', true)) return;
+  const rel = path.split('/').slice(1).join('/');
+  let r = await native('trashFile', f.folder, rel);
+  if (r.error === 'cannot_move') {
+    if (!await askSheet('휴지통으로 옮길 수 없는 저장소입니다', `'${esc(name)}'을(를) <b>완전히 지울까요?</b> 되살릴 수 없습니다.`, '완전히 지우기', true)) return;
+    r = await native('deleteFile', f.uri);
+  }
+  if (r.error) return toast('⚠ ' + r.error, 4000);
+  await afterFileGone(path);
+  toast(r.moved ? `🗑 휴지통으로 옮겼습니다 · ${r.moved}` : '🗑 지웠습니다');
+}
+async function renameDoc(path) {
+  const f = L.files.get(path); if (!f) return;
+  if (!APP.renameFile) return needNewApp();
+  const old = path.split('/').pop(), ext = old.includes('.') ? old.slice(old.lastIndexOf('.')) : '';
+  let name = await inputSheet('이름 바꾸기', old, '확장자는 그대로 두세요');
+  if (name == null) return;
+  name = name.trim().replace(/[\\/:*?"<>|]/g, ' ');
+  if (!name || name === old) return;
+  if (ext && !name.toLowerCase().endsWith(ext.toLowerCase())) name += ext;
+  const r = await native('renameFile', f.uri, name);
+  if (r.error) return toast('⚠ ' + r.error, 4000);
+  const newPath = path.slice(0, path.length - old.length) + name;
+  const pins = docPins(); if (pins.includes(path)) { pins[pins.indexOf(path)] = newPath; ls.set(PIN_KEY, JSON.stringify(pins)); }
+  await afterFileGone(path);
+  toast('✏️ ' + name); localSync(false);
+}
+function chatMenu(id) {
+  const c = chats.find(x => x.id === id) || { id, title: '대화' };
+  actionSheet(c.title || '새 대화', `질문 ${c.questions ? c.questions.length : 0}개`, [
+    { label: '💬 열기', run: () => openChat(id) },
+    { label: '✏️ 이름 바꾸기', run: async () => {
+      const t = await inputSheet('대화 이름', c.title || ''); if (t == null || !t.trim()) return;
+      try { await api('/api/chats/' + id, { method: 'PATCH', json: { title: t.trim() } }); loadChats(); if (id === chatId) $('chatTitle').textContent = t.trim(); } catch (e) { toast('⚠ ' + e.message); }
+    } },
+    { label: c.pinned ? '📌 고정 풀기' : '📌 맨 위에 고정', run: async () => {
+      try { await api('/api/chats/' + id, { method: 'PATCH', json: { pinned: !c.pinned } }); loadChats(); } catch (e) { toast('⚠ ' + e.message); }
+    } },
+    { label: '📤 대화 공유', run: async () => {
+      try {
+        const full = (await api('/api/chats/' + id)).chat;
+        const text = `# ${full.title || '대화'}\n\n` + (full.messages || []).map(m => (m.role === 'user' ? 'Q. ' : 'A. ') + m.content).join('\n\n');
+        APP && APP.shareText ? APP.shareText(text, full.title || '대화') : copyText(text);
+      } catch (e) { toast('⚠ ' + e.message); }
+    } },
+    { label: '🗑 대화 지우기', danger: true, run: async () => {
+      if (!await askSheet(`'${c.title || '대화'}'를 지울까요?`, LOCAL ? '이 휴대폰에서 지웁니다.' : 'PC의 대화 목록에서도 지워집니다.', '🗑 지우기', true)) return;
+      try { await api('/api/chats/' + id, { method: 'DELETE' }); if (id === chatId) newChat(); loadChats(); toast('🗑 지웠습니다'); } catch (e) { toast('⚠ ' + e.message); }
+    } },
+  ]);
+}
+// 꾹 누르기(0.5초) 감지: 움직이면 취소, 메뉴가 뜨면 뒤따르는 눌림(click)은 먹는다
+(() => {
+  let lp = null, eat = false;
+  const target = el => el && el.closest && el.closest('.row[data-doc], .row[data-chat]');
+  const fire = (row, touch) => {
+    if (touch) eat = true;   // 손가락을 뗄 때 오는 눌림(click)으로 문서가 열리지 않게
+    row.classList.remove('pressing');
+    if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
+    row.dataset.chat ? chatMenu(row.dataset.chat) : docMenu(row.dataset.doc);
+  };
+  document.addEventListener('touchstart', e => {
+    eat = false;
+    const row = target(e.target); if (!row || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    lp = { row, x: t.clientX, y: t.clientY, timer: setTimeout(() => { if (lp) { fire(lp.row, true); lp = null; } }, 500) };
+    row.classList.add('pressing');
+  }, { passive: true });
+  const cancel = () => { if (lp) { clearTimeout(lp.timer); lp.row.classList.remove('pressing'); lp = null; } };
+  document.addEventListener('touchmove', e => { if (lp && Math.hypot(e.touches[0].clientX - lp.x, e.touches[0].clientY - lp.y) > 10) cancel(); }, { passive: true });
+  document.addEventListener('touchend', cancel); document.addEventListener('touchcancel', cancel);
+  document.addEventListener('click', e => { if (eat) { eat = false; e.preventDefault(); e.stopPropagation(); } }, true);
+  // 길게 누르면 WebView가 contextmenu도 보낸다(위 타이머가 이미 띄웠으면 무시). 마우스 오른쪽 버튼도 같은 메뉴
+  document.addEventListener('contextmenu', e => { const row = target(e.target); if (!row) return; e.preventDefault(); if (!eat && !lp) fire(row, false); });
+})();
+function askAboutPath(title) {
+  showTab('ask'); setMode('rag');
+  qInput.value = `「${title}」에서 `; autoGrow(); qInput.focus();
+  qInput.setSelectionRange(qInput.value.length, qInput.value.length);
+}
 
 function askAbout() {
   const t = $('docBody').dataset.title || '';
@@ -1971,6 +2149,12 @@ async function localApi(path, opts = {}) {
   const cm = p.match(/^\/api\/chats\/([\w-]+)$/);
   if (cm) {
     if (method === 'DELETE') { await dbDel('chats', cm[1]); return { ok: true }; }
+    if (method === 'PATCH') {
+      const c = await dbGet('chats', cm[1]); if (!c) throw new Error('대화를 찾을 수 없습니다.');
+      if (body.title != null) c.title = String(body.title).slice(0, 80);
+      if (body.pinned != null) c.pinned = !!body.pinned;
+      await dbPut('chats', c); return { chat: chatSummary(c) };
+    }
     const c = await dbGet('chats', cm[1]); if (!c) throw new Error('대화를 찾을 수 없습니다.');
     return { chat: c };
   }
