@@ -273,6 +273,36 @@
   #actSheet .act.cancel { color: var(--tx2); text-align: center; }
   /* 문서 탭 위쪽(찾기·출처 요약·최근/폴더별/북마크·폴더 경로)은 굴려도 붙어 있게(사용자 요청) — .view 위 여백 12px만큼 위로 올려 틈을 가림 */
   .notes-head { position: sticky; top: -12px; z-index: 5; margin: -12px -10px 0; padding: 12px 10px 2px; background: var(--bg); }
+  /* 💻 코드 보기 — VS Code Dark+ (밝은 화면은 Light+) */
+  .code-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: .78rem; color: var(--tx2); margin: 0 0 6px; }
+  .code-head .seg { margin-left: auto; }
+  .code-view { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: .8rem; line-height: 1.55; background: #1e1e1e; color: #d4d4d4;
+    border: 1px solid var(--line); border-radius: 10px; padding: 8px 0; overflow-x: auto; }
+  .code-view .cl { display: flex; min-width: max-content; }
+  .code-view.wrap .cl { min-width: 0; }
+  .code-view .ln { flex: none; width: 3.2em; padding-right: .9em; text-align: right; color: #858585; user-select: none; }
+  .code-view .cc { white-space: pre; padding-right: 12px; }
+  .code-view.wrap .cc { white-space: pre-wrap; word-break: break-all; min-width: 0; }
+  .hljs-keyword, .hljs-literal, .hljs-tag, .hljs-name, .hljs-selector-tag, .hljs-doctag { color: #569CD6; }
+  .hljs-keyword.kw-ctrl { color: #C586C0; }
+  .hljs-string, .hljs-char.escape_ { color: #CE9178; }
+  .hljs-comment, .hljs-quote { color: #6A9955; font-style: italic; }
+  .hljs-number, .hljs-symbol, .hljs-bullet { color: #B5CEA8; }
+  .hljs-title.function_, .hljs-meta, .hljs-meta .hljs-keyword { color: #DCDCAA; }
+  .hljs-title, .hljs-title.class_, .hljs-type, .hljs-built_in, .hljs-class .hljs-title { color: #4EC9B0; }
+  .hljs-variable, .hljs-params, .hljs-property, .hljs-attr, .hljs-attribute, .hljs-template-variable { color: #9CDCFE; }
+  .hljs-regexp { color: #D16969; } .hljs-section, .hljs-selector-class, .hljs-selector-id { color: #D7BA7D; }
+  .hljs-addition { color: #B5CEA8; } .hljs-deletion { color: #CE9178; }
+  @media (prefers-color-scheme: light) {
+    .code-view { background: #ffffff; color: #000000; } .code-view .ln { color: #237893; }
+    .hljs-keyword, .hljs-literal, .hljs-doctag { color: #0000FF; } .hljs-keyword.kw-ctrl { color: #AF00DB; }
+    .hljs-tag, .hljs-name, .hljs-selector-tag { color: #800000; } .hljs-string, .hljs-char.escape_ { color: #A31515; }
+    .hljs-comment, .hljs-quote { color: #008000; } .hljs-number, .hljs-symbol, .hljs-bullet { color: #098658; }
+    .hljs-title.function_, .hljs-meta, .hljs-meta .hljs-keyword { color: #795E26; }
+    .hljs-title, .hljs-title.class_, .hljs-type, .hljs-built_in, .hljs-class .hljs-title { color: #267F99; }
+    .hljs-variable, .hljs-params, .hljs-property, .hljs-template-variable { color: #001080; } .hljs-attr, .hljs-attribute { color: #E50000; }
+    .hljs-regexp { color: #811F3F; } .hljs-section, .hljs-selector-class, .hljs-selector-id { color: #800000; }
+  }
   .notes-head .search { position: static; margin-top: 0; }
   .notes-head.stuck { box-shadow: 0 6px 10px -8px rgba(0,0,0,.45); border-bottom: 1px solid var(--line); }
   #noteCrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: .85rem; padding: 2px 0 6px; color: var(--tx2); }
@@ -1446,7 +1476,7 @@ async function openDoc(path, back) {
     const content = d.content || '';
     const big = content.length > 400000;
     const body = d.language
-      ? `<div class="md" id="docMd"><pre><code>${esc(big ? content.slice(0, 400000) : content)}</code></pre></div>`
+      ? `<div class="md" id="docMd">${codeViewHtml(big ? content.slice(0, 400000) : content, d.language)}</div>`
       : (() => { mdCtx = { relPath: d.rel_path, folder: (LOCAL && L.files.get(d.rel_path) || {}).folder || '' };
           try { return `<div class="md"${isHtml ? '' : ' id="docMd"'}>${renderMd(big ? content.slice(0, 400000) : content, { props: d.ext === '.md' || d.ext === '.markdown' })}</div>`; } finally { mdCtx = null; } })();
     $('docBody').innerHTML = `
@@ -1477,6 +1507,7 @@ async function openDoc(path, back) {
     // PDF는 원본 보기가 기본(사용자 요청). '📝 글로'를 누르면 다음 PDF부터 글로 연다
     if (isPdf && !back && ls.get('hearth_pdf_view') !== 'text') openPdf(pdfSrc(d), d.title || d.file_name, true);
     applyMdZoom();
+    if (d.language) colorCode(d.language);
     if (isHtml) showHtml(d.uri, ls.get('hearth_l_view_' + richKind) !== 'text', richKind, d.rel_path, (L.files.get(d.rel_path) || {}).folder);
   } catch (e) {
     if (!(e instanceof NeedPair)) $('docBody').innerHTML = `<div class="empty">⚠ ${esc(e.message)}</div>`;
@@ -3135,7 +3166,15 @@ const EXTRACT_VERS = { docx: 2, html: 2, htm: 2 };   // 형식별 판: 그 형�
 const extractVer = ext => EXTRACT_VERS[ext] || EXTRACT_VER;
 const CHUNK_TARGET = 380, CHUNK_MAX = 520;   // 글자 수(한국어 약 256토큰 안)
 const E5_MODEL = 'Xenova/multilingual-e5-small';
+// 💻 코드 파일(데스크톱 CODE_LANGUAGES와 같은 뜻) — 확장자 → 언어 이름. 휴대폰 모드에서도 목록·색인·색칠 보기
+const CODE_LANG = { py: 'python', pyw: 'python', js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'jsx', ts: 'typescript', tsx: 'tsx',
+  java: 'java', kt: 'kotlin', kts: 'kotlin', c: 'c', h: 'c', cpp: 'cpp', cc: 'cpp', cxx: 'cpp', hpp: 'cpp', cs: 'csharp', go: 'go', rs: 'rust',
+  php: 'php', rb: 'ruby', swift: 'swift', sql: 'sql', sh: 'bash', bash: 'bash', zsh: 'bash', ps1: 'powershell', bat: 'batch', cmd: 'batch',
+  json: 'json', yaml: 'yaml', yml: 'yaml', toml: 'toml', ini: 'ini', cfg: 'ini', xml: 'xml', css: 'css', scss: 'scss', lua: 'lua', r: 'r',
+  dart: 'dart', scala: 'scala', groovy: 'groovy', gradle: 'groovy', vue: 'vue', svelte: 'svelte', m: 'objectivec', pl: 'perl', ipynb: 'json' };
+const CODE_MAX = 1500000;   // 이보다 큰 코드(생성물)는 앞부분만
 const EXT_LABEL = { md: 'MD', markdown: 'MD', txt: 'TXT', pdf: 'PDF', docx: 'DOCX', xlsx: 'XLSX', xls: 'XLS', csv: 'CSV', tsv: 'TSV', hwp: 'HWP', hwpx: 'HWPX', html: 'HTML', htm: 'HTML', epub: 'EPUB', mobi: 'MOBI', azw: 'AZW', azw3: 'AZW3', fb2: 'FB2' };
+Object.keys(CODE_LANG).forEach(e => { EXT_LABEL[e] = e.toUpperCase(); });
 const L = {
   files: new Map(),      // path → {path, uri, folder, size, mtime, ver, title, tags, links, preview, ext, n, error}
   chunks: new Map(),     // id → {id, path, i, head, text, vec}
@@ -3186,6 +3225,53 @@ function localFolders() { try { return JSON.parse(APP.folders()); } catch (e) { 
 
 // --- 라이브러리(앱에 든 /lib/…) ---
 const scriptP = {};
+// ===== 💻 코드 색칠(데스크톱과 같은 VS Code Dark+/Light+ 색, highlight.js 11.9.0 — 처음 볼 때만 받음, 못 받으면 색 없이) =====
+const HLJS_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/';
+const HLJS_ALIAS = { batch: 'dos', toml: 'ini', vue: 'xml', svelte: 'xml', html: 'xml', shell: 'bash', jsx: 'javascript', tsx: 'typescript' };
+const HL_MAX = 200000;   // 휴대폰은 이보다 큰 파일은 색칠하지 않는다(느림)
+const CTRL_KW = new Set(('if else elif for while do return break continue try except finally catch throw raise import from export ' +
+  'as with yield await switch case default goto in pass match when then fi done esac foreach until').split(' '));
+let hljsP = null;
+function ensureHljs() {
+  if (window.hljs) return Promise.resolve(true);
+  if (!hljsP) hljsP = loadScript(HLJS_BASE + 'highlight.min.js')
+    .then(() => Promise.all(['powershell', 'dos', 'scala', 'groovy', 'dart'].map(l => loadScript(HLJS_BASE + `languages/${l}.min.js`).catch(() => {}))))
+    .then(() => true, () => { hljsP = null; return false; });
+  return hljsP;
+}
+function codeLines(lines) {
+  return lines.map((l, i) => `<div class="cl"><span class="ln">${i + 1}</span><span class="cc">${l || ' '}</span></div>`).join('');
+}
+function codeViewHtml(code, lang) {
+  const n = code.split('\n').length;
+  return `<div class="code-head"><span class="badge">${esc(lang || 'code')}</span> ${n.toLocaleString()}줄<span id="codeColorNote" class="mut"></span><button class="seg" id="codeWrapBtn" onclick="toggleCodeWrap()">${codeWrap() ? '↩ 줄바꿈 켬' : '→ 줄바꿈 끔'}</button></div>`
+    + `<div class="code-view${codeWrap() ? ' wrap' : ''}" id="codeView" data-lang="${esc(lang || '')}">${codeLines(code.split('\n').map(esc))}</div>`;
+}
+const codeWrap = () => ls.get('hearth_code_wrap') !== '0';
+function toggleCodeWrap() {
+  ls.set('hearth_code_wrap', codeWrap() ? '0' : '1');
+  const v = $('codeView'), b = $('codeWrapBtn'); if (v) v.classList.toggle('wrap', codeWrap()); if (b) b.textContent = codeWrap() ? '↩ 줄바꿈 켬' : '→ 줄바꿈 끔';
+}
+async function colorCode(lang) {
+  const v = $('codeView'), code = TAP.doc && TAP.doc.text || '';
+  if (!v || !code || code.length > HL_MAX) { const n = $('codeColorNote'); if (n && code.length > HL_MAX) n.textContent = ' · 파일이 커서 색 없이'; return; }
+  const ok = await ensureHljs(); if (!ok || $('codeView') !== v) { const n = $('codeColorNote'); if (n && !ok) n.textContent = ' · 색 없이(인터넷 필요)'; return; }
+  const name = HLJS_ALIAS[lang] || lang; if (!hljs.getLanguage(name)) return;
+  let html;
+  try {
+    html = hljs.highlight(code, { language: name, ignoreIllegals: true }).value
+      .replace(/<span class="hljs-keyword">([A-Za-z_]+)<\/span>/g, (m, w) => CTRL_KW.has(w) ? `<span class="hljs-keyword kw-ctrl">${w}</span>` : m);
+  } catch (e) { return; }
+  // 줄마다 나누기 — 여러 줄에 걸친 주석·문자열은 줄 끝에서 닫고 다음 줄에 다시 연다(줄 번호를 지키려고)
+  const out = [], open = [];
+  for (const line of html.split('\n')) {
+    let cur = open.join('');
+    const re = /<span[^>]*>|<\/span>/g; let m;
+    while ((m = re.exec(line))) { if (m[0] === '</span>') open.pop(); else open.push(m[0]); }
+    out.push(cur + line + '</span>'.repeat(open.length));
+  }
+  v.innerHTML = codeLines(out);
+}
 function loadScript(src) {
   if (!scriptP[src]) scriptP[src] = new Promise((res, rej) => {
     const s = document.createElement('script'); s.src = src; s.onload = res;
@@ -3531,6 +3617,7 @@ async function extractLocal(f) {
   if (!r.ok) throw new Error('파일을 읽지 못했습니다');
   const buf = await r.arrayBuffer();
   if (['md', 'markdown', 'txt', 'csv', 'tsv'].includes(ext)) return decodeText(buf);
+  if (CODE_LANG[ext]) { const t = decodeText(buf); return t.length > CODE_MAX ? t.slice(0, CODE_MAX) : t; }
   if (ext === 'html' || ext === 'htm') { const d = new DOMParser().parseFromString(decodeText(buf), 'text/html'); return htmlToMd(d.body) || d.body.textContent || ''; }
   if (ext === 'pdf') return pdfText(buf);
   if (ext === 'docx') return docxText(buf);
@@ -3778,7 +3865,8 @@ async function indexLocalFile(f) {
   const ext = extOf(f.path);
   let text = '', error = '';
   try { text = (await extractLocal(f)) || ''; } catch (e) { error = String(e.message || e); }
-  const meta = parseMeta(f.path, text);
+  // 코드는 #include·# 주석을 태그로 읽지 않는다 — 태그 = 언어(데스크톱과 같게)
+  const meta = CODE_LANG[ext] ? { title: f.path.split('/').pop(), tags: [CODE_LANG[ext]], links: [], preview: text.split('\n').filter(l => l.trim()).slice(0, 3).join(' · ').slice(0, 160) } : parseMeta(f.path, text);
   const parts = text.trim() ? chunkDoc(text) : [];
   const old = L.byPath.get(f.path) || [];
   old.forEach(id => L.chunks.delete(id));
@@ -4147,7 +4235,7 @@ async function localApi(path, opts = {}) {
     const keys = new Set([f.title.toLowerCase(), stemOf(f.path).toLowerCase(), f.path.split('/').pop().toLowerCase()]);
     const backlinks = [...L.files.values()].filter(x => x.path !== f.path && (x.links || []).some(l => keys.has(l.toLowerCase())))
       .map(x => ({ rel_path: x.path, title: x.title, preview: x.preview }));
-    return { ...noteItem(f), content: (t && t.text) || (f.error ? `⚠ 글을 읽지 못했습니다: ${f.error}` : ''), backlinks, uri: f.uri, local: true, chunks: f.n };
+    return { ...noteItem(f), content: (t && t.text) || (f.error ? `⚠ 글을 읽지 못했습니다: ${f.error}` : ''), backlinks, uri: f.uri, local: true, chunks: f.n, language: CODE_LANG[f.ext] || '' };
   }
   if (p === '/api/notes' && method === 'POST') {
     const folders = localFolders();
