@@ -143,6 +143,15 @@
   .steps { padding-left: 1.2em; color: var(--tx2); font-size: .88rem; }
   .err { color: var(--bad); font-size: .88rem; margin-top: 8px; min-height: 1.2em; }
 
+  #pdfView { position: fixed; inset: 0; z-index: 25; background: #525659; display: flex; flex-direction: column; }
+  #pdfView .top { padding: calc(var(--safe-t) + 6px) 6px 6px; display: flex; align-items: center; gap: 2px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  #pdfView .top .t { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #pdfView .top .hint { margin: 0 4px; white-space: nowrap; }
+  #pdfPages { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; padding: 8px 0 calc(var(--safe-b) + 24px); touch-action: pan-x pan-y; }
+  #pdfPages .pg { position: relative; margin: 0 auto 8px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+  #pdfPages .pg canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #pdfPages .pg .n { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #999; font-size: .85rem; }
+  #pdfPages.pinch { transform-origin: 0 0; }
   .picker { display: flex; align-items: center; gap: 8px; text-align: left; }
   .picker #lcModelName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #modelSheet { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; }
@@ -321,6 +330,19 @@
     <button data-tab="memo" onclick="showTab('memo')"><b>✏️</b>메모</button>
     <button data-tab="link" onclick="showTab('link')"><b>🔗</b>연결</button>
   </nav>
+
+  <!-- PDF 원본 보기(앱 안, pdf.js) -->
+  <div id="pdfView" class="hidden">
+    <div class="top">
+      <button class="hbtn" onclick="closePdf()" aria-label="뒤로">←</button>
+      <div class="t" id="pdfTitle"></div>
+      <span class="hint" id="pdfPageNo"></span>
+      <button class="hbtn" onclick="pdfZoom(1 / 1.25)" aria-label="작게">－</button>
+      <button class="hbtn" onclick="pdfZoom(1.25)" aria-label="크게">＋</button>
+      <button class="hbtn" onclick="pdfFit()" aria-label="폭 맞춤">↔</button>
+    </div>
+    <div id="pdfPages"></div>
+  </div>
 
   <!-- AI 모델 고르기(휴대폰 모드) -->
   <div id="modelSheet" class="hidden" onclick="if (event.target === this) closeModelSheet()">
@@ -803,8 +825,8 @@ async function openDoc(path, back) {
         ${(d.tags || []).length ? '<br>' + d.tags.map(t => `<span class="tag">#${esc(t)}</span>`).join(' ') : ''}</div>
       <div class="dact">
         <button class="btn" onclick="askAbout()">💬 이 문서에 묻기</button>
-        ${LOCAL && d.uri ? `<button class="btn" data-u="${esc(d.uri)}" data-m="${isPdf ? 'application/pdf' : ''}" onclick="APP.openFile(this.dataset.u, this.dataset.m)">📄 원본 열기</button>` : ''}
-        ${!LOCAL && isPdf ? `<a class="btn" href="/api/notes/original?path=${encodeURIComponent(d.rel_path)}&t=${encodeURIComponent(token)}" target="_blank" rel="noopener">📄 원본 PDF</a>` : ''}
+        ${isPdf ? `<button class="btn" data-src="${esc(LOCAL ? '/file?u=' + encodeURIComponent(d.uri || '') : '/api/notes/original?path=' + encodeURIComponent(d.rel_path))}" data-t="${esc(d.title || d.file_name)}" onclick="openPdf(this.dataset.src, this.dataset.t)">📄 원본 PDF</button>` : ''}
+        ${LOCAL && d.uri ? `<button class="btn" data-u="${esc(d.uri)}" data-m="${isPdf ? 'application/pdf' : ''}" onclick="APP.openFile(this.dataset.u, this.dataset.m)">${isPdf ? '다른 앱으로' : '📄 원본 열기'}</button>` : ''}
         ${(d.backlinks || []).length ? `<button class="btn" onclick="document.getElementById('bl').scrollIntoView({behavior:'smooth'})">🔗 역링크 ${d.backlinks.length}</button>` : ''}
       </div>
       ${body}
@@ -820,16 +842,121 @@ function closeDoc() { history.back(); }
 // 안드로이드 뒤로 가기: 문서 보기를 닫고, 다른 탭이면 묻기로. 처리했으면 true(아니면 앱을 뒤로 보낸다)
 window.hearthBack = function () {
   if (!$('modelSheet').classList.contains('hidden')) { closeModelSheet(); return true; }
+  if (!$('pdfView').classList.contains('hidden')) { closePdf(); return true; }
   if (!$('pairView').classList.contains('hidden')) return false;
   if (!$('docView').classList.contains('hidden')) { closeDoc(); return true; }
   if (tab !== 'ask') { showTab('ask'); return true; }
   return false;
 };
 window.addEventListener('popstate', () => {
+  if (!$('pdfView').classList.contains('hidden')) { hidePdf(); return; }   // PDF 보기만 닫는다
   docStack.pop();
   if (docStack.length) openDoc(docStack[docStack.length - 1], true);
   else $('docView').classList.add('hidden');
 });
+// ===== 📄 PDF 원본 보기(앱 안): pdf.js로 쪽을 그린다. 보이는 쪽 근처만 그리고 멀어지면 비운다(메모리) =====
+const PV = { doc: null, scale: 1, base: 1, seq: 0, pages: [] };
+const PDFJS_BASE = LOCAL ? '/lib/' : 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+async function openPdf(src, title) {
+  const seq = ++PV.seq;
+  $('pdfView').classList.remove('hidden'); $('pdfTitle').textContent = title || 'PDF'; $('pdfPageNo').textContent = '';
+  const box = $('pdfPages'); box.innerHTML = '<div class="empty" style="color:#ddd">⏳ PDF를 여는 중…</div>'; box.scrollTop = 0;
+  history.pushState({ pdf: 1 }, '');
+  try {
+    await loadScript(PDFJS_BASE + 'pdf.min.js');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_BASE + 'pdf.worker.min.js';
+    const r = await fetch(src, { headers: token && !LOCAL ? { Authorization: 'Bearer ' + token } : {} });
+    if (!r.ok) throw new Error(`PDF를 받지 못했습니다 (${r.status})`);
+    const data = new Uint8Array(await r.arrayBuffer());
+    if (seq !== PV.seq) return;
+    if (PV.doc) PV.doc.destroy();
+    PV.doc = await pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
+    const first = await PV.doc.getPage(1), vp = first.getViewport({ scale: 1 });
+    PV.base = (box.clientWidth - 12) / vp.width; PV.scale = PV.base;
+    box.innerHTML = '';
+    PV.pages = [];
+    for (let n = 1; n <= PV.doc.numPages; n++) {
+      const el = document.createElement('div'); el.className = 'pg'; el.innerHTML = `<span class="n">${n}</span>`;
+      PV.pages.push({ n, el, w: vp.width, h: vp.height, done: 0, task: null });
+      box.appendChild(el);
+    }
+    pdfLayout(); pdfRender();
+  } catch (e) {
+    if (seq === PV.seq) box.innerHTML = `<div class="empty" style="color:#ddd">⚠ ${esc(e.message)}</div>`;
+  }
+}
+function pdfLayout() {
+  for (const p of PV.pages) { p.el.style.width = Math.round(p.w * PV.scale) + 'px'; p.el.style.height = Math.round(p.h * PV.scale) + 'px'; }
+}
+async function pdfRender() {
+  const box = $('pdfPages'), top = box.scrollTop, bot = top + box.clientHeight, margin = box.clientHeight * 1.5;
+  let cur = 1;
+  for (const p of PV.pages) {
+    const y = p.el.offsetTop, h = p.el.offsetHeight;
+    if (y <= top + box.clientHeight / 3) cur = p.n;
+    const near = y + h > top - margin && y < bot + margin;
+    if (!near) { if (p.done) { p.el.querySelector('canvas')?.remove(); p.done = 0; } continue; }
+    if (p.done === PV.scale || p.task) continue;
+    p.task = (async () => {
+      try {
+        const page = await PV.doc.getPage(p.n);
+        const vp = page.getViewport({ scale: PV.scale * Math.min(2, window.devicePixelRatio || 1) });
+        p.w = page.view[2] - page.view[0]; p.h = page.view[3] - page.view[1];
+        const c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+        await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        p.el.querySelector('canvas')?.remove(); p.el.appendChild(c); p.done = PV.scale;
+        p.el.style.width = Math.round(p.w * PV.scale) + 'px'; p.el.style.height = Math.round(p.h * PV.scale) + 'px';
+      } catch (e) { /* 닫았거나 다른 PDF */ } finally { p.task = null; }
+    })();
+  }
+  $('pdfPageNo').textContent = PV.pages.length ? `${cur} / ${PV.pages.length}` : '';
+}
+function pdfZoom(f, cx, cy) {
+  if (!PV.doc) return;
+  const box = $('pdfPages'), old = PV.scale;
+  PV.scale = Math.max(PV.base * 0.5, Math.min(PV.base * 5, PV.scale * f));
+  const k = PV.scale / old, ox = cx ?? box.clientWidth / 2, oy = cy ?? box.clientHeight / 2;
+  const sx = (box.scrollLeft + ox) * k - ox, sy = (box.scrollTop + oy) * k - oy;   // 보던 자리 그대로
+  pdfLayout(); box.scrollLeft = sx; box.scrollTop = sy; pdfRender();
+}
+function pdfFit() { if (PV.doc) pdfZoom(PV.base / PV.scale); }
+function hidePdf() {
+  $('pdfView').classList.add('hidden'); PV.seq++;
+  if (PV.doc) { PV.doc.destroy(); PV.doc = null; }
+  PV.pages = []; $('pdfPages').innerHTML = '';
+}
+function closePdf() { if (history.state && history.state.pdf) history.back(); else hidePdf(); }
+(() => {
+  const box = $('pdfPages');
+  let raf = 0;
+  box.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; pdfRender(); }); });
+  // 두 손가락으로 벌리고 모으기: 움직이는 동안은 그림만 늘리고, 손을 떼면 그 배율로 다시 그린다
+  let pinch = null;
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  box.addEventListener('touchstart', e => {
+    if (e.touches.length === 2) {
+      const r = box.getBoundingClientRect();
+      pinch = { d: dist(e.touches), f: 1, cx: (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left, cy: (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top };
+      box.classList.add('pinch');
+    }
+  }, { passive: true });
+  box.addEventListener('touchmove', e => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    pinch.f = Math.max(0.4, Math.min(4, dist(e.touches) / pinch.d));
+    box.style.transform = `translate(${pinch.cx * (1 - pinch.f)}px, ${pinch.cy * (1 - pinch.f)}px) scale(${pinch.f})`;
+  }, { passive: false });
+  const end = () => {
+    if (!pinch) return;
+    const p = pinch; pinch = null;
+    box.style.transform = ''; box.classList.remove('pinch');
+    if (Math.abs(p.f - 1) > 0.05) pdfZoom(p.f, p.cx, p.cy);
+  };
+  box.addEventListener('touchend', e => { if (e.touches.length < 2) end(); });
+  box.addEventListener('touchcancel', end);
+  window.addEventListener('resize', () => { if (PV.doc) pdfRender(); });
+})();
+
 function askAbout() {
   const t = $('docBody').dataset.title || '';
   const depth = docStack.length;
@@ -916,6 +1043,15 @@ window.hearthUpdate = function (info) {
     else if (info.apkState === 'permission') showUpd('<span class="t">이 앱이 앱을 설치할 수 있게 허용한 뒤 다시 누르세요</span><button class="btn pri" onclick="APP.installApk()">다시</button>');
     else if (info.apkState === 'error') showUpd(`<span class="t">⚠ ${esc(info.error)}</span><button class="btn" onclick="APP.installApk()">다시</button>`);
     return;
+  }
+  // 앱이 예전에 기억해 둔 '새 앱' 소식이라도, 지금 깔린 버전이 같거나 더 새것이면 띄우지 않는다
+  if (info.apk && info.apk.available) {
+    let cur = ''; try { cur = JSON.parse(APP.appInfo()).version; } catch (e) {}
+    const v = x => String(x || '').split('.').map(n => parseInt(n, 10) || 0);
+    const a = v(info.apk.latest), b = v(cur);
+    let newer = false;
+    for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] || 0) - (b[i] || 0); if (d) { newer = d > 0; break; } }
+    if (!newer) { info.apk.available = false; info.apk.current = cur; if ($('updBar').textContent.includes('새 앱')) $('updBar').className = 'hidden'; }
   }
   updInfo = { ...updInfo, ...info };
   const msgs = [];
