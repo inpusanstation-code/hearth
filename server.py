@@ -6,8 +6,8 @@ from pathlib import Path
 import threading
 import uuid
 from typing import Any, List, Dict, Optional
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 from apscheduler.schedulers.background import BackgroundScheduler
 import uvicorn
@@ -16,6 +16,7 @@ import chat_store
 import keystore
 import model_setup
 import link_store
+import mobile_link
 import llm
 import prompts
 from config import DATA_DIR, AppSettings, SECRET_FIELDS, load_settings, save_settings, get_active_local_vault_dir, vault_missing
@@ -26,6 +27,7 @@ import rag_engine as rag_engine_module
 
 BASE_DIR = Path(__file__).resolve().parent
 UI_HTML_PATH = BASE_DIR / "ui" / "index.html"
+MOBILE_HTML_PATH = BASE_DIR / "ui" / "mobile.html"
 
 sync_manager = CloudSyncManager()
 rag_engine = HybridRAGEngine()
@@ -209,7 +211,12 @@ async def lifespan(_app: FastAPI):
         replace_existing=True,
     )
     scheduler.start()
+    try:
+        mobile_link.apply(_app)   # 📱 휴대폰 연결을 켜 두었으면 휴대폰용 입구(0.0.0.0:8766)도 연다
+    except Exception as e:
+        print(f"[Mobile] 휴대폰용 입구를 열지 못했습니다: {e}")
     yield
+    mobile_link.stop_listener()
     scheduler.shutdown(wait=False)
 
 
@@ -217,6 +224,19 @@ async def lifespan(_app: FastAPI):
 # 이 PC의 127.0.0.1:8765로 노트를 읽어 갈 수 있다. (모바일 앱은 브라우저가 아니라 CORS와 상관없다)
 app = FastAPI(title="Hearth API", lifespan=lifespan)
 chat_stops: Dict[str, threading.Event] = {}   # 스트리밍 답변 id → 멈춤
+
+
+@app.middleware("http")
+async def mobile_guard(request: Request, call_next):
+    """휴대폰용 포트·이 PC 밖에서 온 요청은 짝지은 기기 토큰이 있어야 하고, 휴대폰용 API만 쓸 수 있다(mobile_link.guard).
+    데스크톱 창(127.0.0.1:8765)은 예전처럼 그대로."""
+    blocked = mobile_link.guard(request.method, request.url.path, request.headers, dict(request.query_params), request.scope)
+    if blocked:
+        code, msg = blocked
+        if code == 307:
+            return RedirectResponse(msg, status_code=307)
+        return JSONResponse({"detail": msg}, status_code=code)
+    return await call_next(request)
 
 
 def _with_saved_secrets(s: AppSettings) -> AppSettings:
@@ -278,6 +298,149 @@ def serve_ui():
             headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
         )
     return HTMLResponse(content="<h1>UI file not found</h1>", status_code=404)
+
+
+# ---------- 📱 휴대폰 화면 (ui/mobile.html, mobile_link.py) ----------
+_NO_STORE = {"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"}
+
+
+@app.get("/hearth.png")
+def app_icon_png():
+    return FileResponse(BASE_DIR / "ui" / "hearth.png", media_type="image/png",
+                        headers={"Cache-Control": "max-age=86400"})
+
+
+@app.get("/m", response_class=HTMLResponse)
+@app.get("/m/", response_class=HTMLResponse)
+def serve_mobile_ui():
+    if MOBILE_HTML_PATH.exists():
+        return HTMLResponse(MOBILE_HTML_PATH.read_text(encoding="utf-8"), headers=_NO_STORE)
+    return HTMLResponse("<h1>mobile UI not found</h1>", status_code=404)
+
+
+@app.get("/m/manifest.webmanifest")
+def mobile_manifest():
+    return JSONResponse({
+        "name": "Hearth", "short_name": "Hearth", "lang": "ko",
+        "description": "내 노트에 묻는 AI — 데스크톱 Hearth와 연결",
+        "start_url": "/m", "scope": "/m", "display": "standalone",
+        "background_color": "#1e1e1e", "theme_color": "#1e1e1e",
+        "icons": [{"src": "/hearth.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+                  {"src": "/hearth.svg", "sizes": "any", "type": "image/svg+xml"}],
+    }, media_type="application/manifest+json")
+
+
+@app.get("/m/sw.js")
+def mobile_service_worker():
+    # 화면 파일만 들고 있다가 PC에 닿지 않을 때 보여 준다(데이터는 늘 PC에서). HTTPS(또는 localhost)에서만 등록된다
+    js = """const C='hearth-m-1';
+self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(['/m','/hearth.png'])).catch(()=>{}))});
+self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch',e=>{const u=new URL(e.request.url);
+ if(e.request.method!=='GET'||u.pathname.startsWith('/api/'))return;
+ e.respondWith(fetch(e.request).then(r=>{if(r.ok&&(u.pathname==='/m'||u.pathname==='/hearth.png')){const k=r.clone();caches.open(C).then(c=>c.put(u.pathname,k))}return r})
+  .catch(()=>caches.match(u.pathname)))});"""
+    return HTMLResponse(js, media_type="text/javascript", headers={**_NO_STORE, "Service-Worker-Allowed": "/m"})
+
+
+class MobilePairRequest(BaseModel):
+    code: str
+    name: str = ""
+
+
+class MobileLinkRequest(BaseModel):
+    enabled: Optional[bool] = None
+    port: Optional[int] = None
+
+
+@app.get("/api/mobile/ping")
+def mobile_ping():
+    """휴대폰이 주소가 맞는지(이게 Hearth인지) 확인 — 토큰 없이"""
+    return {"app": "hearth", "ok": True}
+
+
+@app.post("/api/mobile/pair")
+def mobile_pair(req: MobilePairRequest):
+    try:
+        return {"ok": True, **mobile_link.pair(req.code, req.name)}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+def _bearer(request: Request) -> str:
+    auth = request.headers.get("authorization", "")
+    return auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+
+
+@app.get("/api/mobile/me")
+def mobile_me(request: Request):
+    return {"ok": True, "device": mobile_link.check_token(_bearer(request))}
+
+
+@app.post("/api/mobile/unpair")
+def mobile_unpair(request: Request):
+    """휴대폰에서 '연결 끊기' — 그 기기를 목록에서 뺀다"""
+    dev = mobile_link.check_token(_bearer(request))
+    if dev:
+        mobile_link.remove_device(dev["id"])
+    return {"ok": True}
+
+
+@app.get("/api/mobile/status")
+def mobile_status():
+    """휴대폰 화면 위쪽 상태: 데스크톱 상태 중 휴대폰에 필요한 것만(설정·키 상태는 보내지 않는다)"""
+    settings = load_settings()
+    return {
+        "ai_label": provider_label(settings),
+        "note_count": last_sync_summary.get("note_count", 0),
+        "chunks": rag_engine._cached_chunk_count,
+        "syncing": bool(last_sync_summary.get("syncing")),
+        "last_sync_time": last_sync_summary.get("last_sync_time", ""),
+        "work": _live_work(),
+        "model": {"ready": model_setup.model_ready(), "needed": _needs_local_model(settings),
+                  "state": model_setup.STATE.get("state", ""),
+                  "percent": int(100 * model_setup.STATE.get("done", 0) / model_setup.STATE["total"]) if model_setup.STATE.get("total") else 0},
+        "vault_missing": vault_missing(settings),
+        "top_k": settings.top_k,
+    }
+
+
+# 아래는 데스크톱 화면(설정 → 📱 휴대폰 연결)만 — 휴대폰 토큰으로는 막힌다(mobile_link.ALLOWED에 없음)
+@app.get("/api/mobile/link")
+def mobile_link_info():
+    d = mobile_link.config()
+    st = mobile_link.listener_state()
+    return {"enabled": d["enabled"], "port": d["port"], "listener": st,
+            "addresses": mobile_link.local_addresses(), "devices": mobile_link.devices(),
+            "pair": mobile_link.pair_state()}
+
+
+@app.post("/api/mobile/link")
+def mobile_link_update(req: MobileLinkRequest):
+    try:
+        mobile_link.set_config(req.enabled, req.port)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if req.port is not None:
+        mobile_link.stop_listener()   # 포트를 바꾸면 새 포트로 다시 연다
+    mobile_link.apply(app)
+    if not mobile_link.config()["enabled"]:
+        mobile_link.cancel_pair()
+    return mobile_link_info()
+
+
+@app.post("/api/mobile/pair-code")
+def mobile_pair_code():
+    if not mobile_link.config()["enabled"]:
+        raise HTTPException(status_code=400, detail="먼저 휴대폰 연결을 켜세요.")
+    return mobile_link.new_pair_code()
+
+
+@app.delete("/api/mobile/devices/{dev_id}")
+def mobile_device_remove(dev_id: str):
+    if not mobile_link.remove_device(dev_id):
+        raise HTTPException(status_code=404, detail="그 기기를 찾을 수 없습니다.")
+    return {"ok": True, "devices": mobile_link.devices()}
 
 
 def _live_work() -> Dict[str, Any]:

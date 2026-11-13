@@ -195,6 +195,21 @@
 - 데스크톱도 **정확 검색**으로 바꿈(`_vector_cache`·`_exact_candidates`, 질문 벡터가 있는 임베딩일 때): ChromaDB 근사 검색(HNSW, ef_search 100)이
   이 모델처럼 유사도가 촘촘한 벡터에서 진짜 상위 15개 중 7~10개만 찾았다. 정확 비교는 11,000조각에 1ms. 벡터는 색인이 바뀌면 다음 질문 때 다시 읽는다.
 
+## 📱 휴대폰 연결 (2026-11-13, 사용자: "모바일 버전, 데스크톱 앱과 연동")
+- 따로 깔 앱이 아니라 **데스크톱 Hearth가 휴대폰 화면을 내보낸다**: `ui/mobile.html`(`/m`, CSS 포함 한 파일, PWA manifest `/m/manifest.webmanifest`·`/m/sw.js`).
+  색인·대화·AI 키는 모두 PC에 — 휴대폰에서 물은 대화는 같은 `chat_store`라 데스크톱 💬 대화에도 보인다. 탭: 💬 묻기(AI 답/찾기만, NDJSON 흘려 받기·⏹) · 🗂 대화 · 📄 문서(찾기·#태그·읽기·[[링크]]·역링크·원본 PDF) ·
+  ✏️ 메모(기본 볼트 `모바일 메모/날짜 제목.md`, 초안은 localStorage) + 파일·사진 보내기(`모바일 업로드/`) · 🔗 연결(PC 상태·연결 끊기). PC에 닿지 않으면 위쪽 배너, 다시 닿으면 저절로.
+- `mobile_link.py`: 설정 '📱 6. 휴대폰 연결'을 켜면 같은 앱을 **두 번째 포트 0.0.0.0:8766**(lifespan 끔)으로도 연다. 데스크톱 창은 예전처럼 127.0.0.1:8765.
+  저장은 `data/mobile_link.json`(켬·포트·기기 — 토큰은 sha256만). **settings.json에 두지 않는다**(설정 화면이 설정 전체를 다시 보내 덮는다).
+- 짝짓기: [🔑 연결 코드 만들기] → 6자리 코드(10분, 한 번 쓰면 끝, 5번 틀리면 버림) + QR(`http://IP:8766/m#pair=코드`, qrcodejs cdnjs) → `/api/mobile/pair`가 기기 토큰을 준다(휴대폰 localStorage, `Authorization: Bearer`).
+  주소는 `local_addresses()`(Tailscale 100.64/10 먼저 — 밖에서도 되고 잘 안 바뀜, 그다음 같은 Wi-Fi). 주소(origin)가 바뀌면 휴대폰 저장소가 달라져 다시 짝지어야 한다.
+- **문지기 `mobile_guard`(미들웨어) → `mobile_link.guard`**: 휴대폰용 포트로 왔거나 이 PC 밖(loopback 아님)에서 온 요청은 토큰이 있어야 하고(401), `ALLOWED`에 있는 API만(403):
+  묻기·대화·노트 읽기·메모 쓰기·업로드·동기화. 설정·키·노트 삭제·파일 위치 열기·휴대폰 연결 설정은 막는다. 토큰 없이 열리는 건 `/m`·아이콘·`/api/mobile/pair|ping`, `/`는 `/m`으로.
+  원본 PDF는 새 창이라 `?t=토큰`도 받는다(그 경로만). 그래서 `--server-only --host 0.0.0.0`도 이제 인증이 있다 — 시작할 때 30분짜리 연결 코드를 콘솔에 찍는다.
+- 시험(빈 data, 이 리포 사본): 토큰 없이 /api/notes 401, 토큰으로 /api/status·/api/keys·POST /api/settings·DELETE /api/notes 403, 메모 저장·문서 열기·찾기 흘려 받기 200,
+  휴대폰에서 만든 대화가 데스크톱 /api/chats에 보임, Pixel 7 화면(Playwright)에서 QR 주소(#pair=)로 열어 바로 연결.
+- 남은 것: HTTP라 휴대폰에서 '앱 설치'(서비스 워커)는 안 되고 홈 화면 바로가기만 된다 — 필요하면 `tailscale serve`로 HTTPS. 휴대폰이 PC 없이 혼자 찾는 건(`portable_index.py` 색인 파일) 아직 안 만듦.
+
 ## 대화 세션 (2026-10-27)
 - `chat_store.py`: `data/chats/<id>.json` 하나가 대화 하나. localStorage에 두지 않는다(포트가 바뀌면 브라우저 저장소가 바뀐다).
 - `/api/chat/stream`에 `chat_id`를 주면 서버가 끝날 때(멈춤·끊김 포함) 질문·답·출처를 저장하고, 이어 묻기 history도 저장된 대화에서 다시 조립한다.
@@ -428,7 +443,7 @@
 
 ## 지켜야 할 것
 - CORS를 열지 않는다(열면 아무 웹사이트나 127.0.0.1:8765에서 노트를 읽어 간다).
-- `--server-only --host 0.0.0.0`은 **인증이 없다**. 같은 네트워크의 누구나 노트를 읽을 수 있으니 Tailscale 안에서만 쓴다.
+- 이 PC 밖·휴대폰용 포트에서 오는 요청은 짝지은 기기 토큰만 통과한다(`mobile_link.guard`) — 이 문지기를 우회하는 경로를 만들지 않는다. 그래도 Tailscale·집 Wi-Fi 안에서만 쓴다(HTTP라 오가는 글은 암호화되지 않는다).
 - AI가 실패하면 `_build_extractive_fallback`(노트 원문 요약)으로 대신 답한다 — 화면이 빈 채로 기다리지 않게.
 - 임베딩 `local`은 ChromaDB 기본(all-MiniLM-L6-v2, 영어 중심)이다. 한국어 정확도는 키워드 점수(`_compute_lexical_score`)가 보완한다.
 - 폴더·파일 이름 검색(2026-10-27): 질문 단어(`_query_terms`: 조사 떼기, "어떤·자료·폴더" 같은 말 빼기)가 경로에 들어 있으면

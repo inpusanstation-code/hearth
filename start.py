@@ -240,6 +240,11 @@ def main():
     if args.server_only:
         print(f"[Headless Server Mode] Starting RAG API server at http://{args.host}:{args.port} ...")
         from server import app
+        if args.host not in ("127.0.0.1", "localhost", "::1"):
+            # 이 PC 밖에서 오는 요청은 짝지은 기기 토큰이 있어야 한다(mobile_link) — 창이 없으니 코드를 여기 보여 준다
+            import mobile_link
+            pc = mobile_link.new_pair_code(1800)
+            print(f"[Mobile] 휴대폰에서 http://<이 서버 주소>:{args.port}/m 을 열고 연결 코드 {pc['code']} 를 넣으세요 (30분).")
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         loop.set_exception_handler(_ignore_win_connection_reset)
