@@ -1568,6 +1568,8 @@ async function deleteDoc(path) {
   });
   if (!how) return;
   if (how === 'forever' && !APP.deleteFile) return needNewApp();
+  // 완전히 지우기는 되살릴 수 없으니 마지막으로 한 번 더 묻는다
+  if (how === 'forever' && !await askSheet('정말 완전히 지울까요?', `<b>'${esc(name)}'</b>을(를) 휴대폰에서 지우면 휴지통에도 남지 않아 <b>되살릴 수 없습니다</b>.`, '🗑 완전히 지우기', true)) return;
   const rel = path.split('/').slice(1).join('/');
   let r = how === 'forever' ? await native('deleteFile', f.uri) : await native('trashFile', f.folder, rel);
   if (r.error === 'cannot_move') {
