@@ -192,6 +192,41 @@
   .steps { padding-left: 1.2em; color: var(--tx2); font-size: .88rem; }
   .err { color: var(--bad); font-size: .88rem; margin-top: 8px; min-height: 1.2em; }
 
+  /* 🌗 문서만 어둡게/밝게(앱 화면과 따로, hearth_doc_theme: auto|dark|light) — 글 보기는 색 토큰을 바꾸고, 상자(워드·한글·HTML) 문서와 PDF는 색 뒤집기 */
+  #docView.dk, #pdfView.dk { --bg: #121215; --bg2: #1b1b20; --bg3: #26262d; --line: #2b2b33; --tx: #ececf1; --tx2: #a6a6b2; --tx3: #6f6f7b; --ac: #7c5cff; --ac2: #a796ff; --pop: #26262e; --pop2: #32323c; }
+  #docView.lt, #pdfView.lt { --bg: #fbfbfd; --bg2: #f1f1f5; --bg3: #e7e7ee; --line: #e3e3ea; --tx: #18181b; --tx2: #52525b; --tx3: #8b8b96; --ac: #6d4aff; --ac2: #6d4aff; --pop: #ffffff; --pop2: #f1f1f6; }
+  #docView.dk .code-view { background: #1e1e1e; color: #d4d4d4; } #docView.dk .code-view .ln { color: #858585; }
+  #docView.dk .hljs-keyword, #docView.dk .hljs-literal, #docView.dk .hljs-tag, #docView.dk .hljs-name, #docView.dk .hljs-selector-tag, #docView.dk .hljs-doctag { color: #569CD6; }
+  #docView.dk .hljs-keyword.kw-ctrl { color: #C586C0; }
+  #docView.dk .hljs-string, #docView.dk .hljs-char.escape_ { color: #CE9178; }
+  #docView.dk .hljs-comment, #docView.dk .hljs-quote { color: #6A9955; font-style: italic; }
+  #docView.dk .hljs-number, #docView.dk .hljs-symbol, #docView.dk .hljs-bullet { color: #B5CEA8; }
+  #docView.dk .hljs-title.function_, #docView.dk .hljs-meta, #docView.dk .hljs-meta .hljs-keyword { color: #DCDCAA; }
+  #docView.dk .hljs-title, #docView.dk .hljs-title.class_, #docView.dk .hljs-type, #docView.dk .hljs-built_in, #docView.dk .hljs-class .hljs-title { color: #4EC9B0; }
+  #docView.dk .hljs-variable, #docView.dk .hljs-params, #docView.dk .hljs-property, #docView.dk .hljs-attr, #docView.dk .hljs-attribute, #docView.dk .hljs-template-variable { color: #9CDCFE; }
+  #docView.dk .hljs-regexp { color: #D16969; }
+  #docView.dk .hljs-section, #docView.dk .hljs-selector-class, #docView.dk .hljs-selector-id { color: #D7BA7D; }
+  #docView.dk .hljs-addition { color: #B5CEA8; }
+  #docView.dk .hljs-deletion { color: #CE9178; }
+  #docView.lt .code-view { background: #ffffff; color: #000000; } #docView.lt .code-view .ln { color: #237893; }
+  #docView.lt .code-view { background: #ffffff; color: #000000; }
+  #docView.lt .code-view .ln { color: #237893; }
+  #docView.lt .hljs-keyword, #docView.lt .hljs-literal, #docView.lt .hljs-doctag { color: #0000FF; }
+  #docView.lt .hljs-keyword.kw-ctrl { color: #AF00DB; }
+  #docView.lt .hljs-tag, #docView.lt .hljs-name, #docView.lt .hljs-selector-tag { color: #800000; }
+  #docView.lt .hljs-string, #docView.lt .hljs-char.escape_ { color: #A31515; }
+  #docView.lt .hljs-comment, #docView.lt .hljs-quote { color: #008000; }
+  #docView.lt .hljs-number, #docView.lt .hljs-symbol, #docView.lt .hljs-bullet { color: #098658; }
+  #docView.lt .hljs-title.function_, #docView.lt .hljs-meta, #docView.lt .hljs-meta .hljs-keyword { color: #795E26; }
+  #docView.lt .hljs-title, #docView.lt .hljs-title.class_, #docView.lt .hljs-type, #docView.lt .hljs-built_in, #docView.lt .hljs-class .hljs-title { color: #267F99; }
+  #docView.lt .hljs-variable, #docView.lt .hljs-params, #docView.lt .hljs-property, #docView.lt .hljs-template-variable { color: #001080; }
+  #docView.lt .hljs-attr, #docView.lt .hljs-attribute { color: #E50000; }
+  #docView.lt .hljs-regexp { color: #811F3F; }
+  #docView.lt .hljs-section, #docView.lt .hljs-selector-class, #docView.lt .hljs-selector-id { color: #800000; }
+  #docView.dk, #docView.lt, #pdfView.dk .top, #pdfView.lt .top { color: var(--tx); }   /* 글자색은 body에서 계산돼 내려오므로 여기서 다시 */
+  #pdfView.dk .pdf-page canvas, #pdfView.dk canvas { filter: invert(.9) hue-rotate(180deg); }
+  #pdfView.dk { background: #1a1a1d; }
+  .hbtn.on { color: var(--ac2); }
   #pdfView { position: fixed; inset: 0; z-index: 25; background: #525659; display: flex; flex-direction: column; }
   #pdfView .top { padding: calc(var(--safe-t) + 6px) 6px 6px; display: flex; align-items: center; gap: 2px; background: var(--bg); border-bottom: 1px solid var(--line); }
   #pdfView .top .t { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -566,6 +601,7 @@
       <button class="hbtn" onclick="pdfZoom(1 / 1.25)" aria-label="작게">－</button>
       <button class="hbtn" onclick="pdfZoom(1.25)" aria-label="크게">＋</button>
       <button class="hbtn" onclick="pdfFit()" aria-label="폭 맞춤">↔</button>
+      <button class="hbtn" data-doc-theme onclick="docThemeNext()" aria-label="문서 밝기">🌗</button><button class="hbtn" data-doc-land onclick="docLandToggle()" aria-label="가로로 보기">⟲</button>
       <button class="hbtn" onclick="pdfAsText()" aria-label="글로 보기" style="font-size:.85rem">📝글</button>
     </div>
     <div id="pdfPages"></div>
@@ -624,6 +660,7 @@
     <div class="top">
       <button class="hbtn" onclick="closeDoc()" aria-label="뒤로">←</button>
       <div class="t" id="docTitle"></div>
+      <button class="hbtn" data-doc-theme onclick="docThemeNext()" aria-label="문서 밝기">🌗</button><button class="hbtn" data-doc-land onclick="docLandToggle()" aria-label="가로로 보기">⟲</button>
     </div>
     <div id="docBody"></div>
   </div>
@@ -1708,6 +1745,7 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
     }
     fr.onload = () => {
       if (kind === 'ebook') { applyBookFs(); applyBookTheme(); }
+      applyDocTheme();
       try { hookHtmlPinch(fr); } catch (e) {}
       try { fr.contentDocument.addEventListener('click', e => frameTap(e, fr)); fr.contentDocument.addEventListener('selectionchange', () => selWatch(fr)); mkPaintRoot(fr.contentDocument.body); } catch (e) {}
       htmlFit(); setTimeout(htmlFit, 400); setTimeout(htmlFit, 1500); setTimeout(htmlFit, 4000);   // CSS·그림이 늦게 오면 다시 잰다
@@ -2459,6 +2497,46 @@ function tapWeb() {
 }
 function tapFindIn() { const s = TAP.sel; if (!s) return; FIND.q = s.text.replace(/\s+/g, ' ').trim().slice(0, 60); selClear(); findOpen(); }
 // 문서 보기(글·PDF)에서는 안드로이드 막대를 끄고, 입력칸에 들어가 있으면(붙여넣기) 켠다
+// ===== 🌗 문서 밝기 · ⟲ 가로 보기(문서·PDF 보기에서, 모든 문서) =====
+const docTheme = () => ls.get('hearth_doc_theme') || 'auto';   // auto(앱 따라) | dark | light
+const DOC_INVERT = 'html{filter:invert(.92) hue-rotate(180deg);background:#fff}img,video,picture,canvas,svg image,[style*="background-image"]{filter:invert(1) hue-rotate(180deg)}';
+function applyDocTheme() {
+  const t = docTheme();
+  ['docView', 'pdfView'].forEach(id => { const el = $(id); if (!el) return; el.classList.toggle('dk', t === 'dark'); el.classList.toggle('lt', t === 'light'); });
+  document.querySelectorAll('[data-doc-theme]').forEach(b => { b.textContent = t === 'dark' ? '🌙' : t === 'light' ? '☀️' : '🌗'; b.classList.toggle('on', t !== 'auto');
+    b.title = t === 'dark' ? '문서 어둡게(누르면 밝게)' : t === 'light' ? '문서 밝게(누르면 앱 따라)' : '문서 밝기: 앱 따라(누르면 어둡게)'; });
+  // 상자(워드·한글·HTML) 문서: 흰 종이 → 어둡게면 색 뒤집기(그림은 그대로). 전자책은 읽기 색이 따로 있어 건드리지 않는다
+  const fr = $('htmlFrame');
+  try {
+    const d = fr && fr.contentDocument; if (!d || !d.head) return;
+    let st = d.getElementById('hearth-doc-dark');
+    if (t === 'dark' && showHtml.kind !== 'ebook') { if (!st) { st = d.createElement('style'); st.id = 'hearth-doc-dark'; st.textContent = DOC_INVERT; d.head.appendChild(st); } }
+    else if (st) st.remove();
+  } catch (e) {}
+}
+function docThemeNext() {
+  const t = docTheme(), n = t === 'auto' ? 'dark' : t === 'dark' ? 'light' : 'auto';
+  ls.set('hearth_doc_theme', n); applyDocTheme();
+  toast(n === 'dark' ? '🌙 문서를 어둡게' : n === 'light' ? '☀️ 문서를 밝게' : '🌗 문서 밝기: 앱 화면 따라');
+}
+const docLand = () => ls.get('hearth_doc_land') === '1';
+function syncDocLand() {
+  const open = !$('docView').classList.contains('hidden') || !$('pdfView').classList.contains('hidden');
+  const want = open && docLand() ? 'land' : 'auto';
+  document.querySelectorAll('[data-doc-land]').forEach(b => { b.classList.toggle('on', docLand()); b.title = docLand() ? '가로로 보기 켬(누르면 끔)' : '가로로 보기(모든 문서)'; });
+  if (syncDocLand.last === want) return; syncDocLand.last = want;
+  if (APP && APP.setOrient) try { APP.setOrient(want); } catch (e) {}
+}
+function docLandToggle() {
+  if (!(APP && APP.setOrient)) return toast(APP ? '가로 보기는 새 앱(v1.17)에서 됩니다 — 🔔 앱 업데이트' : '가로 보기는 휴대폰 앱에서 됩니다(브라우저에선 휴대폰을 돌리세요)', 3200);
+  ls.set('hearth_doc_land', docLand() ? '0' : '1'); syncDocLand.last = null; syncDocLand();
+  toast(docLand() ? '⟲ 문서를 가로로 봅니다(모든 문서)' : '⟲ 가로 보기를 껐습니다');
+}
+(() => {
+  const mo = new MutationObserver(() => syncDocLand());
+  mo.observe($('docView'), { attributes: true, attributeFilter: ['class'] }); mo.observe($('pdfView'), { attributes: true, attributeFilter: ['class'] });
+  setTimeout(applyDocTheme, 0);
+})();
 function syncSelMenu() {
   if (!APP || !APP.selMenu) return;
   const docOpen = !$('docView').classList.contains('hidden') || !$('pdfView').classList.contains('hidden');
