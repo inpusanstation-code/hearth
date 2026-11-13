@@ -2516,13 +2516,15 @@ function applyDocTheme() {
 }
 function docThemeLabel() {   // 문서 메뉴(짧게 누르기) 안의 두 단추 글
   const t = docTheme();
-  document.querySelectorAll('#dbChips [data-doc-theme]').forEach(b => { b.textContent = t === 'dark' ? '☀️ 문서 밝게' : t === 'light' ? '🌗 문서 밝기: 앱 따라' : '🌙 문서 어둡게'; });
+  document.querySelectorAll('#dbChips [data-doc-theme]').forEach(b => { b.textContent = docThemeEff() === 'dark' ? '☀️ 문서 밝게' : '🌙 문서 어둡게'; });
   document.querySelectorAll('#dbChips [data-doc-land]').forEach(b => { b.textContent = docLand() ? '⟲ 가로 전체 화면 끄기' : '⟲ 가로 전체 화면'; });
 }
+// 밝게 ↔ 어둡게 둘만(사용자: "앱 따라는 왜 끼어 있나"). 한 번도 안 골랐으면 지금 보이는 쪽(앱이 어두우면 어둡게)에서 반대로
+const docThemeEff = () => { const t = docTheme(); return t !== 'auto' ? t : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); };
 function docThemeNext() {
-  const t = docTheme(), n = t === 'auto' ? 'dark' : t === 'dark' ? 'light' : 'auto';
+  const n = docThemeEff() === 'dark' ? 'light' : 'dark';
   ls.set('hearth_doc_theme', n); applyDocTheme();
-  toast(n === 'dark' ? '🌙 문서를 어둡게' : n === 'light' ? '☀️ 문서를 밝게' : '🌗 문서 밝기: 앱 화면 따라');
+  toast(n === 'dark' ? '🌙 문서를 어둡게' : '☀️ 문서를 밝게');
 }
 const docLand = () => ls.get('hearth_doc_land') === '1';
 function syncDocLand() {
