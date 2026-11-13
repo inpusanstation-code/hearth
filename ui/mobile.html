@@ -195,6 +195,9 @@
   #pdfPages .pg canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   #pdfPages .pg .n { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #999; font-size: .85rem; }
   #pdfPages.pinch { transform-origin: 0 0; }
+  #runBar { display: flex; align-items: center; gap: 10px; border: 1px solid color-mix(in srgb, var(--ac) 45%, var(--line)); background: color-mix(in srgb, var(--ac) 10%, var(--bg2)); border-radius: 14px; padding: 10px 12px; margin: 0 0 10px; }
+  #runBar .rb-t { flex: 1; min-width: 0; font-size: .84rem; line-height: 1.45; } #runBar .rb-t b { display: block; font-size: .9rem; } #runBar .rb-t span { color: var(--tx2); }
+  #runBar .btn { flex: none; }
   #htmlWrap { width: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; position: relative; }
   #htmlWrap.hidden { display: none; }
   #htmlFrame { width: 100%; height: 75vh; border: 0; background: #fff; display: block; transform-origin: 0 0; }
@@ -1405,6 +1408,8 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
       : kind === 'ebook' ? await ebookHtml(buf, extOf(relPath))
       : decodeText(buf);
     if (kind === 'html') {
+      // 스크립트로 움직이는 문서(발표 자료·시뮬레이션·차트): 이 상자에선 안전을 위해 스크립트를 막아 멈춘 모양 → 전체 화면 실행 단추
+      if (/<script\b/i.test(html) && folderUri) showRunBar(folderUri, relPath);
       const base = htmlBase(relPath, folderUri);
       // 원래 있던 <base>는 지우고 이 문서 자리를 기준으로. 링크는 상자 밖으로 열리지 않게 막혀 있다(sandbox)
       html = html.replace(/<base\b[^>]*>/gi, '');
@@ -1421,6 +1426,17 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
   htmlMode(asHtml, true);
 }
 window.addEventListener('resize', () => { if ($('htmlFrame')) htmlFit(); });
+function showRunBar(folderUri, relPath) {
+  const wrap = $('htmlWrap'); if (!wrap || $('runBar')) return;
+  const bar = document.createElement('div'); bar.id = 'runBar';
+  bar.innerHTML = `<div class="rb-t"><b>움직이는 문서예요</b><span>슬라이드·시뮬레이션·차트 같은 부분은 실행해야 보입니다. 아래는 멈춘 모양입니다.</span></div>
+    <button class="btn pri" id="runBtn">${ic('send').replace('i-send', 'i-chev-right')} 실행해서 보기</button>`;
+  wrap.parentNode.insertBefore(bar, wrap);
+  $('runBtn').onclick = () => {
+    if (!APP || !APP.runHtml) return toast('실행해서 보기는 새 앱(v1.11)에서 됩니다 — ⚙ 설정 → 📲 앱 업데이트', 4000);
+    APP.runHtml(folderUri, relPath.split('/').slice(1).join('/'));   // 경로 맨 앞(폴더 이름)은 뺀다 — 앱은 그 폴더 안 경로로 찾는다
+  };
+}
 function htmlMode(on, quiet) {
   if (!$('htmlFrame')) return;
   $('htmlWrap').classList.toggle('hidden', !on); $('htmlText').classList.toggle('hidden', on);
