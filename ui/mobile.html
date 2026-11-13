@@ -40,6 +40,9 @@
 
   #banner { padding: 8px 16px; font-size: .82rem; background: var(--bg2); border-bottom: 1px solid var(--line); color: var(--tx2); }
   #banner.bad { color: var(--bad); }
+  #updBar { padding: 8px 16px; font-size: .84rem; background: color-mix(in srgb, var(--ac) 14%, var(--bg2)); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
+  #updBar .t { flex: 1; min-width: 0; }
+  #updBar button { flex: none; padding: 5px 10px; font-size: .8rem; }
   .bar { height: 4px; background: var(--bg3); border-radius: 2px; overflow: hidden; margin-top: 5px; }
   .bar > i { display: block; height: 100%; background: var(--ac); width: 0; transition: width .4s; }
 
@@ -152,6 +155,7 @@
     <span class="dot" id="connDot" title="연결 상태"></span>
   </header>
   <div id="banner" class="hidden"></div>
+  <div id="updBar" class="hidden"></div>
 
   <main>
     <!-- 💬 묻기 -->
@@ -224,8 +228,25 @@
         <h3>📱 이 기기</h3>
         <div class="kv"><span>이름</span><span id="lkDev">—</span></div>
         <div class="kv"><span>연결한 때</span><span id="lkDevAt">—</span></div>
-        <div class="hint" style="margin-top:6px">대화·문서·색인은 모두 PC에 있습니다 — 휴대폰에서 물은 대화는 데스크톱 Hearth 💬 대화에도 그대로 보입니다. 이 화면을 홈 화면에 추가하면 앱처럼 열립니다(브라우저 메뉴 → 홈 화면에 추가).</div>
+        <div class="hint" style="margin-top:6px" id="lkHint">대화·문서·색인은 모두 PC에 있습니다 — 휴대폰에서 물은 대화는 데스크톱 Hearth 💬 대화에도 그대로 보입니다. 이 화면을 홈 화면에 추가하면 앱처럼 열립니다(브라우저 메뉴 → 홈 화면에 추가).</div>
         <div class="dact" style="margin:10px 0 0"><button class="btn dng" onclick="unpair()">연결 끊기</button></div>
+      </div>
+      <!-- 안드로이드 앱에서만: GitHub에서 업데이트 받기(android/…/UpdateManager.kt) -->
+      <div class="card hidden" id="appCard">
+        <h3>📲 앱 업데이트</h3>
+        <div class="kv"><span>앱</span><span id="apVer">—</span></div>
+        <div class="kv"><span>화면</span><span id="apUi">—</span></div>
+        <div class="kv"><span>마지막 확인</span><span id="apChk">—</span></div>
+        <div class="kv"><span>PC 주소</span><span id="apAddr">—</span></div>
+        <div class="hint" id="apMsg" style="margin-top:6px"></div>
+        <label class="l" for="ghToken">GitHub 토큰 (hearth 저장소 읽기 전용)</label>
+        <input class="field" id="ghToken" type="password" autocomplete="off" placeholder="github_pat_… (넣으면 저장, 이 휴대폰에만)" />
+        <div class="hint" style="margin-top:4px">GitHub → Settings → Developer settings → Fine-grained tokens → 저장소 hearth, 권한 Contents: Read-only. 화면은 새 버전이 올라오면 저절로 받고, 앱(APK)은 새 릴리스가 있으면 알려 줍니다.</div>
+        <div class="dact" style="margin:10px 0 0">
+          <button class="btn pri" onclick="appCheck()">🔔 지금 확인</button>
+          <button class="btn" onclick="APP && APP.changePc()">다른 PC 연결</button>
+          <button class="btn" onclick="if (confirm('받아 둔 화면을 지우고 앱에 든 화면으로 되돌릴까요?')) APP.resetUi()">화면 되돌리기</button>
+        </div>
       </div>
     </section>
   </main>
@@ -274,7 +295,12 @@
 // ===== 기본 =====
 const TOKEN_KEY = 'hearth_m_token', DEV_KEY = 'hearth_m_device', CHAT_KEY = 'hearth_m_chat', MODE_KEY = 'hearth_m_mode';
 const MEMO_FOLDER = '모바일 메모', UPLOAD_FOLDER = '모바일 업로드';
-const ls = {
+// 안드로이드 앱(android/)에서는 저장을 앱에 둔다 — PC 주소(origin)가 바뀌어도 연결·대화가 그대로 남게
+const APP = window.AndroidApp || null;
+const ls = APP ? {
+  get(k) { try { return APP.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { APP.setItem(k, v == null ? null : String(v)); } catch (e) {} },
+} : {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} },
 };
@@ -323,7 +349,10 @@ let status = null, wasOff = false;
 function setConn(s) {
   const d = $('connDot'); d.className = 'dot ' + s;
   d.title = { on: 'PC와 연결됨', off: 'PC에 닿지 않음', busy: 'PC가 색인하는 중' }[s] || '';
-  if (s === 'off') { wasOff = true; showBanner('⚠ PC에 닿지 않습니다 — PC의 Hearth가 켜져 있는지 확인하세요. 다시 닿으면 저절로 이어집니다.', true); }
+  if (s === 'off') {
+    wasOff = true; showBanner('⚠ PC에 닿지 않습니다 — PC의 Hearth가 켜져 있는지 확인하세요. 다시 닿으면 저절로 이어집니다.', true);
+    if (APP) APP.reconnect();   // 앱: 기억한 다른 주소(같은 Wi-Fi ↔ Tailscale)로 찾아가 본다
+  }
 }
 function showBanner(html, bad) { const b = $('banner'); b.innerHTML = html; b.className = bad ? 'bad' : ''; }
 function hideBanner() { $('banner').className = 'hidden'; }
@@ -376,6 +405,7 @@ async function doPair() {
   try {
     const r = await api('/api/mobile/pair', { method: 'POST', json: { code, name: $('pairName').value } });
     token = r.token; ls.set(TOKEN_KEY, token); ls.set(DEV_KEY, JSON.stringify(r.device));
+    if (APP) APP.pcPaired(JSON.stringify({ port: r.port, addresses: r.addresses || [] }));   // 앱이 PC의 다른 주소도 기억
     $('pairView').classList.add('hidden'); $('pairCode').value = '';
     history.replaceState(null, '', location.pathname);
     toast('✅ PC와 연결되었습니다');
@@ -695,6 +725,13 @@ async function openDoc(path, back) {
   }
 }
 function closeDoc() { history.back(); }
+// 안드로이드 뒤로 가기: 문서 보기를 닫고, 다른 탭이면 묻기로. 처리했으면 true(아니면 앱을 뒤로 보낸다)
+window.hearthBack = function () {
+  if (!$('pairView').classList.contains('hidden')) return false;
+  if (!$('docView').classList.contains('hidden')) { closeDoc(); return true; }
+  if (tab !== 'ask') { showTab('ask'); return true; }
+  return false;
+};
 window.addEventListener('popstate', () => {
   docStack.pop();
   if (docStack.length) openDoc(docStack[docStack.length - 1], true);
@@ -754,7 +791,57 @@ async function uploadFiles() {
 }
 
 // ===== 🔗 연결 =====
+// ===== 📲 앱 업데이트 (안드로이드 앱에서만) =====
+let updInfo = {};
+function fmtTime(ms) { if (!ms) return '아직'; const d = new Date(ms); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+function renderApp() {
+  if (!APP) return;
+  let a = {}; try { a = JSON.parse(APP.appInfo()); } catch (e) { return; }
+  $('appCard').classList.remove('hidden');
+  $('lkHint').textContent = '대화·문서·색인은 모두 PC에 있습니다 — 휴대폰에서 물은 대화는 데스크톱 Hearth 💬 대화에도 그대로 보입니다. PC 주소가 바뀌어도(집 Wi-Fi ↔ 밖에서 Tailscale) 앱이 기억한 주소로 찾아갑니다.';
+  $('apVer').textContent = `v${a.version}` + (updInfo.apk && updInfo.apk.available ? ` → v${updInfo.apk.latest} 있음` : '');
+  $('apUi').textContent = `${a.uiSha || '—'} · ${a.uiSource === 'github' ? 'GitHub에서 받음' : 'APK에 든 것'}`;
+  $('apChk').textContent = fmtTime(a.lastCheck);
+  $('apAddr').textContent = (a.addresses || []).join(' · ') || '—';
+  $('ghToken').placeholder = a.tokenSet ? '저장됨 — 바꾸려면 새 토큰을 넣으세요' : 'github_pat_… (넣으면 저장, 이 휴대폰에만)';
+}
+function appCheck() {
+  if (!APP) return;
+  const t = $('ghToken').value.trim();
+  if (t) { APP.setGithubToken(t); $('ghToken').value = ''; }
+  $('apMsg').textContent = '⏳ GitHub에서 확인하는 중…';
+  APP.checkUpdate();
+}
+if (APP) $('ghToken').addEventListener('change', () => { const t = $('ghToken').value.trim(); if (t) { APP.setGithubToken(t); $('ghToken').value = ''; toast('🔑 토큰을 저장했습니다'); renderApp(); } });
+function showUpd(html) { const b = $('updBar'); b.innerHTML = html; b.className = ''; }
+// 앱(UpdateManager)이 확인 결과·APK 받기 진행을 알려 준다
+window.hearthUpdate = function (info) {
+  if (info.apkState) {
+    if (info.apkState === 'downloading') showUpd(`<span class="t">⬇ 새 앱 받는 중 ${info.percent}%</span>`);
+    else if (info.apkState === 'installing') showUpd('<span class="t">📦 설치 화면을 엽니다 — [업데이트]를 누르세요</span>');
+    else if (info.apkState === 'permission') showUpd('<span class="t">이 앱이 앱을 설치할 수 있게 허용한 뒤 다시 누르세요</span><button class="btn pri" onclick="APP.installApk()">다시</button>');
+    else if (info.apkState === 'error') showUpd(`<span class="t">⚠ ${esc(info.error)}</span><button class="btn" onclick="APP.installApk()">다시</button>`);
+    return;
+  }
+  updInfo = { ...updInfo, ...info };
+  const msgs = [];
+  if (info.error) msgs.push('⚠ ' + info.error);
+  if (info.ui && info.ui.updated) {
+    showUpd(`<span class="t">🔔 화면 새 버전을 받았습니다 — ${esc(info.ui.msg || '')}</span><button class="btn pri" onclick="${active ? "toast('답이 끝난 뒤 적용하세요')" : 'APP.applyUi()'}">지금 적용</button>`);
+    msgs.push('화면: 새 버전을 받았습니다(다음에 열 때 적용, 지금 적용도 가능)');
+  } else if (info.ui) msgs.push(`화면: 최신 (${info.ui.latest || '—'})`);
+  if (info.apk && info.apk.available) {
+    showUpd(`<span class="t">🔔 새 앱 v${esc(info.apk.latest)} — 받아서 설치할까요?</span><button class="btn pri" onclick="APP.installApk()">설치</button><button class="btn" onclick="$('updBar').className='hidden'">나중에</button>`);
+    msgs.push(`앱: v${info.apk.latest} 있음` + (info.apk.notes ? ' · ' + info.apk.notes.split('\n')[0] : ''));
+  } else if (info.apk) msgs.push(`앱: 최신 (v${info.apk.current})`);
+  $('apMsg').textContent = msgs.join(' · ');
+  if (info.manual && !info.error && !(info.ui && info.ui.updated) && !(info.apk && info.apk.available)) toast('✅ 최신입니다');
+  if (info.manual && info.error) toast('⚠ ' + info.error, 4000);
+  renderApp();
+};
+
 function renderLink() {
+  renderApp();
   $('lkAddr').textContent = location.host;
   let dev = {}; try { dev = JSON.parse(ls.get(DEV_KEY) || '{}'); } catch (e) {}
   $('lkDev').textContent = dev.name || '—'; $('lkDevAt').textContent = dev.created || '—';

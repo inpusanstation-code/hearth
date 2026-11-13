@@ -360,9 +360,13 @@ def mobile_ping():
 
 
 @app.post("/api/mobile/pair")
-def mobile_pair(req: MobilePairRequest):
+def mobile_pair(req: MobilePairRequest, request: Request):
     try:
-        return {"ok": True, **mobile_link.pair(req.code, req.name)}
+        r = mobile_link.pair(req.code, req.name)
+        # 안드로이드 앱은 이 PC의 다른 주소(같은 Wi-Fi·Tailscale)도 기억해 두었다가, 하나가 안 닿으면 다른 주소로 찾아간다
+        r["port"] = request.url.port or 80
+        r["addresses"] = [a["ip"] for a in mobile_link.local_addresses()]
+        return {"ok": True, **r}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

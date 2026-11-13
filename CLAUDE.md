@@ -210,6 +210,23 @@
   휴대폰에서 만든 대화가 데스크톱 /api/chats에 보임, Pixel 7 화면(Playwright)에서 QR 주소(#pair=)로 열어 바로 연결.
 - 남은 것: HTTP라 휴대폰에서 '앱 설치'(서비스 워커)는 안 되고 홈 화면 바로가기만 된다 — 필요하면 `tailscale serve`로 HTTPS. 휴대폰이 PC 없이 혼자 찾는 건(`portable_index.py` 색인 파일) 아직 안 만듦.
 
+## 📲 안드로이드 앱 (`android/`, 2026-11-13, 사용자: "APK로, fivewaysmobile처럼 깃에서 업데이트")
+- 파이썬 없는 **WebView 껍데기**(Kotlin, 약 2MB, `com.hearth.app`, minSdk 26). 색인·대화·AI는 PC — 앱은 PC 주소의 `/m`을 연다.
+  단 `/m` 한 장(mobile.html)은 `shouldInterceptRequest`로 **앱이 가진 판**(GitHub에서 받은 최신 `files/ui/mobile.html`, 없으면 APK에 든 것)으로 바꿔 보여 준다 → 화면 업데이트는 PC가 아니라 GitHub에서.
+  API는 같은 주소라 그대로 PC로(CORS 안 엶). 새 APK를 깔면(versionCode가 바뀌면) 받아 둔 화면은 버린다.
+- **업데이트**(`UpdateManager.kt`, Five Ways 🔔와 같은 생각): 저장소 `main`의 `ui/mobile.html`을 마지막으로 바꾼 커밋(`commits?path=`)이 바뀌면 내용을 받아(`contents …` raw) 바로 바꿔 둔다
+  → 화면에 "🔔 화면 새 버전 [지금 적용]". 앱은 릴리스 태그 `android-vX.Y`의 `.apk` 자산이 versionName보다 높으면 "🔔 새 앱 [설치]" → 받아서(넘김은 토큰 없이 따라감) FileProvider로 설치 화면.
+  확인은 화면을 열 때·앱으로 돌아올 때, 30분에 한 번. 비공개 저장소라 **GitHub 토큰**(hearth Contents 읽기 전용)을 앱 '연결' 탭에 넣는다(앱 저장소에만).
+  → **휴대폰 화면만 고쳤으면 main에 올리기만 하면 된다.** 앱(android/)을 고쳤으면 versionCode·versionName을 올리고 `android\build_apk.bat` → 릴리스 `android-vX.Y`에 `Hearth.apk`.
+- 서명 열쇠: `%USERPROFILE%\.hearth\`(keystore.properties + hearth.keystore, storeFile은 그 폴더 기준). 저장소에 넣지 않는다. 다른 열쇠로 서명하면 덮어 깔 수 없다(지웠다 다시 깔고 다시 연결).
+- **PC 주소 여러 개**: 짝지을 때 서버가 `/api/mobile/pair` 답에 `port`·`addresses`(PC의 같은 Wi-Fi·Tailscale IP)를 주면 화면이 `AndroidApp.pcPaired`로 앱에 넘긴다.
+  앱은 켤 때 기억한 주소에 `/api/mobile/ping`을 해 닿는 곳을 열고, 화면이 PC에 닿지 않으면 `AndroidApp.reconnect()`로 다른 주소를 찾는다. 하나도 안 닿으면 앱이 그린 "PC에 닿지 않습니다 [다시 시도]".
+- 화면 저장(토큰·기기·지금 대화·메모 초안)은 앱 안(`AndroidApp.getItem/setItem`) — 브라우저 저장소는 주소(origin)마다 따로라 주소가 바뀌면 연결이 사라졌다.
+- 처음 연결: 앱이 그린 화면의 [📷 QR 찍어 연결](zxing-android-embedded) → QR의 `http://IP:8766/m#pair=코드`로 가서 바로 짝짓기. 또는 주소를 넣고 다음 화면에서 코드.
+- 그 밖: 뒤로 가기 = `window.hearthBack`(문서 보기 닫기 → 묻기 탭 → 앱 뒤로), 파일 보내기는 휴대폰 파일 고르기, 원본 PDF·바깥 링크는 휴대폰 브라우저로.
+- 시험: 이 컨테이너에서 빌드(SDK 35, AGP 8.7.3, Gradle 8.14)·서명 확인. 에뮬레이터는 못 돌려(KVM 없음) 화면 쪽은 가짜 `AndroidApp`으로(Playwright) 짝짓기→앱 저장·`pcPaired`(port·addresses)·업데이트 띠·설치 버튼·뒤로 가기 확인.
+  GitHub API 주소는 gh로 확인. **실제 휴대폰 시험은 아직** — QR 찍기·APK 설치·업데이트 받기는 휴대폰에서 처음 확인한다.
+
 ## 대화 세션 (2026-10-27)
 - `chat_store.py`: `data/chats/<id>.json` 하나가 대화 하나. localStorage에 두지 않는다(포트가 바뀌면 브라우저 저장소가 바뀐다).
 - `/api/chat/stream`에 `chat_id`를 주면 서버가 끝날 때(멈춤·끊김 포함) 질문·답·출처를 저장하고, 이어 묻기 history도 저장된 대화에서 다시 조립한다.
