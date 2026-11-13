@@ -228,6 +228,9 @@
   #vmDone { font-size: .84rem; color: var(--tx2); margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .fsrow { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
   .fsrow input { flex: 1; accent-color: var(--ac); }
+  .bk-sw { flex: none; display: inline-flex; align-items: center; gap: 6px; border: 1.5px solid var(--line); border-radius: 999px; padding: 4px 11px 4px 6px; font-size: .76rem; }
+  .bk-sw b { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+  .bk-sw.on { border-color: var(--ac); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac) 30%, transparent); }
   .picker { display: flex; align-items: center; gap: 8px; text-align: left; }
   .picker #lcModelName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #modelSheet { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; }
@@ -1300,6 +1303,7 @@ async function openDoc(path, back) {
       ${isHtml ? `<div class="filters" style="margin-bottom:8px"><button class="seg on" id="hvHtml" onclick="htmlMode(true)">${richKind === 'docx' ? '📄 문서 모양' : richKind === 'ebook' ? '📖 책 모양' : '🌐 HTML로 보기'}</button><button class="seg" id="hvText" onclick="htmlMode(false)">📝 글만</button>
           ${richKind === 'ebook' ? `<span style="width:8px;flex:none"></span><button class="seg" data-bfs onclick="bookFont(-1)" aria-label="글자 작게">가−</button><span class="seg" data-bfs id="bfsVal" style="pointer-events:none">${bookFs()}</span><button class="seg" data-bfs onclick="bookFont(1)" aria-label="글자 크게">가+</button>` : ''}
           ${richKind === 'html' ? `<span style="width:8px;flex:none"></span><button class="seg" data-fit="fit" onclick="setHtmlFit('fit')">↔ 맞춤</button><button class="seg" data-fit="read" onclick="setHtmlFit('read')">📖 읽기</button><button class="seg" data-fit="orig" onclick="setHtmlFit('orig')">원래 크기</button>` : ''}</div>
+        ${richKind === 'ebook' ? `<div class="filters bk-themes" data-bfs style="margin:-2px 0 8px">${BOOK_THEMES.map(t => `<button class="bk-sw" data-bk-theme="${t.id}" onclick="setBookTheme('${t.id}')" title="${esc(t.name)}" style="background:${t.bg};color:${t.fg}"><b>가</b><span>${esc(t.name)}</span></button>`).join('')}</div>` : ''}
         <div id="htmlWrap"><iframe id="htmlFrame" sandbox="allow-same-origin" referrerpolicy="no-referrer" title="HTML 문서"></iframe></div>
         <div id="htmlText" class="hidden">${body}</div>` : body}
       ${big ? `<p class="hint">… 문서가 길어 앞부분만 보여 줍니다. 전체는 ${LOCAL ? '원본 열기로' : 'PC에서'} 보세요.</p>` : ''}
@@ -1358,6 +1362,25 @@ function htmlFit() {
   }
 }
 // 📚 전자책 글자 크기(책 모양 보기에서만, 12~26px, 기억 hearth_book_fs) — 앱 전체 글자 크기와 따로
+// 📚 읽기 색(전자책 앱들처럼 눈이 덜 피로한 배경·글자 짝) — 기억 hearth_book_theme
+const BOOK_THEMES = [
+  { id: 'white', name: '흰 종이', bg: '#ffffff', fg: '#222222', ac: '#6d4aff' },
+  { id: 'sepia', name: '세피아', bg: '#f4ecd8', fg: '#5b4636', ac: '#9a6b3c' },
+  { id: 'green', name: '연두', bg: '#cee8cc', fg: '#26331f', ac: '#3f7a3a' },
+  { id: 'gray', name: '회색 밤', bg: '#2b2c30', fg: '#c9c6bd', ac: '#b9a8ff', img: 'brightness(.85)' },
+  { id: 'black', name: '검정', bg: '#000000', fg: '#a8a39a', ac: '#9d8cff', img: 'brightness(.75)' },
+];
+const bookTheme = () => BOOK_THEMES.find(t => t.id === ls.get('hearth_book_theme')) || BOOK_THEMES[0];
+function applyBookTheme() {
+  const fr = $('htmlFrame'), t = bookTheme(); if (!fr || showHtml.kind !== 'ebook') return;
+  try {
+    const st = fr.contentDocument.documentElement.style;
+    st.setProperty('--bk-bg', t.bg); st.setProperty('--bk-fg', t.fg); st.setProperty('--bk-ac', t.ac); st.setProperty('--bk-img', t.img || 'none');
+  } catch (e) {}
+  const w = $('htmlWrap'); if (w) { w.style.background = t.bg; w.style.borderColor = t.bg === '#ffffff' ? '' : t.bg; }
+  document.querySelectorAll('[data-bk-theme]').forEach(b => b.classList.toggle('on', b.dataset.bkTheme === t.id));
+}
+function setBookTheme(id) { ls.set('hearth_book_theme', id); applyBookTheme(); }
 function bookFs() { const v = parseInt(ls.get('hearth_book_fs') || '15', 10); return Math.max(12, Math.min(26, v || 15)); }
 function applyBookFs() {
   const fr = $('htmlFrame'); if (!fr || showHtml.kind !== 'ebook') return;
@@ -1389,7 +1412,7 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
       html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + head) : head + html;
     }
     fr.onload = () => {
-      if (kind === 'ebook') applyBookFs();
+      if (kind === 'ebook') { applyBookFs(); applyBookTheme(); }
       htmlFit(); setTimeout(htmlFit, 400); setTimeout(htmlFit, 1500); setTimeout(htmlFit, 4000);   // CSS·그림이 늦게 오면 다시 잰다
       try { fr.contentDocument.querySelectorAll('img').forEach(im => im.addEventListener('load', () => htmlFit())); } catch (e) {}
     };
@@ -2332,10 +2355,12 @@ async function ebookText(buf, ext) {
   return (b.title ? `# ${b.title}\n\n` : '') + htmlToMd(body);
 }
 // 보기용 책 모양 HTML
-const BOOK_CSS = `<style>body{font:var(--bfs,15px)/1.8 'Pretendard Variable',-apple-system,"Apple SD Gothic Neo","Noto Serif KR",serif;color:#222;padding:18px 20px;word-break:keep-all;max-width:44em;margin:auto}
+const BOOK_CSS = `<style>html,body{background:var(--bk-bg,#fff);color:var(--bk-fg,#222)}
+body{font:var(--bfs,15px)/1.8 'Pretendard Variable',-apple-system,"Apple SD Gothic Neo","Noto Serif KR",serif;padding:18px 20px;word-break:keep-all;max-width:44em;margin:auto;transition:background .2s,color .2s}
 h1{font-size:1.5em;margin:.4em 0}h2{font-size:1.25em;margin:1.4em 0 .5em}h3{font-size:1.08em}p{margin:.6em 0;text-align:start}img,svg{max-width:100%;height:auto;display:block;margin:.8em auto}
-.ch{border-top:1px solid #e3e3ea;margin-top:2em;padding-top:1em}.bk-title{font-size:1.6em;font-weight:800;margin:.2em 0}.bk-author{color:#777;margin-bottom:1.4em}
-blockquote{margin:.8em 0;padding:.2em 1em;border-left:3px solid #c8c0ff;color:#555}hr.pb{border:0;height:1.4em}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}a{color:#6d4aff}</style>`;
+.ch{border-top:1px solid color-mix(in srgb,currentColor 15%,transparent);margin-top:2em;padding-top:1em}.bk-title{font-size:1.6em;font-weight:800;margin:.2em 0}.bk-author{opacity:.6;margin-bottom:1.4em}
+blockquote{margin:.8em 0;padding:.2em 1em;border-left:3px solid var(--bk-ac,#c8c0ff);opacity:.85}hr.pb{border:0;height:1.4em}table{border-collapse:collapse}td,th{border:1px solid color-mix(in srgb,currentColor 25%,transparent);padding:4px 8px}a{color:var(--bk-ac,#6d4aff)}
+img{filter:var(--bk-img,none)}</style>`;
 async function ebookHtml(buf, ext) {
   if (ext === 'epub') {
     const b = await epubChapters(buf, true);
