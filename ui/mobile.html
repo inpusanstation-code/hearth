@@ -1765,15 +1765,49 @@ const MIME_EXT = { 'application/pdf': 'pdf', 'text/markdown': 'md', 'text/x-mark
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
   'application/vnd.ms-excel': 'xls', 'application/epub+zip': 'epub', 'application/x-hwp': 'hwp', 'application/haansofthwp': 'hwp', 'application/vnd.hancom.hwp': 'hwp',
   'application/vnd.hancom.hwpx': 'hwpx', 'application/x-fictionbook+xml': 'fb2', 'application/x-mobipocket-ebook': 'mobi', 'application/json': 'json', 'text/x-python': 'py' };
+// 파일 서명으로 형식 알아보기: PDF %PDF / OLE(D0CF11E0) = HWP(FileHeader 'HWP Document')·XLS / ZIP = HWPX·DOCX·XLSX·EPUB(안의 파일 이름)
+async function sniffKind(url) {
+  try {
+    const buf = new Uint8Array(await (await fetch(url)).arrayBuffer());
+    const head = String.fromCharCode(...buf.slice(0, 8));
+    if (head.startsWith('%PDF')) return 'pdf';
+    if (buf[0] === 0xD0 && buf[1] === 0xCF && buf[2] === 0x11 && buf[3] === 0xE0) {
+      await loadScript('/lib/xlsx.full.min.js');
+      const cfb = XLSX.CFB.read(buf, { type: 'array' });
+      const fh = XLSX.CFB.find(cfb, 'FileHeader');
+      if (fh && String.fromCharCode(...fh.content.slice(0, 17)) === 'HWP Document File') return 'hwp';
+      if (XLSX.CFB.find(cfb, 'Workbook') || XLSX.CFB.find(cfb, 'Book')) return 'xls';
+      return '';
+    }
+    if (head.startsWith('PK')) {
+      await loadScript('/lib/xlsx.full.min.js');
+      const names = XLSX.CFB.read(buf, { type: 'array' }).FullPaths.join('\n');
+      if (/Contents\/section\d+\.xml/i.test(names)) return 'hwpx';
+      if (/word\/document\.xml/i.test(names)) return 'docx';
+      if (/xl\/workbook\.xml/i.test(names)) return 'xlsx';
+      if (/META-INF\/container\.xml/i.test(names)) return 'epub';
+      return '';
+    }
+    const txt = new TextDecoder('utf-8', { fatal: false }).decode(buf.slice(0, 2000));
+    if (/^\s*<(!doctype html|html)/i.test(txt)) return 'html';
+    if (!/[\x00-\x08\x0E-\x1F]/.test(txt)) return 'txt';   // 글자만 있으면 글 문서
+  } catch (e) {}
+  return '';
+}
 window.hearthOpenPending = async () => {
   const j = APP && APP.takeOpen ? APP.takeOpen() : '';
   if (!j) return;
   let info; try { info = JSON.parse(j); } catch (e) { return; }
   OPENED.backToPc = !!info.fromPc;
   let name = info.name || '받은 문서', ext = extOf(name);
+  // 카톡 등은 이름에 확장자가 없거나 형식을 '일반 파일'(octet-stream)로 넘긴다 → 파일 첫 부분(서명)으로 알아본다
+  if (!EXT_LABEL[ext] || ['hwp', 'hwpx', 'pdf', 'docx', 'xlsx', 'epub'].includes(ext)) {
+    const sniff = await sniffKind('/file?u=' + encodeURIComponent('opened:' + info.id));
+    if (sniff && sniff !== ext) { ext = sniff; if (extOf(name) !== sniff) name = name.replace(/\.[^.\/]{1,5}$/, '') + '.' + sniff; }
+  }
   if (!EXT_LABEL[ext] && MIME_EXT[info.mime]) { ext = MIME_EXT[info.mime]; name += '.' + ext; }
   else if (!EXT_LABEL[ext] && (info.mime || '').startsWith('text/')) { ext = 'txt'; name += '.txt'; }
-  if (!EXT_LABEL[ext]) return showBanner(`⚠ Hearth가 읽지 못하는 형식입니다: ${esc(info.name || '')} (${esc(info.mime || '')})`, true);
+  if (!EXT_LABEL[ext]) return showBanner(`⚠ Hearth가 알아보지 못한 형식입니다 — 받은 이름 "${esc(info.name || '')}" · 형식 "${esc(info.mime || '없음')}" · ${(info.size || 0).toLocaleString()}바이트`, true);
   const f = { path: '📥 받은 문서/' + name, uri: 'opened:' + info.id, folder: '', size: info.size || 0, mtime: Date.now(), ext };
   $('docView').classList.remove('hidden');
   $('docTitle').textContent = name;
@@ -3192,7 +3226,7 @@ async function syncNow() {
 // (multilingual-e5-small, 데스크톱 local_ko와 같은 모델, transformers.js) → 찾은 조각으로 AI(휴대폰에 넣은 키)가 답한다.
 // 저장은 IndexedDB(files·texts·chunks·chats). 화면 쪽은 PC 모드와 같은 코드를 쓰고, api()가 여기(localApi)로 온다.
 const EXTRACT_VER = 1;          // 글 뽑기·조각 나누기 방식을 바꾸면 올린다(모든 문서를 다시 읽는다)
-const EXTRACT_VERS = { docx: 2, html: 2, htm: 2 };   // 형식별 판: 그 형식만 다시 읽는다(DOCX 표·그림, HTML 구조 — 2026-11-13)
+const EXTRACT_VERS = { docx: 2, html: 2, htm: 2, hwp: 2, hwpx: 2 };   // hwp·hwpx 2: 특수 빈칸·표 안 글 두 번(2026-11-13)   // 형식별 판: 그 형식만 다시 읽는다(DOCX 표·그림, HTML 구조 — 2026-11-13)
 const extractVer = ext => EXTRACT_VERS[ext] || EXTRACT_VER;
 const CHUNK_TARGET = 380, CHUNK_MAX = 520;   // 글자 수(한국어 약 256토큰 안)
 const E5_MODEL = 'Xenova/multilingual-e5-small';
@@ -3408,7 +3442,10 @@ async function hwpText(buf) {
   await loadScript('/lib/xlsx.full.min.js');
   const cfb = XLSX.CFB.read(new Uint8Array(buf), { type: 'array' });
   const header = XLSX.CFB.find(cfb, 'FileHeader');
-  const compressed = header ? (header.content[36] & 1) === 1 : true;
+  const props = header ? header.content[36] : 1;
+  const compressed = (props & 1) === 1;
+  if (props & 2) throw new Error('암호가 걸린 한글 문서라 글을 읽을 수 없습니다');
+  if (props & 4) throw new Error('배포용(읽기 전용) 한글 문서라 글이 암호화돼 있어 읽을 수 없습니다 — 한글 앱에서 열어 주세요');
   const secs = cfb.FullPaths.map((p, i) => [p, cfb.FileIndex[i]]).filter(([p]) => /BodyText\/Section\d+$/i.test(p))
     .sort((a, b) => +a[0].match(/(\d+)$/)[1] - +b[0].match(/(\d+)$/)[1]);
   const paras = [];
@@ -3429,6 +3466,8 @@ async function hwpText(buf) {
           if (c < 32) {
             if (c === 9) s += '\t';
             else if (c === 10) s += '\n';
+            else if (c === 24) s += '-';             // 하이픈
+            else if (c === 30 || c === 31) s += ' ';  // 묶음 빈칸·고정 폭 빈칸
             if (EXT.has(c)) i += 14;   // 확장·인라인 조종 문자는 8글자(16바이트) 차지
           } else s += String.fromCharCode(c);
         }
@@ -3450,7 +3489,8 @@ async function hwpxText(buf) {
     const xml = new TextDecoder().decode(new Uint8Array(ent.content));
     const doc = new DOMParser().parseFromString(xml, 'application/xml');
     for (const p of doc.getElementsByTagNameNS('*', 'p')) {
-      const t = [...p.getElementsByTagNameNS('*', 't')].map(x => x.textContent).join('');
+      const own = x => { for (let a = x.parentNode; a; a = a.parentNode) if (a.localName === 'p') return a === p; return false; };
+      const t = [...p.getElementsByTagNameNS('*', 't')].filter(own).map(x => x.textContent).join('');
       if (t.trim()) out.push(t.trim());
     }
   }
