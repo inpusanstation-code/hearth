@@ -507,8 +507,9 @@
     <div class="tb-note hidden" id="tbNote" onclick="tapComment()"></div>
     <div class="tb-row"><input id="tbIn" placeholder="이 부분에 대해 묻기…" enterkeyhint="send" autocomplete="off"><button class="tb-send" onclick="tapAsk('ask')" aria-label="묻기">➤</button></div>
     <div class="tb-chips">
-      <button onclick="tapAsk('explain')">💡 쉽게 설명</button><button onclick="tapAsk('summary')">📝 요약</button><button id="tbTrans" onclick="tapAsk('trans')">🌐 번역</button>
-      <button onclick="tapRelated()">🔎 관련 자료</button><button id="tbMark" onclick="tapBookmark()">🔖 북마크</button><button id="tbCmt" onclick="tapComment()">💬 주석</button><button onclick="tapWiden()">＋ 넓히기</button><button onclick="tapCopy()">📋 복사</button><button onclick="tapMemo()">✏️ 메모에</button>
+      <button onclick="tapCopy()">📋 복사</button><button onclick="tapShare()">📤 공유</button><button onclick="tapWeb()">🌍 웹 검색</button><button onclick="tapFindIn()">🔎 문서에서 찾기</button>
+      <button id="tbMean" onclick="tapAsk('mean')">📖 뜻</button><button onclick="tapAsk('explain')">💡 쉽게 설명</button><button onclick="tapAsk('summary')">📝 요약</button><button id="tbTrans" onclick="tapAsk('trans')">🌐 번역</button>
+      <button onclick="tapRelated()">🔗 관련 자료</button><button id="tbMark" onclick="tapBookmark()">🔖 북마크</button><button id="tbCmt" onclick="tapComment()">💬 주석</button><button onclick="tapWiden()">＋ 넓히기</button><button onclick="tapMemo()">✏️ 메모에</button>
     </div>
   </div>
   <div id="findBar" class="hidden"><input id="fbIn" placeholder="이 문서에서 찾기" enterkeyhint="search" autocomplete="off"><span id="fbCnt"></span>
@@ -614,7 +615,7 @@ const EMOJI_ICON = { '💬': 'chat', '🗂️': 'chats', '🗂': 'chats', '📄'
   '🔎': 'search', '🔍': 'search', '📁': 'folder', '📂': 'folder', '🕘': 'clock', '📌': 'pin', '📤': 'share', '📱': 'phone', '📋': 'copy', '🗑️': 'trash', '🗑': 'trash',
   '🎤': 'mic', '🎙️': 'mic', '🎙': 'mic', '✨': 'sparkles', '📖': 'book', '↔': 'fit', '🌐': 'globe', '📝': 'text', '🧠': 'brain', '🤖': 'bot', '💻': 'monitor',
   '🖥️': 'monitor', '🖥': 'monitor', '📲': 'download', '🏠': 'home', '⬇': 'download', '🔄': 'refresh', '🔑': 'key', '📷': 'scan', '✅': 'check', '⚠️': 'alert', '⚠': 'alert',
-  '⏳': 'clock', '🧩': 'sparkles', '📎': 'link', '📦': 'folder', '💾': 'check', '↩': 'undo', '🔥': 'flame', '📊': 'table', '⏹': 'stop', '👆': 'pin' };
+  '⏳': 'clock', '🧩': 'sparkles', '📎': 'link', '📦': 'folder', '💾': 'check', '↩': 'undo', '🔥': 'flame', '📊': 'table', '⏹': 'stop', '👆': 'pin', '🌍': 'ext' };
 const EMOJI_RE = new RegExp('(' + Object.keys(EMOJI_ICON).sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')️?', 'g');
 const NO_IC = '.md, .q, #vmText, textarea, input, iframe, svg, script, style, .no-ic';
 function iconize(root) {
@@ -1685,6 +1686,7 @@ const TAP_SYSTEM = '당신은 문서를 읽는 사람을 돕는 도우미입니�
 const TAP_ACTS = {
   explain: { label: '💡 쉽게 설명', q: '고른 부분을 쉬운 말로 풀어 설명해 주세요. 어려운 낱말·개념이 있으면 짧게 뜻도 알려 주세요.' },
   summary: { label: '📝 요약', q: '고른 부분을 핵심만 3줄 이내로 요약해 주세요.' },
+  mean: { label: '📖 뜻', q: '고른 낱말(또는 짧은 구절)의 뜻을 알려 주세요: ① 사전식 뜻 ② 이 문서의 맥락에서의 뜻 ③ 짧은 예문 하나. 외국어면 발음·품사도.' },
   trans: { label: '🌐 번역', q: '' },
 };
 function tapTitle() { return !$('pdfView').classList.contains('hidden') ? $('pdfTitle').textContent : ($('docBody').dataset.title || ''); }
@@ -1709,6 +1711,7 @@ function tapShow(sel, rect) {
   $('tbQuote').textContent = t.length > 140 ? t.slice(0, 140) + '…' : t;
   $('tbInfo').textContent = `${sel.where ? sel.where + ' · ' : ''}${t.length}자`;
   $('tbTrans').textContent = isKo(t) ? '🌐 영어로' : '🌐 한국어로';
+  $('tbMean').classList.toggle('hidden', t.length > 40);   // 낱말·짧은 구절일 때만
   $('tbIn').value = '';
   tapMarkState(sel);
   b.classList.remove('hidden', 'dock');
@@ -2170,6 +2173,34 @@ async function findGo(i) {
   let t = 0;
   $('fbIn').addEventListener('input', () => { clearTimeout(t); t = setTimeout(findRun, 280); });
   $('fbIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (FIND.q !== $('fbIn').value.trim()) findRun(); else findGo(FIND.i + (e.shiftKey ? -1 : 1)); } if (e.key === 'Escape') findClose(); });
+})();
+
+
+// --- 안드로이드 복사·공유 막대 대신(v1.13 앱은 문서 보기에서 그 막대를 감춘다): 공유·웹 검색·문서에서 찾기 ---
+function selClear() { try { getSelection().removeAllRanges(); } catch (e) {} try { const f = $('htmlFrame'); f && f.contentDocument && f.contentDocument.getSelection().removeAllRanges(); } catch (e) {} }
+function tapShare() {
+  const s = TAP.sel; if (!s) return;
+  const t = s.text.trim() + `\n\n— ${tapTitle()}${s.where ? ' ' + s.where : ''}`;
+  if (APP && APP.shareText) APP.shareText(t, tapTitle()); else if (navigator.share) navigator.share({ text: t }).catch(() => {}); else copyText(t);
+}
+function tapWeb() {
+  const s = TAP.sel; if (!s) return;
+  const u = 'https://www.google.com/search?q=' + encodeURIComponent(s.text.replace(/\s+/g, ' ').trim().slice(0, 200));
+  if (APP && APP.openExternal) APP.openExternal(u); else window.open(u, '_blank', 'noopener');
+}
+function tapFindIn() { const s = TAP.sel; if (!s) return; FIND.q = s.text.replace(/\s+/g, ' ').trim().slice(0, 60); selClear(); findOpen(); }
+// 문서 보기(글·PDF)에서는 안드로이드 막대를 끄고, 입력칸에 들어가 있으면(붙여넣기) 켠다
+function syncSelMenu() {
+  if (!APP || !APP.selMenu) return;
+  const docOpen = !$('docView').classList.contains('hidden') || !$('pdfView').classList.contains('hidden');
+  const a = document.activeElement, editing = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable);
+  const on = !(docOpen && !editing);
+  if (syncSelMenu.last !== on) { syncSelMenu.last = on; try { APP.selMenu(on); } catch (e) {} }
+}
+(() => {
+  const mo = new MutationObserver(syncSelMenu);
+  mo.observe($('docView'), { attributes: true, attributeFilter: ['class'] }); mo.observe($('pdfView'), { attributes: true, attributeFilter: ['class'] });
+  document.addEventListener('focusin', syncSelMenu); document.addEventListener('focusout', () => setTimeout(syncSelMenu, 0));
 })();
 
 // ===== 🔖 북마크·주석(사용자 요청): 고른 문단에 북마크/주석을 달고, 나중에 그 자리로 바로 =====
