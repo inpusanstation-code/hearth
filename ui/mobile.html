@@ -1983,10 +1983,9 @@ function tapToChat() {
   const onScroll = () => {
     if (Date.now() - (TAP.shownAt || 0) < 400) return;
     if (TAP.sel && !$('tapBox').classList.contains('dock')) tapClose();
-    if (!$('docBox').classList.contains('hidden') && !$('docBox').classList.contains('dock')) docClose();
+    if (!$('docBox').classList.contains('hidden') && document.activeElement !== $('dbIn')) docClose();
   };
   document.addEventListener('selectionchange', () => selWatch(null));
-  $('dbIn').addEventListener('focus', () => $('docBox').classList.add('dock'));
   $('dbIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); docAsk('ask'); } });
   $('pdfPages').addEventListener('scroll', onScroll, { passive: true });
   $('docBody').addEventListener('scroll', onScroll, { passive: true });
@@ -2011,7 +2010,7 @@ const DOC_ACTS = {
 };
 const boxesOpen = () => !!TAP.sel || !$('docBox').classList.contains('hidden');
 function closeBoxes() { tapClose(); docClose(); }
-function docClose() { const b = $('docBox'); if (b) { b.classList.add('hidden'); b.classList.remove('dock'); } TAP.spot = null; }
+function docClose() { const b = $('docBox'); if (b) b.classList.add('hidden'); TAP.spot = null; }
 function docShow(spot, y) {
   const d = TAP.doc; if (!d || !d.path && !d.title) return;
   TAP.spot = spot && spot.text ? spot : (spot && spot.kind === 'pdf' ? null : null);
@@ -2031,10 +2030,8 @@ function docShow(spot, y) {
     `<button onclick="docClose(); docMenu(tapPath())">⋯ 문서 메뉴</button>`,
   ].join('');
   $('dbIn').value = '';
-  b.classList.remove('hidden', 'dock');
-  const vh = window.innerHeight, bh = b.offsetHeight;
-  let top = y + 14; if (top + bh > vh - 8) top = y - bh - 14; if (top < 8) top = Math.max(8, vh - bh - 8);
-  b.style.top = top + 'px'; TAP.shownAt = Date.now();
+  b.classList.remove('hidden'); b.classList.add('dock');   // 늘 아래에 붙여 둔다(사용자: 누른 자리를 따라다니면 불편)
+  TAP.shownAt = Date.now();
 }
 function docCtx() { const d = TAP.doc || {}; return { doc: true, text: d.text || '', quote: `📄 ${tapTitle() || d.title} — 문서 전체` }; }
 function docAsk(kind) {
