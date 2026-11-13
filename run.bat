@@ -21,6 +21,12 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+rem The app is running now. If this console window was opened just for run.bat (double-click, or the in-app
+rem restart, which older versions opened as "cmd /K"), close it. If run.bat was typed in an open console, keep that console.
+setlocal EnableDelayedExpansion
+echo !cmdcmdline! | find /i "run.bat" >nul
+if not errorlevel 1 exit 0
+endlocal
 exit /b 0
 
 :install_uv

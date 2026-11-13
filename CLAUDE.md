@@ -247,6 +247,7 @@
 - **🔔 업데이트 알림**(사용자: "hearth mobile처럼 git에서 업데이트 알림"): `updater.py` — 이 폴더가 git 저장소면 켤 때(20초 뒤)·30분마다 `git fetch origin main`(이 PC의 git 자격 증명, 창 없이) → `HEAD..origin/main` 커밋 수·제목.
   화면은 30초 뒤·10분마다 `/api/update/status`를 보고 위쪽 띠 `#updBanner`("새 버전이 있습니다 — 커밋 n개" · 무엇이 바뀌었나(커밋 제목 15개) · [⬇ 업데이트] · [나중에] — 그 커밋에서 다시 안 띄움 `hearth_upd_snooze`).
   [업데이트] = `/api/update/apply`(`git pull --ff-only` — 손으로 고친 코드·갈라진 커밋이면 멈추고 이유) → "받았습니다 — [↻ 지금 다시 켜기]" = `/api/update/restart`(run.bat을 띄우고 1.2초 뒤 이 프로세스 끝 — 새 의존성은 uv sync가 깐다; 저장 안 한 노트가 있으면 먼저 묻는다) — `cmd /c run.bat` + 새 콘솔. `start run.bat`은 cmd /K로 열려 다 켜진 뒤에도 검은 창이 남았다(사용자 지적).
+  `run.bat`도 끝에서 그 창이 run.bat만을 위해 열린 것이면(`%cmdcmdline%`에 run.bat) `exit 0`으로 닫는다 — 예전 앱의 다시 켜기(cmd /K)로 열린 창도. 열린 콘솔에서 run.bat을 친 경우는 그대로 둔다.
   팔레트 "🔔 업데이트 확인". 휴대폰 ALLOWED에는 넣지 않았다(데스크톱만).
   **늘 보이는 🔔**(사용자: "위에 업댓 종이 안 보인다" — 띠는 새 버전이 있을 때만 떠서): 탭 줄 오른쪽 `#updBell`, 새 버전·받은 뒤면 빨간 점(`#updDot`), 툴팁에 지금 판.
   누르면 새 버전이 있을 땐 띠를 다시 펼치고(나중에 해도), 없으면 바로 확인(`updBellClick`). 켠 뒤 3초에 한 번 먼저 본다.
