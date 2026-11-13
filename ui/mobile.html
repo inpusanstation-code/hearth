@@ -1470,7 +1470,7 @@ async function openDoc(path, back) {
     const d = await api('/api/notes/detail?path=' + encodeURIComponent(path));
     $('docTitle').textContent = d.title || d.file_name;
     const isPdf = d.ext === '.pdf';
-    const richKind = LOCAL && d.uri ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.epub': 'ebook', '.mobi': 'ebook', '.azw': 'ebook', '.azw3': 'ebook', '.fb2': 'ebook' })[d.ext]
+    const richKind = LOCAL && d.uri ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.hwp': 'hwp', '.hwpx': 'hwp', '.epub': 'ebook', '.mobi': 'ebook', '.azw': 'ebook', '.azw3': 'ebook', '.fb2': 'ebook' })[d.ext]
       : !LOCAL ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.epub': 'ebook', '.fb2': 'ebook' })[d.ext] || '' : '';   // PC 연결 모드: PC가 그려 준다(/api/notes/rendered)
     const isHtml = !!richKind;
     const content = d.content || '';
@@ -1490,7 +1490,7 @@ async function openDoc(path, back) {
         ${LOCAL && d.uri ? `<button class="btn" data-u="${esc(d.uri)}" data-m="${isPdf ? 'application/pdf' : ''}" onclick="APP.openFile(this.dataset.u, this.dataset.m)">${isPdf ? '다른 앱으로' : '📄 원본 열기'}</button>` : ''}
         ${(d.backlinks || []).length ? `<button class="btn" onclick="document.getElementById('bl').scrollIntoView({behavior:'smooth'})">🔗 역링크 ${d.backlinks.length}</button>` : ''}
       </div>
-      ${isHtml ? `<div class="filters" style="margin-bottom:8px"><button class="seg on" id="hvHtml" onclick="htmlMode(true)">${richKind === 'docx' ? '📄 문서 모양' : richKind === 'ebook' ? '📖 책 모양' : '🌐 HTML로 보기'}</button><button class="seg" id="hvText" onclick="htmlMode(false)">📝 글만</button><button class="seg hidden" id="hzVal" onclick="setHtmlZoom(1)" title="두 손가락으로 늘리고 줄인 크기 — 누르면 100%로">100%</button>
+      ${isHtml ? `<div class="filters" style="margin-bottom:8px"><button class="seg on" id="hvHtml" onclick="htmlMode(true)">${richKind === 'docx' || richKind === 'hwp' ? '📄 문서 모양' : richKind === 'ebook' ? '📖 책 모양' : '🌐 HTML로 보기'}</button><button class="seg" id="hvText" onclick="htmlMode(false)">📝 글만</button><button class="seg hidden" id="hzVal" onclick="setHtmlZoom(1)" title="두 손가락으로 늘리고 줄인 크기 — 누르면 100%로">100%</button>
           ${richKind === 'ebook' ? `<span style="width:8px;flex:none"></span><button class="seg" data-bfs onclick="bookFont(-1)" aria-label="글자 작게">가−</button><span class="seg" data-bfs id="bfsVal" style="pointer-events:none">${bookFs()}</span><button class="seg" data-bfs onclick="bookFont(1)" aria-label="글자 크게">가+</button>` : ''}
           ${richKind === 'html' ? `<span style="width:8px;flex:none"></span><button class="seg" data-fit="fit" onclick="setHtmlFit('fit')">↔ 맞춤</button><button class="seg" data-fit="read" onclick="setHtmlFit('read')">📖 읽기</button><button class="seg" data-fit="orig" onclick="setHtmlFit('orig')">원래 크기</button>` : ''}</div>
         ${richKind === 'ebook' ? `<div class="filters bk-themes" data-bfs style="margin:-2px 0 8px">${BOOK_THEMES.map(t => `<button class="bk-sw" data-bk-theme="${t.id}" onclick="setBookTheme('${t.id}')" title="${esc(t.name)}" style="background:${t.bg};color:${t.fg}"><b>가</b><span>${esc(t.name)}</span></button>`).join('')}</div>` : ''}
@@ -1534,7 +1534,7 @@ function htmlFit() {
   document.querySelectorAll('[data-fit]').forEach(b => b.classList.toggle('on', b.dataset.fit === htmlFitMode));
   let d; try { d = fr.contentDocument; } catch (e) { return; }
   if (!d || !d.documentElement) return;
-  const mode = showHtml.kind === 'html' ? htmlFitMode : 'read0';
+  const mode = showHtml.kind === 'html' ? htmlFitMode : showHtml.kind === 'hwp' ? 'fit' : 'read0';   // 한글: 원래 쪽 폭으로 펴서 화면에 맞춤(두 손가락으로 키움)
   let st = d.getElementById('hearth-reflow');
   if (mode === 'read') { if (!st) { st = d.createElement('style'); st.id = 'hearth-reflow'; st.textContent = REFLOW_CSS; (d.head || d.documentElement).appendChild(st); } }
   else if (st) st.remove();
@@ -1681,6 +1681,7 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
     const r = await fetch('/file?u=' + encodeURIComponent(uri));
     const buf = await r.arrayBuffer();
     html = kind === 'docx' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${await docxHtml(buf, true)}</body></html>`
+      : kind === 'hwp' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${extOf(relPath) === 'hwpx' ? await hwpxHtml(buf) : await hwpHtml(buf)}</body></html>`
       : kind === 'ebook' ? await ebookHtml(buf, extOf(relPath))
       : decodeText(buf);
     if (kind === 'html') {
@@ -3503,6 +3504,248 @@ async function hwpxText(buf) {
   }
   return out.join('\n\n');
 }
+// ===== 📄 HWP → 문서 모양 HTML(표·그림·문단 정렬·굵게/크기/색) =====
+// HWP 5 레코드: 머리 32비트(태그 10비트·수준 10비트·크기 12비트), BodyText 레코드는 수준(level)으로 나무를 이룬다.
+// 문단(PARA_HEADER 66) 아래 글(67)·글자 모양(68)·조종(CTRL_HEADER 71). 표 조종 'tbl ' 아래 TABLE(77)·칸마다 LIST_HEADER(72)+그 칸의 문단들,
+// 그림 조종 'gso ' 아래 SHAPE_COMPONENT(76) → PICTURE(85)의 BinData 번호 → DocInfo BIN_DATA(18) → BinData/BIN000N.확장자 스트림.
+async function hwpHtml(buf) {
+  await loadScript('/lib/xlsx.full.min.js');
+  const cfb = XLSX.CFB.read(new Uint8Array(buf), { type: 'array' });
+  const header = XLSX.CFB.find(cfb, 'FileHeader');
+  const props = header ? header.content[36] : 1;
+  if (props & 2) throw new Error('암호가 걸린 한글 문서');
+  if (props & 4) throw new Error('배포용 한글 문서');
+  const compressed = (props & 1) === 1;
+  const unz = async c => { const u = new Uint8Array(c); if (!compressed) return u; try { return await inflateRaw(u); } catch (e) { return u; } };
+  const recs = data => {   // [{tag, level, d(DataView), off, size}]
+    const dv = new DataView(data.buffer, data.byteOffset, data.byteLength), out = [];
+    let off = 0;
+    while (off + 4 <= data.length) {
+      const h = dv.getUint32(off, true); off += 4;
+      let size = (h >>> 20) & 0xFFF; if (size === 0xFFF) { size = dv.getUint32(off, true); off += 4; }
+      out.push({ tag: h & 0x3FF, level: (h >>> 10) & 0x3FF, dv, off, size }); off += size;
+    }
+    return out;
+  };
+  const u16 = (r, o) => o + 2 <= r.size ? r.dv.getUint16(r.off + o, true) : 0;
+  const u32 = (r, o) => o + 4 <= r.size ? r.dv.getUint32(r.off + o, true) : 0;
+  const i32 = (r, o) => o + 4 <= r.size ? r.dv.getInt32(r.off + o, true) : 0;
+  // --- DocInfo: 글자 모양·문단 모양·그림 목록
+  const di = XLSX.CFB.find(cfb, 'DocInfo');
+  const charShapes = [], paraShapes = [], bins = [];
+  if (di) for (const r of recs(await unz(di.content))) {
+    if (r.tag === 21) charShapes.push({ size: i32(r, 42), prop: u32(r, 46), color: u32(r, 52) });
+    else if (r.tag === 25) paraShapes.push({ align: (u32(r, 0) >>> 2) & 7, left: i32(r, 4), indent: i32(r, 12) });
+    else if (r.tag === 18) {
+      const p = u16(r, 0), type = p & 0xF;
+      let ext = '';
+      if (type === 1) { const n = u16(r, 4); for (let i = 0; i < n; i++) ext += String.fromCharCode(u16(r, 6 + i * 2)); }
+      bins.push({ type, id: type === 1 ? u16(r, 2) : 0, ext: ext.toLowerCase(), comp: (p >>> 4) & 3 });
+    }
+  }
+  const binUrl = new Map();
+  async function picSrc(binId) {
+    if (binUrl.has(binId)) return binUrl.get(binId);
+    const b = bins[binId - 1]; let url = '';
+    if (b && b.type === 1) {
+      const name = 'BinData/BIN' + b.id.toString(16).toUpperCase().padStart(4, '0') + '.' + b.ext;
+      let ent = XLSX.CFB.find(cfb, name);
+      if (!ent) { const k = cfb.FullPaths.findIndex(p => p.toLowerCase().endsWith(name.toLowerCase())); if (k >= 0) ent = cfb.FileIndex[k]; }
+      if (ent) {
+        let data = new Uint8Array(ent.content);
+        if (b.comp === 1 || (b.comp === 0 && compressed)) { try { data = await inflateRaw(data); } catch (e) {} }
+        const mime = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', bmp: 'image/bmp', wmf: 'image/wmf', emf: 'image/emf' }[b.ext] || 'application/octet-stream';
+        url = URL.createObjectURL(new Blob([data], { type: mime }));
+      }
+    }
+    binUrl.set(binId, url); return url;
+  }
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const ALIGN = ['justify', 'left', 'right', 'center', 'justify', 'justify'];
+  const EXT = new Set([1, 2, 3, 11, 12, 14, 15, 16, 17, 18, 21, 22, 23]), INL = new Set([4, 5, 6, 7, 8, 9, 19, 20]);
+  const ctrlId = r => { const v = u32(r, 0); return String.fromCharCode((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255); };
+  const px = hu => Math.round(hu / 75);   // HWPUNIT(1/7200인치) → 화면 px(96dpi)
+
+  // 나무 만들기: 레코드 i에서 시작하는 문단 목록(같은 수준의 PARA_HEADER들)
+  async function paras(R, i, level, end) {   // R[i..end) 중 level 수준 문단들을 HTML로
+    let html = '';
+    while (i < end) {
+      const r = R[i];
+      if (r.level < level) break;
+      if (r.tag !== 66 || r.level !== level) { i++; continue; }
+      // 이 문단의 끝: 다음 같은 수준 이하 PARA_HEADER(또는 더 얕은 레코드)
+      let j = i + 1; while (j < end && !(R[j].level < level || (R[j].level === level && (R[j].tag === 66 || R[j].tag === 72)))) j++;
+      html += await para(R, i, j, level);
+      i = j;
+      if (i < end && R[i].level === level && R[i].tag === 72) break;   // 표 칸: 다음 칸 시작
+    }
+    return { html, next: i };
+  }
+  async function para(R, i, j, level) {
+    const head = R[i];
+    const ps = paraShapes[u16(head, 8)] || {};
+    let text = null, shapes = [], ctrls = [];
+    for (let k = i + 1; k < j; k++) {
+      const r = R[k];
+      if (r.level !== level + 1) continue;
+      if (r.tag === 67) text = r;
+      else if (r.tag === 68) for (let o = 0; o + 8 <= r.size; o += 8) shapes.push([u32(r, o), u32(r, o + 4)]);
+      else if (r.tag === 71) ctrls.push(k);
+    }
+    // 글자: 문자 위치(wchar 단위)마다 글자 모양을 바꿔 가며 span
+    let out = '', ci = 0, run = '', runShape = -1, pos = 0;
+    const flush = () => { if (!run) return; const cs = charShapes[runShape] || {}; const st = [];
+      if (cs.prop & 2) st.push('font-weight:700'); if (cs.prop & 1) st.push('font-style:italic');
+      if (((cs.prop >>> 2) & 7) === 1) st.push('text-decoration:underline');
+      if (cs.size && cs.size !== 1000) st.push(`font-size:${(cs.size / 1000).toFixed(2)}em`);
+      const c = cs.color; if (c && c !== 0 && c !== 0xFFFFFFFF) st.push(`color:rgb(${c & 255},${(c >>> 8) & 255},${(c >>> 16) & 255})`);
+      out += st.length ? `<span style="${st.join(';')}">${esc(run)}</span>` : esc(run); run = ''; };
+    const shapeAt = p => { let s = shapes.length ? shapes[0][1] : -1; for (const [at, id] of shapes) { if (at <= p) s = id; else break; } return s; };
+    const blocks = [];   // 문단 안에서 만난 표·그림(문단 뒤에 놓는다)
+    if (text) {
+      for (let o = 0; o + 1 < text.size; o += 2, pos++) {
+        const c = u16(text, o);
+        const sh = shapeAt(pos); if (sh !== runShape) { flush(); runShape = sh; }
+        if (c < 32) {
+          if (EXT.has(c)) {   // 확장 조종(표·그림·각주…): CTRL_HEADER 차례대로
+            const k = ctrls[ci++]; if (k !== undefined) { flush(); blocks.push(await ctrl(R, k, j)); }
+            o += 14; pos += 7;
+          } else if (INL.has(c)) { if (c === 9) run += '\t'; o += 14; pos += 7; }
+          else if (c === 10) { flush(); out += '<br>'; }
+          else if (c === 24) run += '-'; else if (c === 30 || c === 31) run += ' ';
+        } else run += String.fromCharCode(c);
+      }
+      flush();
+    }
+    const st = [];
+    const al = ALIGN[ps.align]; if (al && al !== 'justify') st.push('text-align:' + al);
+    if (ps.left > 0) st.push(`margin-left:${px(ps.left / 2)}px`);
+    const p = out.replace(/(<br>)+$/, '').trim() ? `<p${st.length ? ` style="${st.join(';')}"` : ''}>${out}</p>` : '';
+    // 표·그림이 글 앞에 오면(빈 문단) 덩어리만
+    return p + blocks.join('');
+  }
+  async function ctrl(R, k, end) {
+    const r = R[k], id = ctrlId(r), lv = r.level;
+    let j = k + 1; while (j < end && R[j].level > lv) j++;   // 이 조종의 자식 범위
+    if (id === 'tbl ') return table(R, k, j);
+    if (id === 'gso ') {
+      const w = px(u32(r, 16));
+      for (let m = k + 1; m < j; m++) if (R[m].tag === 85) {
+        const src = await picSrc(u16(R[m], 71));
+        if (src) return `<div class="hw-pic"><img src="${src}" style="width:${w > 0 ? w + 'px' : 'auto'}"></div>`;
+      }
+      // 글상자(도형 안 문단): LIST_HEADER 뒤 문단들
+      for (let m = k + 1; m < j; m++) if (R[m].tag === 72) { const b = await paras(R, m + 1, R[m].level, j); if (b.html) return `<div class="hw-box">${b.html}</div>`; }
+      return '';
+    }
+    return '';
+  }
+  async function table(R, k, j) {
+    const lv = R[k].level + 1;
+    let rows = 0, cols = 0; const cells = [];
+    for (let m = k + 1; m < j; m++) {
+      const r = R[m];
+      if (r.level !== lv) continue;
+      if (r.tag === 77) { rows = u16(r, 4); cols = u16(r, 6); }
+      else if (r.tag === 72) {
+        const cell = { col: u16(r, 8), row: u16(r, 10), cs: u16(r, 12) || 1, rs: u16(r, 14) || 1, w: u32(r, 16) };
+        const b = await paras(R, m + 1, lv, j);
+        cell.html = b.html; cells.push(cell);
+      }
+    }
+    if (!cells.length) return '';
+    rows = Math.max(rows, ...cells.map(c => c.row + c.rs)); cols = Math.max(cols, ...cells.map(c => c.col + c.cs));
+    const grid = [];
+    let h = '<div class="hw-tw"><table class="hw-t">';
+    for (let y = 0; y < rows; y++) {
+      h += '<tr>';
+      for (const c of cells.filter(c => c.row === y).sort((a, b) => a.col - b.col))
+        h += `<td${c.cs > 1 ? ` colspan="${c.cs}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}>${c.html || ''}</td>`;
+      h += '</tr>';
+    }
+    return h + '</table></div>';
+  }
+  let body = '', pageW = 0;
+  const secs = cfb.FullPaths.map((p, i) => [p, cfb.FileIndex[i]]).filter(([p]) => /BodyText\/Section\d+$/i.test(p))
+    .sort((a, b) => +a[0].match(/(\d+)$/)[1] - +b[0].match(/(\d+)$/)[1]);
+  for (const [, ent] of secs) {
+    const R = recs(await unz(ent.content));
+    if (!pageW) { const pd = R.find(r => r.tag === 73); if (pd) pageW = px(u32(pd, 0) - u32(pd, 8) - u32(pd, 12)); }   // 용지 폭 − 왼쪽·오른쪽 여백
+    body += (await paras(R, 0, 0, R.length)).html;
+  }
+  return `<style>body{${pageW > 200 ? `width:${pageW}px;` : ''}}.hw-tw{overflow-x:auto;margin:.6em 0}.hw-t{border-collapse:collapse;font-size:.92em}.hw-t td{border:1px solid #999;padding:4px 6px;vertical-align:top}.hw-t td p{margin:.15em 0}.hw-pic{margin:.5em 0}.hw-pic img{max-width:100%;height:auto}.hw-box{border:1px dashed #bbb;padding:6px;margin:.5em 0}</style>` + body;
+}
+
+// HWPX(개방형): Contents/section*.xml — hp:p(문단)·hp:t(글)·hp:tbl(표: hp:tr/hp:tc, hp:cellAddr·hp:cellSpan)·hp:pic(그림: hc:img binaryItemIDRef → content.hpf의 BinData 파일)
+// 문단 정렬·글자 굵기/크기는 Contents/header.xml의 paraPr·charPr에서
+async function hwpxHtml(buf) {
+  await loadScript('/lib/xlsx.full.min.js');
+  const z = XLSX.CFB.read(new Uint8Array(buf), { type: 'array' });
+  const file = name => { const k = z.FullPaths.findIndex(p => p.replace(/^Root Entry\//, '').replace(/^\//, '').toLowerCase() === name.toLowerCase()); return k >= 0 ? new Uint8Array(z.FileIndex[k].content) : null; };
+  const xml = name => { const u = file(name); return u ? new DOMParser().parseFromString(new TextDecoder().decode(u), 'application/xml') : null; };
+  const kids = (el, n) => [...el.children].filter(c => c.localName === n);
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const px = hu => Math.round(hu / 75);
+  // 그림 목록(content.hpf) · 모양(header.xml)
+  const items = new Map(), urls = new Map();
+  const hpf = xml('Contents/content.hpf');
+  if (hpf) for (const it of hpf.getElementsByTagNameNS('*', 'item')) items.set(it.getAttribute('id'), { href: it.getAttribute('href'), type: it.getAttribute('media-type') });
+  const head = xml('Contents/header.xml'), paraAlign = new Map(), chars = new Map();
+  if (head) {
+    for (const pp of head.getElementsByTagNameNS('*', 'paraPr')) { const a = pp.getElementsByTagNameNS('*', 'align')[0]; if (a) paraAlign.set(pp.getAttribute('id'), (a.getAttribute('horizontal') || '').toLowerCase()); }
+    for (const cp of head.getElementsByTagNameNS('*', 'charPr')) chars.set(cp.getAttribute('id'), { h: +cp.getAttribute('height') || 1000, bold: !!cp.getElementsByTagNameNS('*', 'bold')[0], italic: !!cp.getElementsByTagNameNS('*', 'italic')[0], color: cp.getAttribute('textColor') });
+  }
+  const img = id => {
+    if (urls.has(id)) return urls.get(id);
+    const it = items.get(id); let u = '';
+    if (it) { const d = file(it.href) || file('Contents/' + it.href); if (d) u = URL.createObjectURL(new Blob([d], { type: it.type || 'image/png' })); }
+    urls.set(id, u); return u;
+  };
+  let pageW = 0;
+  function para(p) {
+    let out = '', blocks = '';
+    for (const run of kids(p, 'run')) {
+      const cs = chars.get(run.getAttribute('charPrIDRef')) || {};
+      const st = []; if (cs.bold) st.push('font-weight:700'); if (cs.italic) st.push('font-style:italic');
+      if (cs.h && cs.h !== 1000) st.push(`font-size:${(cs.h / 1000).toFixed(2)}em`); if (cs.color && !/^#0{6}$/i.test(cs.color) && cs.color !== 'none') st.push('color:' + cs.color);
+      let t = '';
+      for (const c of run.children) {
+        if (c.localName === 't') t += esc(c.textContent).replace(/\n/g, '<br>');
+        else if (c.localName === 'tbl') blocks += table(c);
+        else if (c.localName === 'pic') { const im = c.getElementsByTagNameNS('*', 'img')[0], sz = c.getElementsByTagNameNS('*', 'curSz')[0] || c.getElementsByTagNameNS('*', 'sz')[0];
+          const src = im && img(im.getAttribute('binaryItemIDRef')); const w = sz ? px(+sz.getAttribute('width')) : 0;
+          if (src) blocks += `<div class="hw-pic"><img src="${src}" style="width:${w > 0 ? w + 'px' : 'auto'}"></div>`; }
+        else if (c.localName === 'secPr' && !pageW) { const pp = c.getElementsByTagNameNS('*', 'pagePr')[0], m = c.getElementsByTagNameNS('*', 'margin')[0];
+          if (pp) pageW = px(+pp.getAttribute('width') - (m ? +m.getAttribute('left') + +m.getAttribute('right') : 0)); }
+      }
+      if (t) out += st.length ? `<span style="${st.join(';')}">${t}</span>` : t;
+    }
+    const al = paraAlign.get(p.getAttribute('paraPrIDRef'));
+    const ps = al && al !== 'justify' && al !== 'left' ? ` style="text-align:${al}"` : '';
+    return (out.trim() ? `<p${ps}>${out}</p>` : '') + blocks;
+  }
+  const subParas = el => { const sl = kids(el, 'subList')[0] || el; return kids(sl, 'p').map(para).join(''); };
+  function table(t) {
+    let h = '<div class="hw-tw"><table class="hw-t">';
+    for (const tr of kids(t, 'tr')) {
+      h += '<tr>';
+      for (const tc of kids(tr, 'tc')) {
+        const sp = kids(tc, 'cellSpan')[0], cs = sp ? +sp.getAttribute('colSpan') : 1, rs = sp ? +sp.getAttribute('rowSpan') : 1;
+        h += `<td${cs > 1 ? ` colspan="${cs}"` : ''}${rs > 1 ? ` rowspan="${rs}"` : ''}>${subParas(tc)}</td>`;
+      }
+      h += '</tr>';
+    }
+    return h + '</table></div>';
+  }
+  const secs = z.FullPaths.map((p, i) => [p, i]).filter(([p]) => /Contents\/section\d+\.xml$/i.test(p)).sort((a, b) => +a[0].match(/(\d+)\.xml$/i)[1] - +b[0].match(/(\d+)\.xml$/i)[1]);
+  let body = '';
+  for (const [, i] of secs) {
+    const doc = new DOMParser().parseFromString(new TextDecoder().decode(new Uint8Array(z.FileIndex[i].content)), 'application/xml');
+    body += kids(doc.documentElement, 'p').map(para).join('');
+  }
+  return `<style>body{${pageW > 200 ? `width:${pageW}px;` : ''}}.hw-tw{overflow-x:auto;margin:.6em 0}.hw-t{border-collapse:collapse;font-size:.92em}.hw-t td{border:1px solid #999;padding:4px 6px;vertical-align:top}.hw-t td p{margin:.15em 0}.hw-pic{margin:.5em 0}.hw-pic img{max-width:100%;height:auto}</style>` + body;
+}
+
 // ===== 📚 전자책: EPUB · MOBI/AZW/AZW3(Kindle) · FB2 =====
 // 색인용 글은 장마다 '## 장 제목' + 본문(htmlToMd), 보기는 책 모양 HTML(그림 포함 — 책 안의 그림을 blob 주소로).
 // DRM(복제 방지)이 걸린 책은 열 수 없다(안내만).
