@@ -140,7 +140,7 @@
     /* 노트 오른쪽 칸(연결·역방향 링크·청크): 글자를 키워도 창의 24%까지만 — 읽는 칸을 지킨다 */
     #noteInspectorSidebar { width: min(18rem, max(200px, 24vw)); }
     .side-top { container-type: inline-size; }
-    @container (max-width: 17.5rem) { .side-top .btn-label-inline { display: none; } }
+    @container (max-width: 25rem) { .side-top .btn-label-inline { display: none; } }   /* 🎧 녹음 단추가 늘어 25rem 아래면 이름을 숨긴다(이름이 잘리던 문제) */
     .tab-strip { display: flex; align-items: flex-end; gap: 2px; height: 100%; }
     .nav-tab {
       display: flex; align-items: center; gap: 0.4rem; min-width: 0; flex-shrink: 1;
@@ -539,6 +539,14 @@
     .float-pop { position: fixed; z-index: 65; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow-card); }
     .sel-btn { padding: 0.3rem 0.6rem; font-size: 0.75rem; color: var(--text-secondary); border-radius: 6px; white-space: nowrap; }
     .sel-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .dict-dot { width: .55rem; height: .55rem; border-radius: 999px; background: #f43f5e; animation: dictBlink 1s infinite; } @keyframes dictBlink { 50% { opacity: .3; } }
+    .dict-lv { width: 4rem; height: .35rem; border-radius: 999px; background: var(--bg-hover); overflow: hidden; } .dict-lv i { display: block; height: 100%; background: #f43f5e; }
+    .origin-chip { flex: none; font-size: .62rem; line-height: 1; padding: 2px 4px; border-radius: 4px; background: rgba(20,184,166,.18); border: 1px solid rgba(20,184,166,.45); }
+    .origin-chip.pc { background: rgba(129,140,248,.14); border-color: rgba(129,140,248,.4); }
+    .origin-badge { padding: 1px 8px; border-radius: 999px; font-size: .6875rem; font-weight: 600; white-space: nowrap; }
+    .origin-badge.phone { background: rgba(20,184,166,.16); color: #2dd4bf; border: 1px solid rgba(20,184,166,.45); }
+    .origin-badge.pc { background: rgba(129,140,248,.12); color: #a5b4fc; border: 1px solid rgba(129,140,248,.35); }
+    [data-theme="light"] .origin-badge.phone { color: #0f766e; } [data-theme="light"] .origin-badge.pc { color: #4338ca; }
     .sb-note { margin-bottom: 6px; padding: 6px 9px; border-radius: 8px; background: rgba(245,165,36,.14); border-left: 3px solid #f5a524; font-size: .78rem; white-space: pre-wrap; max-height: 7em; overflow-y: auto; cursor: pointer; }
     #selBubble { box-shadow: 0 10px 34px rgba(0,0,0,.45); border-color: color-mix(in srgb, var(--accent-primary) 45%, var(--border-strong)); }
     .ans-quote { font-size: .75rem; line-height: 1.45; color: var(--text-secondary); border-left: 3px solid var(--accent-primary); padding-left: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -731,6 +739,17 @@
 
     <!-- AI 서버 붐빔(503 등)으로 다시 연결을 기다리는 동안 안내 + [취소] -->
     <!-- 색인·모델 받기 진행(처음 설치·볼트 지정 때 눈에 잘 띄게) / 폴더를 찾을 수 없을 때 안내 -->
+    <div id="updBanner" class="hidden shrink-0 px-4 py-2 border-b text-xs" style="background: var(--accent-soft); border-color: var(--border-accent);">
+      <div class="flex items-center gap-2.5 max-w-5xl mx-auto flex-wrap">
+        <span class="text-base">🔔</span>
+        <span id="updTitle" class="font-semibold"></span>
+        <button id="updMore" onclick="updToggleList()" class="text-sec hover:underline">무엇이 바뀌었나</button>
+        <span class="flex-1"></span>
+        <button id="updGo" onclick="updApply()" class="btn-primary px-3 py-1 rounded-md font-semibold">⬇ 업데이트</button>
+        <button onclick="updLater()" class="btn-ghost px-2.5 py-1 rounded-md">나중에</button>
+      </div>
+      <div id="updList" class="hidden max-w-5xl mx-auto mt-1.5 pl-7 text-sec space-y-0.5"></div>
+    </div>
     <div id="indexBanner" class="hidden shrink-0 px-4 py-3 border-b" style="background: var(--accent-soft); border-color: var(--border-accent);">
       <div class="flex items-center gap-3 max-w-5xl mx-auto">
         <span id="ibIcon" class="text-xl shrink-0">⟳</span>
@@ -907,7 +926,7 @@
               class="flex-1 max-w-md app-input rounded-lg px-3 py-1.5 text-xs font-mono"
             />
             <button onclick="revealInExplorer(currentNoteDetail?.rel_path)" class="btn-ghost px-2 py-1 rounded-lg text-xs shrink-0" title="이 파일이 있는 폴더를 탐색기로 열기(파일을 골라 둠)">📂<span class="btn-label btn-label-inline">파일 위치</span></button>
-            <span id="noteDirtyIndicator" class="hidden text-[0.6875rem] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
+            <span id="noteDirtyIndicator" class="hidden shrink-0 whitespace-nowrap text-[0.6875rem] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
               수정됨
             </span>
           </div>
@@ -959,6 +978,7 @@
         <div id="noteMetaBar" class="app-elevated border-b px-5 py-2 flex flex-wrap items-center gap-3 text-xs shrink-0">
           <span id="noteReadOnlyBadge" class="hidden px-2 py-0.5 rounded text-[0.625rem] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30" title="추가 자료 소스의 문서 — 앱에서 고치거나 지우지 않습니다. 검색·답변·정리본 저장(기본 볼트에)은 됩니다."></span>
           <label for="noteFilePathInput" id="noteFormatBadge" class="px-2 py-0.5 rounded font-mono text-[0.625rem] font-bold bg-violet-500/20 text-violet-300 border border-violet-500/30 cursor-pointer">MD</label>
+          <span id="noteOriginBadge" class="hidden"></span>
           <div class="flex items-center gap-1.5">
             <label class="text-sec font-medium">태그:</label>
             <div id="noteMetaTags" class="flex flex-wrap gap-1">
@@ -997,13 +1017,17 @@
           <!-- 마크다운 텍스트 에디터 패인 -->
           <div id="noteRawPane" class="hidden flex-1 min-w-0 flex flex-col border-r border-[var(--border-subtle)] overflow-hidden">
             <div class="px-4 py-1.5 border-b border-[var(--border-subtle)] flex items-center justify-between text-[0.6875rem] text-sec app-surface">
-              <label for="noteContentTextarea" class="truncate cursor-pointer">✏️ 마크다운 편집기 (YAML Frontmatter, #태그, [[위키링크]] 지원)</label>
+              <label for="noteContentTextarea" class="truncate cursor-pointer min-w-0">✏️ 마크다운 편집기 (YAML Frontmatter, #태그, [[위키링크]] 지원)</label>
               <div class="flex items-center gap-2 shrink-0">
+                <button id="dictBtn" onclick="dictToggle()" class="hover:text-rose-400 font-semibold whitespace-nowrap" title="말로 쓰기 — 마이크로 받아 적고 AI가 군말·되풀이를 빼서 커서 자리에 넣습니다(PC 설정의 Gemini/OpenAI 키)">🎤 말로 쓰기</button>
+                <select id="dictStyle" class="bg-transparent text-[0.6875rem] border rounded px-1 py-0.5" style="border-color: var(--border-subtle);" title="받아쓴 말을 어떻게 다듬을까" onchange="try { localStorage.setItem('hearth_dict_style', this.value) } catch (e) {}">
+                  <option value="voice">✨ 깔끔하게</option><option value="voice_list">📋 목록으로</option><option value="voice_raw">그대로</option></select>
                 <button onclick="linkFromEditor()" class="hover:text-violet-400 font-mono" title="고른 글을 다른 노트로 잇는 링크로 (Ctrl+L) — 안 고르면 링크를 넣습니다. [[를 쳐도 됩니다">🔗 링크</button>
                 <button onclick="tagFromEditor()" class="hover:text-teal-400 font-mono" title="고른 글을 태그로 (Ctrl+Shift+L)">#태그</button>
                 <button onclick="insertMarkdownSnippet('\n## 소제목\n')" class="hover:text-violet-400 font-mono">H2</button>
               </div>
             </div>
+            <div id="dictBar" class="hidden px-4 py-1.5 border-b text-[0.6875rem] flex flex-wrap items-center gap-1.5" style="border-color: var(--border-subtle); background: var(--accent-soft);"></div>
             <textarea
               id="noteContentTextarea"
               oninput="onNoteContentInput(); updateAutocomplete()"
@@ -2553,7 +2577,7 @@
           <div class="tree-row ${isSel ? 'active' : ''}" data-note="${escapeHtml(n.rel_path)}" onclick="openNoteByTitleOrPath(decodeURIComponent('${enc}'))" oncontextmenu="noteRowMenu(event, decodeURIComponent('${enc}'))" title="${escapeHtml(n.rel_path)}${n.preview ? '\n\n' + escapeHtml(n.preview.slice(0, 160)) : ''}">
             <span class="tree-caret"></span>
             ${fmt.label === 'MD' ? '<span class="shrink-0 text-[0.6875rem]">📄</span>' : `<span class="fmt-dot ${fmt.cls}">${escapeHtml(fmt.label)}</span>`}
-            <span class="flex-1 truncate">${escapeHtml(n.title)}</span>
+            <span class="flex-1 truncate">${escapeHtml(n.title)}</span>${n.origin === 'phone' ? '<span class="origin-chip" title="휴대폰에서 만든 문서(메모·녹음·올린 파일)">📱</span>' : ''}
           </div>`);
       }
       return out.join('');
@@ -3499,6 +3523,9 @@
         document.getElementById('noteContentTextarea').value = detail.content;
         applyReadOnlyUi(detail);
         document.getElementById('noteMetaModified').innerText = `최근 수정: ${detail.modified_at || '-'}`;
+        { const ob = document.getElementById('noteOriginBadge'), ph = detail.origin === 'phone';   // 📱/💻 문서 출처
+          ob.className = 'origin-badge ' + (ph ? 'phone' : 'pc'); ob.textContent = ph ? '📱 휴대폰에서' : '💻 PC';
+          ob.title = ph ? '휴대폰에서 만든 문서 — 메모·녹음 메모·올린 파일(모바일 메모·모바일 업로드·Hearth 메모 폴더, 또는 source: 모바일)' : 'PC(데스크톱)의 문서'; }
 
         const fmtBadge = document.getElementById('noteFormatBadge');
         const fmt = getDocFormatBadge(detail.ext || detail.file_name);
@@ -3530,6 +3557,7 @@
 
     function openNewNoteEditor(defaultFileName = '', defaultContent = '') {
       switchMainTab('note', false);
+      document.getElementById('noteOriginBadge').className = 'hidden';
       document.getElementById('noteEmptyState').classList.add('hidden');
       document.getElementById('noteTabLabel').innerText = '새 노트'; fitTabs();
       currentNoteDetail = null;
@@ -6996,7 +7024,7 @@ img{filter:var(--bk-img,none)}</style>`;
     }
     function newMarkFrom(s) {
       const d = currentNoteDetail;
-      return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), path: d.rel_path, title: d.title || d.file_name, kind: s.kind,
+      return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), dev: 'desktop', path: d.rel_path, title: d.title || d.file_name, kind: s.kind,
         page: s.page || 0, para: -1, idx: s.idx ?? -1, where: s.where || '', text: s.text.trim().slice(0, 400), note: '', ts: Date.now() };
     }
     async function saveMark(m) {
@@ -7083,7 +7111,7 @@ img{filter:var(--bk-img,none)}</style>`;
       window.__mkList = list;
       document.getElementById('mkListBody').innerHTML = list.length ? list.map((m, i) => `
         <div class="mk-row" onclick="closeMarksModal(); jumpMark(window.__mkList[${i}])">
-          <div class="mk-head">${m.note ? '💬' : '🔖'} ${all ? `<b>${escapeHtml(m.title)}</b>` : ''}<span class="mk-w">${escapeHtml(m.where || (m.page ? 'p.' + m.page : ''))}</span><span class="mk-when">${when(m.edited || m.ts)}</span>
+          <div class="mk-head">${m.note ? '💬' : '🔖'}<span class="origin-chip ${m.dev === 'phone' ? '' : 'pc'}" title="${m.dev === 'phone' ? '휴대폰에서 단 것' : 'PC에서 단 것'}">${m.dev === 'phone' ? '📱' : '💻'}</span> ${all ? `<b>${escapeHtml(m.title)}</b>` : ''}<span class="mk-w">${escapeHtml(m.where || (m.page ? 'p.' + m.page : ''))}</span><span class="mk-when">${when(m.edited || m.ts)}</span>
             <button class="mk-del" title="지우기" onclick="event.stopPropagation(); delMarkRow('${m.id}', ${all})">✕</button></div>
           <div class="mk-quote">${escapeHtml(m.text.replace(/\s+/g, ' ').slice(0, 180))}</div>${m.note ? `<div class="mk-note">${escapeHtml(m.note)}</div>` : ''}
         </div>`).join('') : `<div class="text-xs text-sec py-6 text-center">${all ? '아직 북마크가 없습니다.' : '이 문서에는 아직 북마크가 없습니다.'}<br>글을 끌어 고른 뒤 🔖 북마크 · 💬 주석 — 휴대폰(PC 연결)에서 단 것도 여기 모입니다.</div>`;
@@ -7182,6 +7210,126 @@ img{filter:var(--bk-img,none)}</style>`;
       setTimeout(() => document.getElementById('ansIn').focus(), 0);
     }
 
+
+    // ---------- 🎤 말로 쓰기(데스크톱 노트 편집기 — 휴대폰 메모의 말로 쓰기처럼): 마이크 녹음 → WAV(16kHz) → /api/notes/transcribe(style voice…) → 커서 자리에 ----------
+    const dict = { rec: null, stream: null, chunks: [], t0: 0, timer: 0, ins: null, ac: null, an: null };
+    try { const v = localStorage.getItem('hearth_dict_style'); if (v) setTimeout(() => { const el = document.getElementById('dictStyle'); if (el) el.value = v; }, 0); } catch (e) {}
+    function dictBar(html) { const b = document.getElementById('dictBar'); b.innerHTML = html; b.classList.toggle('hidden', !html); }
+    async function dictToggle() {
+      if (dict.rec) return dictStop();
+      if (!document.getElementById('noteRawPane').offsetParent) setNoteEditorMode(currentNoteDetail?.is_binary ? 'raw' : 'split');
+      if (!navigator.mediaDevices?.getUserMedia) return showToast('이 창에서는 마이크를 쓸 수 없습니다.', 'error');
+      try { dict.stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+      catch (e) { return showToast('마이크를 쓸 수 없습니다 — Windows 설정 → 개인 정보 → 마이크에서 앱 접근을 켜 주세요. (' + (e.message || e.name) + ')', 'error'); }
+      const ta = document.getElementById('noteContentTextarea');
+      dict.pos = [ta.selectionStart ?? ta.value.length, ta.selectionEnd ?? ta.value.length];
+      dict.chunks = [];
+      dict.rec = new MediaRecorder(dict.stream);
+      dict.rec.ondataavailable = e => { if (e.data.size) dict.chunks.push(e.data); };
+      dict.rec.onstop = dictSend;
+      dict.rec.start(1000);
+      dict.t0 = Date.now();
+      try { dict.ac = new AudioContext(); dict.an = dict.ac.createAnalyser(); dict.an.fftSize = 512; dict.ac.createMediaStreamSource(dict.stream).connect(dict.an); } catch (e) { dict.an = null; }
+      const btn = document.getElementById('dictBtn'), buf = new Uint8Array(256);
+      dict.timer = setInterval(() => {
+        const sec = Math.round((Date.now() - dict.t0) / 1000);
+        let lv = 0; if (dict.an) { dict.an.getByteTimeDomainData(buf); lv = Math.min(1, Math.max(...buf.map(v => Math.abs(v - 128))) / 64); }
+        btn.textContent = `⏹ 멈추기 ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+        dictBar(`<span class="dict-dot"></span><b>듣는 중</b><span class="dict-lv"><i style="width:${Math.round(lv * 100)}%"></i></span><span class="text-sec">말을 마치면 ⏹ — 군말·되풀이·말하다 고친 부분은 AI가 정리해 커서 자리에 넣습니다</span>`);
+      }, 120);
+    }
+    function dictStop() {
+      clearInterval(dict.timer);
+      try { dict.rec.stop(); } catch (e) {}
+      dict.stream?.getTracks().forEach(t => t.stop()); try { dict.ac?.close(); } catch (e) {}
+      document.getElementById('dictBtn').textContent = '🎤 말로 쓰기';
+    }
+    async function toWav16k(blob) {
+      const ac = new AudioContext(); const buf = await ac.decodeAudioData(await blob.arrayBuffer()); ac.close();
+      const sr = 16000, off = new OfflineAudioContext(1, Math.max(1, Math.ceil(buf.duration * sr)), sr);
+      const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+      const d = (await off.startRendering()).getChannelData(0), v = new DataView(new ArrayBuffer(44 + d.length * 2));
+      const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+      w(0, 'RIFF'); v.setUint32(4, 36 + d.length * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, d.length * 2, true);
+      for (let i = 0; i < d.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, d[i])) * 0x7fff, true);
+      return new Blob([v], { type: 'audio/wav' });
+    }
+    async function dictSend() {
+      dict.rec = null;
+      const blob = new Blob(dict.chunks, { type: dict.chunks[0]?.type || 'audio/webm' });
+      if (blob.size < 2000) { dictBar(''); return showToast('알아들은 말이 없습니다.', 'warn'); }
+      const t0 = Date.now(), tick = setInterval(() => dictBar(`⏳ <b>받아 적고 다듬는 중</b> · ${Math.round((Date.now() - t0) / 1000)}초`), 300);
+      try {
+        let file; try { file = new File([await toWav16k(blob)], '말로 쓰기.wav', { type: 'audio/wav' }); } catch (e) { file = new File([blob], '말로 쓰기.webm', { type: blob.type }); }
+        const fd = new FormData(); fd.append('file', file); fd.append('style', document.getElementById('dictStyle').value);
+        const r = await fetch('/api/notes/transcribe', { method: 'POST', body: fd });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.detail || r.status);
+        clearInterval(tick);
+        const ta = document.getElementById('noteContentTextarea');
+        const [a, b] = dict.pos, before = ta.value.slice(0, a);
+        const sep = before && !before.endsWith('\n') ? '\n\n' : '';
+        ta.focus(); ta.setSelectionRange(a, b);
+        const ai = sep + (j.body || j.raw), raw = sep + j.raw;
+        if (!document.execCommand('insertText', false, ai)) { ta.value = ta.value.slice(0, a) + ai + ta.value.slice(b); }
+        dict.ins = { start: a, cur: ai, ai, raw, view: 'ai' };
+        onNoteContentInput();
+        dictShowBar(j.tidy_error ? '⚠ AI가 정리하지 못해 받아쓴 말을 넣었습니다' : '');
+      } catch (e) { clearInterval(tick); dictBar(''); showToast('받아 적지 못했습니다: ' + e.message, 'error'); }
+    }
+    function dictShowBar(note) {
+      const d = dict.ins; if (!d) return dictBar('');
+      const btn = (k, l) => `<button class="rich-seg${d.view === k ? ' on' : ''}" onclick="dictSwap('${k}')">${l}</button>`;
+      dictBar(`<span>${note || (d.view === 'ai' ? '✨ 말한 내용을 다듬어 넣었습니다' : '🎤 받아쓴 말 그대로입니다')}</span>${d.ai !== d.raw ? btn('ai', '✨ 다듬은 글') + btn('raw', '🎤 원래 말') : ''}<button class="rich-seg" onclick="dictSwap('none')">↩ 넣기 전</button><button class="rich-seg" onclick="dict.ins = null; dictBar('')">✕</button><span class="text-sec">Ctrl+S로 저장</span>`);
+    }
+    function dictSwap(v) {
+      const d = dict.ins, ta = document.getElementById('noteContentTextarea'); if (!d) return;
+      if (ta.value.substr(d.start, d.cur.length) !== d.cur) { showToast('그사이 그 부분을 고쳐서 바꿀 수 없습니다(Ctrl+Z로 되돌릴 수 있어요).', 'warn'); dict.ins = null; return dictBar(''); }
+      if (d.view === 'ai') d.ai = d.cur; else if (d.view === 'raw') d.raw = d.cur;
+      const next = v === 'ai' ? d.ai : v === 'raw' ? d.raw : '';
+      ta.focus(); ta.setSelectionRange(d.start, d.start + d.cur.length);
+      if (!document.execCommand('insertText', false, next)) ta.value = ta.value.slice(0, d.start) + next + ta.value.slice(d.start + d.cur.length);
+      onNoteContentInput();
+      if (v === 'none') { dict.ins = null; dictBar(''); return showToast('넣기 전으로 되돌렸습니다.', 'info'); }
+      d.cur = next; d.view = v; dictShowBar('');
+    }
+
+    // ---------- 🔔 업데이트 알림(휴대폰 앱처럼 GitHub main에 새 버전이 있으면) — updater.py ----------
+    let updInfo = null;
+    async function updPoll(force) {
+      try { updInfo = await (await fetch(force ? '/api/update/check' : '/api/update/status', { method: force ? 'POST' : 'GET' })).json(); } catch (e) { return; }
+      const u = updInfo, ban = document.getElementById('updBanner');
+      if (force && !u.repo) showToast('이 폴더는 git으로 받은 저장소가 아니라 앱에서 업데이트를 확인할 수 없습니다.', 'warn');
+      else if (force && u.error) showToast(u.error, 'warn');
+      else if (force && !u.behind && !u.pulled) showToast(`최신 버전입니다 (${u.version || ''})`, 'info');
+      const snoozed = (() => { try { return localStorage.getItem('hearth_upd_snooze') === String(u.commits?.[0]?.id || ''); } catch (e) { return false; } })();
+      if (u.pulled) { ban.classList.remove('hidden'); document.getElementById('updTitle').textContent = '업데이트를 받았습니다 — 다시 켜면 적용됩니다'; const g = document.getElementById('updGo'); g.textContent = '↻ 지금 다시 켜기'; g.onclick = updRestart; document.getElementById('updMore').classList.add('hidden'); return; }
+      ban.classList.toggle('hidden', !(u.behind > 0) || (snoozed && !force));
+      if (u.behind > 0) {
+        document.getElementById('updTitle').textContent = `새 버전이 있습니다 — 커밋 ${u.behind}개${u.commits?.[0]?.date ? ` (${u.commits[0].date})` : ''}`;
+        document.getElementById('updList').innerHTML = (u.commits || []).map(c => `<div>· ${escapeHtml(c.title)} <span class="text-mut">${escapeHtml(c.date || '')}</span></div>`).join('')
+          + (u.dirty ? '<div class="text-amber-300">⚠ 이 폴더에서 직접 고친 코드가 있으면 업데이트가 멈출 수 있어요.</div>' : '');
+      }
+    }
+    function updToggleList() { document.getElementById('updList').classList.toggle('hidden'); }
+    function updLater() { try { localStorage.setItem('hearth_upd_snooze', String(updInfo?.commits?.[0]?.id || '')); } catch (e) {} document.getElementById('updBanner').classList.add('hidden'); }
+    async function updApply() {
+      const g = document.getElementById('updGo'); g.disabled = true; g.textContent = '⏳ 받는 중…';
+      try {
+        const r = await fetch('/api/update/apply', { method: 'POST' }); const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.detail || r.status);
+        await updPoll(false);
+      } catch (e) { showToast('업데이트하지 못했습니다: ' + e.message, 'error'); g.textContent = '⬇ 업데이트'; }
+      finally { g.disabled = false; }
+    }
+    async function updRestart() {
+      if (isNoteDirty && !(await appConfirm({ title: '저장하지 않은 고침이 있습니다', body: '다시 켜면 저장하지 않은 노트 고침이 사라집니다. 그래도 다시 켤까요?', ok: '다시 켜기', icon: '↻' }))) return;
+      document.getElementById('updTitle').textContent = '다시 켜는 중… (새 창이 뜹니다)';
+      fetch('/api/update/restart', { method: 'POST' }).catch(() => {});
+    }
+    setTimeout(() => updPoll(false), 30000); setInterval(() => updPoll(false), 10 * 60 * 1000);
+
     const PALETTE_COMMANDS = [
       { name: '새 대화', key: 'Ctrl+N', run: () => newChat() },
       { name: '💡 아이디어 발굴 (범위를 정해 새 아이디어)', run: () => { switchMainTab('chat'); setQueryMode('idea'); } },
@@ -7189,6 +7337,8 @@ img{filter:var(--bk-img,none)}</style>`;
       { name: '📱 휴대폰 연결 (QR 코드로 짝짓기)', run: () => { switchMainTab('settings'); setTimeout(() => document.getElementById('mobileLinkCard').scrollIntoView({ block: 'start' }), 60); } },
       { name: '새 노트 만들기', run: () => openNewNoteEditor() },
       { name: '🎧 녹음 파일로 노트 (받아 적고 정리 — Gemini/OpenAI 키)', run: () => recOpen() },
+      { name: '🎤 말로 쓰기 (노트 편집기 커서 자리에 받아 적기)', run: () => { switchMainTab('note'); dictToggle(); } },
+      { name: '🔔 업데이트 확인 (GitHub에 새 버전이 있는지)', run: () => updPoll(true) },
       { name: '🔖 이 문서의 북마크·주석', run: () => currentNoteDetail ? openMarksModal(false) : showToast('먼저 노트를 여세요.', 'warn') },
       { name: '🔖 모든 북마크·주석 (휴대폰과 같은 목록)', run: () => openMarksModal(true) },
       { name: '💬 지금 문서에 묻기 (문서 전체로 AI 답)', run: () => docAskPrompt() },

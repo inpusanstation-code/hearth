@@ -206,6 +206,12 @@
   /* 🔖 북마크·주석 */
   #pdfPages .pg .mk { position: absolute; box-shadow: inset 3px 0 0 #f5a524; background: rgba(245,165,36,.13); border-radius: 3px; pointer-events: none; z-index: 1; }
   #pdfPages .pg .mk.cm::after { content: attr(data-n); position: absolute; right: -4px; top: -8px; font-size: 12px; }
+  .og-chip { display: inline-block; margin-left: 5px; font-size: .62rem; line-height: 1; padding: 2px 4px; border-radius: 5px; vertical-align: 1px; background: rgba(20,184,166,.18); border: 1px solid rgba(20,184,166,.5); }
+  .og-chip.pc { background: rgba(129,140,248,.14); border-color: rgba(129,140,248,.45); }
+  .og-badge { display: inline-block; padding: 1px 7px; margin-right: 4px; border-radius: 999px; font-size: .7rem; font-weight: 600; }
+  .og-badge.ph { background: rgba(20,184,166,.16); color: #2dd4bf; border: 1px solid rgba(20,184,166,.45); }
+  .og-badge.pc { background: rgba(129,140,248,.12); color: #a5b4fc; border: 1px solid rgba(129,140,248,.35); }
+  @media (prefers-color-scheme: light) { .og-badge.ph { color: #0f766e; } .og-badge.pc { color: #4338ca; } }
   .tb-note { margin: 0 0 8px; padding: 7px 10px; border-radius: 10px; background: rgba(245,165,36,.14); border-left: 3px solid #f5a524; font-size: .85rem; line-height: 1.5; white-space: pre-wrap; max-height: 7.5em; overflow-y: auto; }
   .tb-note.hidden { display: none; }
   .mk-row .mk-w { color: var(--tx3); font-weight: 500; font-size: .8rem; }
@@ -1320,6 +1326,15 @@ async function loadNotes(force) {
     renderNotes();
   } catch (e) { if (!(e instanceof NeedPair)) $('noteList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }
+// 📱/💻 문서 출처(사용자: "휴대폰에서 온 문서인지 데스크톱 문서인지 한눈에") — 데스크톱 server.note_origin과 같은 규칙:
+// 휴대폰이 만든 것은 '모바일 메모/'·'모바일 업로드/'(PC 연결 모드)·'Hearth 메모/'(휴대폰 모드) 폴더에, 또는 메모 머리말 source: 모바일
+const PHONE_DIRS = ['모바일 메모', '모바일 업로드', 'Hearth 메모'];
+function isPhoneDoc(path, origin, content) {
+  if (origin) return origin === 'phone';
+  if ((path || '').split('/').slice(0, -1).some(p => PHONE_DIRS.includes(p))) return true;
+  return !!content && /^---[\s\S]{0,300}?^source:\s*['"]?(모바일|휴대폰|mobile|phone)/mi.test(content.slice(0, 400));
+}
+const originChip = (path, origin) => isPhoneDoc(path, origin) ? '<span class="og-chip" title="휴대폰에서 만든 문서(메모·녹음·올린 파일)">📱</span>' : '';
 function renderFolders(pins) {
   // 폴더가 없어졌으면(지웠거나 빼기) 있는 데까지 올라간다
   while (noteDir && !notes.some(n => n.rel_path.startsWith(noteDir + '/'))) noteDir = noteDir.includes('/') ? noteDir.slice(0, noteDir.lastIndexOf('/')) : '';
@@ -1341,7 +1356,7 @@ function renderFolders(pins) {
       <div class="t">📁 ${esc(d)}</div><div class="s">문서 ${info.count}개</div></button>`).join('');
   const shown = files.slice(0, noteLimit);
   $('noteList').innerHTML = (dirHtml + shown.map(n => `<button class="row" data-doc="${esc(n.rel_path)}" onclick="openDoc(this.dataset.doc)">
-      <div class="t">${pins.includes(n.rel_path) ? '📌 ' : ''}${n.ext && n.ext !== '.md' ? `<span class="badge">${esc(n.format || n.ext.slice(1).toUpperCase())}</span>` : ''}${esc(n.title)}</div>
+      <div class="t">${pins.includes(n.rel_path) ? '📌 ' : ''}${n.ext && n.ext !== '.md' ? `<span class="badge">${esc(n.format || n.ext.slice(1).toUpperCase())}</span>` : ''}${esc(n.title)}${originChip(n.rel_path, n.origin)}</div>
       <div class="s">${esc(n.file_name || '')} · ${esc(n.modified_at || '')}</div></button>`).join('')
     + (files.length > noteLimit ? `<button class="btn more" onclick="noteLimit += 200; renderNotes()">더 보기 (${files.length - noteLimit}개 남음)</button>` : ''))
     || '<div class="empty">비어 있는 폴더입니다</div>';
@@ -1371,7 +1386,7 @@ function renderNotes() {
   $('noteList').innerHTML = shown.length ? shown.map(n => {
     const folder = n.rel_path.includes('/') ? n.rel_path.slice(0, n.rel_path.lastIndexOf('/')) : '';
     return `<button class="row" data-doc="${esc(n.rel_path)}" onclick="openDoc(this.dataset.doc)">
-      <div class="t">${pins.includes(n.rel_path) ? '📌 ' : ''}${n.ext && n.ext !== '.md' ? `<span class="badge">${esc(n.format || n.ext.slice(1).toUpperCase())}</span>` : ''}${esc(n.title)}</div>
+      <div class="t">${pins.includes(n.rel_path) ? '📌 ' : ''}${n.ext && n.ext !== '.md' ? `<span class="badge">${esc(n.format || n.ext.slice(1).toUpperCase())}</span>` : ''}${esc(n.title)}${originChip(n.rel_path, n.origin)}</div>
       <div class="s">${esc(n.modified_at || '')}${folder ? ' · ' + esc(folder) : ''}</div>
     </button>`;
   }).join('') + (list.length > noteLimit ? `<button class="btn more" onclick="noteLimit += 100; renderNotes()">더 보기 (${list.length - noteLimit}개 남음)</button>` : '')
@@ -1402,7 +1417,7 @@ async function openDoc(path, back) {
       : (() => { mdCtx = { relPath: d.rel_path, folder: (LOCAL && L.files.get(d.rel_path) || {}).folder || '' };
           try { return `<div class="md">${renderMd(big ? content.slice(0, 400000) : content, { props: d.ext === '.md' || d.ext === '.markdown' })}</div>`; } finally { mdCtx = null; } })();
     $('docBody').innerHTML = `
-      <div class="dmeta">${esc(d.format || '')} · ${esc(d.modified_at || '')} · ${esc(d.rel_path)}${d.read_only ? ' · 📦 읽기 전용' : ''}
+      <div class="dmeta">${isPhoneDoc(d.rel_path, d.origin, d.content) ? '<span class="og-badge ph">📱 휴대폰에서</span>' : `<span class="og-badge pc">💻 ${LOCAL ? '가져온 문서' : 'PC'}</span>`} ${esc(d.format || '')} · ${esc(d.modified_at || '')} · ${esc(d.rel_path)}${d.read_only ? ' · 📦 읽기 전용' : ''}
         ${(d.tags || []).length ? '<br>' + d.tags.map(t => `<span class="tag">#${esc(t)}</span>`).join(' ') : ''}</div>
       <div class="dact">
         <button class="btn" onclick="askAbout()">💬 이 문서에 묻기</button>
@@ -2304,7 +2319,7 @@ function markFind(sel, path) {
 }
 function markOf(sel) {
   const t = sel.text.trim();
-  return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), path: tapPath(), title: tapTitle(), kind: sel.kind || 'text',
+  return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), dev: 'phone', path: tapPath(), title: tapTitle(), kind: sel.kind || 'text',
     page: sel.page || 0, para: sel.kind === 'pdf' ? (sel.a ?? -1) : -1, idx: sel.idx ?? -1, where: sel.where || '', text: t.slice(0, 400), note: '', ts: Date.now() };
 }
 function tapBookmark() {
@@ -2392,7 +2407,7 @@ function refreshMarks() {
 const mkWhen = ts => { const d = new Date(ts); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 function mkRow(m, withDoc) {
   return `<button class="row mk-row" data-mk="${esc(m.id)}" onclick="jumpMark(this.dataset.mk)">
-    <div class="t">${m.note ? '💬' : '🔖'} ${withDoc ? `<b>${esc(m.title)}</b>` : ''}${(m.where || m.page) ? `${withDoc ? ' · ' : ''}<span class="mk-w">${esc(m.where || 'p.' + m.page)}</span>` : ''}</div>
+    <div class="t">${m.note ? '💬' : '🔖'}<span class="og-chip${m.dev === 'desktop' ? ' pc' : ''}" title="${m.dev === 'desktop' ? 'PC에서 단 것' : '휴대폰에서 단 것'}">${m.dev === 'desktop' ? '💻' : '📱'}</span> ${withDoc ? `<b>${esc(m.title)}</b>` : ''}${(m.where || m.page) ? `${withDoc ? ' · ' : ''}<span class="mk-w">${esc(m.where || 'p.' + m.page)}</span>` : ''}</div>
     <div class="mk-quote">${esc(m.text.replace(/\s+/g, ' ').slice(0, 140))}</div>
     ${m.note ? `<div class="mk-note">${esc(m.note)}</div>` : ''}
     <div class="s">${mkWhen(m.edited || m.ts)}</div></button>`;

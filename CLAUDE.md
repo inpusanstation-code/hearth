@@ -239,6 +239,20 @@
 - 시험(빈 data, 시험 문서 6개, CDN이 막혀 Tailwind 없이·pdf.js는 npm 판): 서식 보기 4형식(그림 포함)·전자책 색, 고른 글 상자 버튼·답(가로챈 흉내 AI), 주석 → 서버 저장 → 띠·칩, 휴대폰이 단 PDF 북마크 → 칠·목록·그 자리로, PDF 글자 층 고르기, 녹음 → 새 노트.
   휴대폰 화면을 PC의 /m으로 열어(PC 연결 모드): DOCX 문서 모양, 데스크톱 북마크가 🔖 1로 보임, 휴대폰 북마크가 서버에, 답이 /api/passage/stream, 녹음이 /api/notes/transcribe. **실제 AI·실제 녹음·실제 휴대폰은 아직.**
 
+## 🎤 말로 쓰기 · 🔔 업데이트 알림 · 📱/💻 문서 출처 (2026-11-13)
+- **🎤 말로 쓰기**(사용자: "왜 여긴 메모에 말로 쓰기가 없나"): 노트 편집기 머리(`#noteRawPane`)의 [🎤 말로 쓰기] + 다듬기 방식(✨ 깔끔하게 `voice` / 📋 목록으로 `voice_list` / 그대로 `voice_raw`, 기억 `hearth_dict_style`) — 팔레트에도.
+  MediaRecorder(마이크, 레벨 막대·시간) → ⏹ → 브라우저에서 16kHz 모노 WAV로(`toWav16k` — Gemini가 webm을 안 받을 수 있어서) → `/api/notes/transcribe`(style voice… → `transcribe.tidy`가 `prompts.VOICE_SYSTEM`(휴대폰 말로 쓰기와 같은 문구)으로 군말·되풀이·말하다 고친 부분만 정리, 말투 그대로)
+  → 녹음 시작 때 커서 자리에 `insertText`(Ctrl+Z 됨) → 띠(`#dictBar`) [✨ 다듬은 글 | 🎤 원래 말 | ↩ 넣기 전] 오가기(`dictSwap` — 그사이 그 부분을 고쳤으면 바꾸지 않음). 읽기 모드였으면 분할 편집으로 연다.
+  마이크가 막히면 Windows 설정 → 개인 정보 → 마이크 안내. WebView2의 마이크 허락 창은 실제 PC에서 아직 확인 못 함.
+- **🔔 업데이트 알림**(사용자: "hearth mobile처럼 git에서 업데이트 알림"): `updater.py` — 이 폴더가 git 저장소면 켤 때(20초 뒤)·30분마다 `git fetch origin main`(이 PC의 git 자격 증명, 창 없이) → `HEAD..origin/main` 커밋 수·제목.
+  화면은 30초 뒤·10분마다 `/api/update/status`를 보고 위쪽 띠 `#updBanner`("새 버전이 있습니다 — 커밋 n개" · 무엇이 바뀌었나(커밋 제목 15개) · [⬇ 업데이트] · [나중에] — 그 커밋에서 다시 안 띄움 `hearth_upd_snooze`).
+  [업데이트] = `/api/update/apply`(`git pull --ff-only` — 손으로 고친 코드·갈라진 커밋이면 멈추고 이유) → "받았습니다 — [↻ 지금 다시 켜기]" = `/api/update/restart`(run.bat을 띄우고 1.2초 뒤 이 프로세스 끝 — 새 의존성은 uv sync가 깐다; 저장 안 한 노트가 있으면 먼저 묻는다).
+  팔레트 "🔔 업데이트 확인". 휴대폰 ALLOWED에는 넣지 않았다(데스크톱만).
+- **📱/💻 문서 출처**(사용자: "휴대폰에서 온 문서인지 데스크톱 문서인지 태그든 색이든 직관적으로"): `server.note_origin` — 경로에 '모바일 메모'·'모바일 업로드'·'Hearth 메모' 폴더가 있거나 머리말 `source: 모바일`이면 phone, 아니면 desktop.
+  `/api/notes`의 각 문서·`/api/notes/detail`에 `origin`. 데스크톱: 탐색기 줄 끝 청록 📱(휴대폰 것만 — 다 달면 시끄럽다), 노트 메타 줄 배지 "📱 휴대폰에서"(청록)/"💻 PC"(남색). 휴대폰 화면도 같은 규칙(`isPhoneDoc`).
+  북마크·주석에도 `dev`(phone|desktop) — 목록에 📱/💻(예전 것은 desktop으로 본다).
+- 같이 고침: 탐색기 맨 위 버튼 이름이 잘림(🎧 녹음이 늘어) → 이름 숨기는 폭 17.5rem → 25rem, "수정됨" 표시가 세로로 꺾이던 것 → `shrink-0 whitespace-nowrap`.
+
 ## 대화 세션 (2026-10-27)
 - `chat_store.py`: `data/chats/<id>.json` 하나가 대화 하나. localStorage에 두지 않는다(포트가 바뀌면 브라우저 저장소가 바뀐다).
 - `/api/chat/stream`에 `chat_id`를 주면 서버가 끝날 때(멈춤·끊김 포함) 질문·답·출처를 저장하고, 이어 묻기 history도 저장된 대화에서 다시 조립한다.

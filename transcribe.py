@@ -92,10 +92,11 @@ def transcribe(data: bytes, name: str, settings) -> tuple:
 
 
 def tidy(raw: str, style: str, llm_client) -> tuple:
-    """(제목, 본문) — style: clean | list | raw"""
-    if style == "raw":
-        return "", raw
-    out = llm_client.chat(prompts.REC_SYSTEM + (prompts.REC_LIST if style == "list" else ""), "[받아쓰기 원문]\n" + raw,
+    """(제목, 본문) — style: clean | list | raw (녹음 정리) · voice | voice_list | voice_raw (말로 쓰기 — 군말만 빼고 말투 그대로)"""
+    if style in ("raw", "voice_raw"):
+        return "", raw if style == "raw" else re.sub(r"(^|\s)(음+|어+|으+)(?=[\s,.!?]|$)", r"\1", raw).replace("  ", " ").strip()
+    system = prompts.VOICE_SYSTEM if style.startswith("voice") else prompts.REC_SYSTEM
+    out = llm_client.chat(system + (prompts.REC_LIST if style.endswith("list") else ""), "[받아쓰기 원문]\n" + raw,
                           max_tokens=6000, temperature=0.2, timeout=300)
     out = re.sub(r"<think>[\s\S]*?</think>", "", out).strip()
     m = re.match(r"^\s*제목\s*[:：]\s*(.+)\n+-{3,}\s*\n?", out)

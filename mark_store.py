@@ -11,7 +11,7 @@ from config import DATA_DIR
 
 STORE = DATA_DIR / "marks.json"
 _lock = threading.Lock()
-FIELDS = ("id", "path", "title", "kind", "page", "para", "idx", "where", "text", "note", "ts", "edited")
+FIELDS = ("id", "path", "title", "kind", "page", "para", "idx", "where", "text", "note", "ts", "edited", "dev")   # dev: phone | desktop — 어디서 달았나
 
 
 def _load() -> list:
@@ -41,6 +41,7 @@ def _clean(m: dict) -> dict:
         except (TypeError, ValueError):
             out[k] = 0 if k == "page" else -1
     out["where"] = str(out.get("where") or "")[:120]
+    out["dev"] = out.get("dev") if out.get("dev") in ("phone", "desktop") else "desktop"
     out["text"] = str(out.get("text") or "")[:400]
     out["note"] = str(out.get("note") or "")[:20000]
     now = int(time.time() * 1000)

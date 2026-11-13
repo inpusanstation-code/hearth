@@ -196,6 +196,11 @@ async def lifespan(_app: FastAPI):
     if _needs_local_model(settings):
         model_setup.start_background_download()   # 없으면 뒤에서 받는다(화면 아래 진행률)
     threading.Thread(target=rag_engine.warm_up, name="search-warm-up", daemon=True).start()
+    try:
+        import updater
+        updater.start_background()   # 🔔 GitHub에 새 버전이 있는지(켤 때 + 30분마다)
+    except Exception:
+        pass
     scheduler.add_job(
         scheduled_sync_job,
         "date",
@@ -515,6 +520,7 @@ def list_notes():
 
     for n in notes:
         rel_path = n["rel_path"]
+        n["origin"] = note_origin(rel_path)
         stem = Path(n["file_name"]).stem
         title_to_path[stem.lower()] = rel_path
         title_to_path[n["title"].lower()] = rel_path
@@ -617,6 +623,35 @@ def note_original(path: str = Query(...)):
         raise HTTPException(status_code=404, detail="원본을 볼 수 없는 문서입니다.")
     return FileResponse(target, media_type="application/pdf",
                         headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(target.name)}"})
+
+
+# ---------- 🔔 업데이트 알림(GitHub main에 새 커밋) — updater.py. 데스크톱 화면만(휴대폰 ALLOWED에 없음) ----------
+@app.get("/api/update/status")
+def update_status():
+    import updater
+    return updater.status()
+
+
+@app.post("/api/update/check")
+def update_check():
+    import updater
+    return updater.check()
+
+
+@app.post("/api/update/apply")
+def update_apply():
+    import updater
+    try:
+        return updater.apply()
+    except Exception as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@app.post("/api/update/restart")
+def update_restart():
+    import updater
+    updater.restart()
+    return {"ok": True}
 
 
 @app.get("/api/notes/rendered")
@@ -823,7 +858,23 @@ def get_note_detail(path: str = Query(..., description="노트 상대 경로 또
         request_sync(False)
         detail["indexing_pending"] = True
     detail["chunks"] = chunks
+    detail["origin"] = note_origin(detail["rel_path"], detail.get("content") or "")
     return detail
+
+
+# 📱/💻 문서 출처(사용자: "휴대폰에서 온 문서인지 데스크톱 문서인지 한눈에"): 휴대폰이 만든 것은 정해진 폴더에 들어간다
+# (PC 연결 모드 메모 '모바일 메모/'·업로드 '모바일 업로드/', 휴대폰 모드 메모 'Hearth 메모/' — 휴대폰 폴더를 PC와 동기화해 쓰는 경우) + 메모 머리말 source: 모바일
+PHONE_DIRS = {"모바일 메모", "모바일 업로드", "Hearth 메모"}
+
+
+def note_origin(rel_path: str, content: str = "") -> str:
+    parts = (rel_path or "").replace("\\", "/").split("/")[:-1]
+    if any(p in PHONE_DIRS for p in parts):
+        return "phone"
+    head = content[:400] if content else ""
+    if head.startswith("---") and re.search(r"^source:\s*['\"]?(모바일|휴대폰|mobile|phone)", head, re.M | re.I):
+        return "phone"
+    return "desktop"
 
 
 @app.post("/api/notes")
