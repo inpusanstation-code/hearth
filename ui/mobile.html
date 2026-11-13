@@ -601,7 +601,23 @@ function setFontScale(k) {
 
 // ===== 탭 =====
 let tab = 'ask';
+// 묻기 탭에서 '묻기'를 다시 누를 때마다: 맨 위 질문부터 하나씩 내려가며 그 질문을 화면 맨 위로(마지막 다음엔 다시 첫 질문)
+function jumpNextQuestion() {
+  const box = $('msgs'), qs = [...box.querySelectorAll('.q')];
+  if (!qs.length) return;
+  const top = q => box.scrollTop + q.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+  let i = qs.findIndex(q => top(q) > box.scrollTop + 4);
+  // 바로 전에 이 버튼으로 맞춘 질문 다음으로(손으로 굴렸으면 지금 보이는 자리 다음 질문)
+  if (jumpNextQuestion.last != null && Math.abs(box.scrollTop - jumpNextQuestion.pos) < 6) i = jumpNextQuestion.last + 1;
+  if (i < 0 || i >= qs.length) i = 0;
+  const y = Math.max(0, Math.min(top(qs[i]), box.scrollHeight - box.clientHeight));
+  box.scrollTo({ top: y, behavior: 'smooth' });
+  jumpNextQuestion.last = i; jumpNextQuestion.pos = y;
+  qs[i].animate([{ boxShadow: '0 0 0 3px color-mix(in srgb, var(--ac) 55%, transparent)' }, { boxShadow: '0 0 0 0 transparent' }], { duration: 900, easing: 'ease-out' });
+  if (qs.length > 1) toast(`질문 ${i + 1} / ${qs.length}`, 900);
+}
 function showTab(name) {
+  if (name === 'ask' && tab === 'ask') { jumpNextQuestion(); return; }
   if (name === 'notes' && tab === 'notes') {   // 문서 탭에서 다시 누르면: 찾기·태그·폴더를 풀고 맨 위의 최근 보기로
     $('noteFilter').value = ''; noteTag = ''; noteView = 'recent'; ls.set('hearth_note_view', 'recent'); noteLimit = 60;
     renderNotes(); $('notesView').scrollTo({ top: 0, behavior: 'smooth' });
