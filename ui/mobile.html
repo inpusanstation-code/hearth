@@ -608,10 +608,19 @@ function jumpNextQuestion() {
   const top = q => box.scrollTop + q.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
   let i = qs.findIndex(q => top(q) > box.scrollTop + 4);
   // 바로 전에 이 버튼으로 맞춘 질문 다음으로(손으로 굴렸으면 지금 보이는 자리 다음 질문)
-  if (jumpNextQuestion.last != null && Math.abs(box.scrollTop - jumpNextQuestion.pos) < 6) i = jumpNextQuestion.last + 1;
+  // 바로 전에 맞춘 자리 그대로이거나, 아직 움직이는 중에 또 누르면(빠르게 연속 탭) 그다음 질문으로
+  if (jumpNextQuestion.last != null && (Math.abs(box.scrollTop - jumpNextQuestion.pos) < 6 || jumpNextQuestion.raf)) i = jumpNextQuestion.last + 1;
   if (i < 0 || i >= qs.length) i = 0;
   const y = Math.max(0, Math.min(top(qs[i]), box.scrollHeight - box.clientHeight));
-  box.scrollTo({ top: y, behavior: 'smooth' });
+  // 브라우저의 부드럽게 굴리기는 느려서 직접: 0.18초, 끝에서 살짝 느려지게(거리가 멀어도 같은 시간)
+  cancelAnimationFrame(jumpNextQuestion.raf);
+  const from = box.scrollTop, dist = y - from, t0 = performance.now(), dur = 180;
+  const step = now => {
+    const k = Math.min(1, (now - t0) / dur);
+    box.scrollTop = from + dist * (1 - Math.pow(1 - k, 3));
+    jumpNextQuestion.raf = k < 1 ? requestAnimationFrame(step) : 0;
+  };
+  jumpNextQuestion.raf = requestAnimationFrame(step);
   jumpNextQuestion.last = i; jumpNextQuestion.pos = y;
   qs[i].animate([{ boxShadow: '0 0 0 3px color-mix(in srgb, var(--ac) 55%, transparent)' }, { boxShadow: '0 0 0 0 transparent' }], { duration: 900, easing: 'ease-out' });
   if (qs.length > 1) toast(`질문 ${i + 1} / ${qs.length}`, 900);
