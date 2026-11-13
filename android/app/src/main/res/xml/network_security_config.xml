@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- PC의 Hearth는 집 Wi-Fi·Tailscale 주소(IP가 사용자마다 다름)에서 http로 열린다 → 암호화 없는 연결을 허용한다.
-     GitHub(업데이트)는 https 그대로 -->
-<network-security-config>
-    <base-config cleartextTrafficPermitted="true" />
-</network-security-config>

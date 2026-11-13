@@ -10,10 +10,3 @@ __pycache__/
 *.keystore
 *.jks
 
-# 안드로이드 빌드 결과·로컬 설정(서명 열쇠는 저장소 밖 ~/.hearth 에 둔다)
-android/.gradle/
-android/build/
-android/app/build/
-android/local.properties
-android/.kotlin/
-android/*.log
