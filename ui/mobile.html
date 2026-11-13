@@ -13,17 +13,27 @@
 <link rel="apple-touch-icon" href="/hearth.png" />
 <style>
   /* 데스크톱 Hearth와 같은 색(Obsidian 기본 테마 값). 인터넷 없이도 모양이 나오게 CSS는 이 파일 안에만 */
+  /* Pretendard(OFL): 휴대폰 모드는 APK 안(/lib), PC 모드는 jsDelivr. 못 받으면 휴대폰 기본 글꼴 */
+  @font-face { font-family: 'Pretendard Variable'; font-weight: 45 920; font-style: normal; font-display: swap;
+    src: local('Pretendard Variable'), url('/lib/PretendardVariable.woff2') format('woff2-variations'),
+         url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/woff2/PretendardVariable.woff2') format('woff2-variations'); }
   :root {
-    --bg: #1e1e1e; --bg2: #262626; --bg3: #303030; --line: #363636; --tx: #dadada; --tx2: #a3a3a3; --tx3: #777;
-    --ac: #8a5cf5; --ac2: #a88bfa; --ok: #44cf6e; --warn: #e0ac00; --bad: #fb464c;
+    --bg: #121215; --bg2: #1b1b20; --bg3: #26262d; --line: #2b2b33; --tx: #ececf1; --tx2: #a6a6b2; --tx3: #6f6f7b;
+    --ac: #7c5cff; --ac2: #a796ff; --ok: #44cf6e; --warn: #e0ac00; --bad: #fb464c;
     --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
   }
   @media (prefers-color-scheme: light) {
-    :root { --bg: #ffffff; --bg2: #f6f6f6; --bg3: #ebebeb; --line: #e0e0e0; --tx: #222; --tx2: #555; --tx3: #888; --ac: #7046e0; --ac2: #7046e0; }
+    :root { --bg: #fbfbfd; --bg2: #f1f1f5; --bg3: #e7e7ee; --line: #e3e3ea; --tx: #18181b; --tx2: #52525b; --tx3: #8b8b96; --ac: #6d4aff; --ac2: #6d4aff; }
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--tx);
-    font: 16px/1.6 -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; }
+    font: 16px/1.6 'Pretendard Variable', Pretendard, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    letter-spacing: -0.012em; -webkit-font-smoothing: antialiased; }
+  .ic { width: 1.12em; height: 1.12em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.2em; flex: none; display: inline-block; }
+  nav button b .ic { width: 23px; height: 23px; stroke-width: 1.75; }
+  nav button.on b .ic { stroke-width: 2.2; }
+  header .hbtn .ic { width: 21px; height: 21px; }
+  .send .ic { width: 22px; height: 22px; stroke-width: 2.3; }
   body { display: flex; flex-direction: column; overflow: hidden; overscroll-behavior: none; }
   button, input, textarea, select { font: inherit; color: inherit; }
   button { cursor: pointer; }
@@ -52,8 +62,8 @@
 
   main { flex: 1; min-height: 0; position: relative; }
   .view { position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 16px 20px; }
-  nav { display: flex; border-top: 1px solid var(--line); background: var(--bg); padding-bottom: var(--safe-b); }
-  nav button { flex: 1; background: none; border: 0; padding: 7px 0 6px; font-size: .7rem; color: var(--tx3); display: flex; flex-direction: column; align-items: center; gap: 1px; }
+  nav { display: flex; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(12px); padding-bottom: var(--safe-b); }
+  nav button { flex: 1; background: none; border: 0; padding: 8px 0 7px; font-size: .68rem; font-weight: 600; color: var(--tx3); display: flex; flex-direction: column; align-items: center; gap: 3px; }
   nav button b { font-size: 1.25rem; font-weight: normal; line-height: 1.2; }
   nav button.on { color: var(--ac2); }
 
@@ -75,7 +85,7 @@
   .send { width: 44px; height: 44px; flex: none; border: 0; border-radius: 12px; background: var(--ac); color: #fff; font-size: 1.15rem; }
   .send.stop { background: var(--bad); }
   .modes { display: flex; gap: 6px; padding: 8px 12px 0; align-items: center; }
-  .seg { border: 1px solid var(--line); background: var(--bg2); border-radius: 999px; padding: 3px 11px; font-size: .78rem; color: var(--tx2); }
+  .seg { border: 1px solid var(--line); background: var(--bg2); border-radius: 999px; padding: 4px 12px; font-size: .78rem; color: var(--tx2); font-weight: 550; display: inline-flex; align-items: center; gap: 5px; }
   .seg.on { border-color: var(--ac); color: var(--ac2); background: color-mix(in srgb, var(--ac) 14%, transparent); }
   .modes .sp { flex: 1; }
   .ctitle { font-size: .78rem; color: var(--tx3); max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -103,7 +113,7 @@
   .dmeta { font-size: .78rem; color: var(--tx3); margin-bottom: 10px; }
   .dact { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
 
-  .btn { border: 1px solid var(--line); background: var(--bg2); border-radius: 10px; padding: 8px 13px; font-size: .88rem; }
+  .btn { border: 1px solid var(--line); background: var(--bg2); border-radius: 12px; padding: 8px 13px; font-size: .88rem; font-weight: 550; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
   .btn:active { border-color: var(--ac); }
   .btn.pri { background: var(--ac); border-color: var(--ac); color: #fff; font-weight: 600; }
   .btn.dng { color: var(--bad); }
@@ -131,8 +141,9 @@
   .a .md > :first-child { margin-top: 0; } .a .md > :last-child { margin-bottom: 0; }
 
   /* 연결·메모 */
-  .card { background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
-  .card h3 { margin: 0 0 8px; font-size: .98rem; }
+  .card { background: var(--bg2); border: 1px solid var(--line); border-radius: 18px; padding: 16px; margin-bottom: 12px; }
+  .card h3 { margin: 0 0 8px; font-size: 1rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .card h3 .ic { color: var(--ac2); }
   .kv { display: flex; justify-content: space-between; gap: 10px; font-size: .88rem; padding: 3px 0; }
   .kv span:first-child { color: var(--tx2); flex: none; }
   .kv span:last-child { text-align: right; overflow-wrap: anywhere; }
@@ -157,8 +168,9 @@
   #pdfPages .pg canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   #pdfPages .pg .n { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #999; font-size: .85rem; }
   #pdfPages.pinch { transform-origin: 0 0; }
-  #htmlFrame { width: 100%; height: 75vh; border: 1px solid var(--line); border-radius: 10px; background: #fff; display: block; }
-  #htmlFrame.hidden { display: none; }
+  #htmlWrap { width: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; position: relative; }
+  #htmlWrap.hidden { display: none; }
+  #htmlFrame { width: 100%; height: 75vh; border: 0; background: #fff; display: block; transform-origin: 0 0; }
   .row, nav button, .chip { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .row.pressing { background: var(--bg3); }
   #actSheet { position: fixed; inset: 0; z-index: 45; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; }
@@ -200,6 +212,7 @@
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-chat" viewBox="0 0 24 24"><svg class="lucide lucide-message-circle" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" /></symbol><symbol id="i-chats" viewBox="0 0 24 24"><svg class="lucide lucide-messages-square" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z" /> <path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1" /></symbol><symbol id="i-doc" viewBox="0 0 24 24"><svg class="lucide lucide-file-text" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /> <path d="M14 2v4a2 2 0 0 0 2 2h4" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" /></symbol><symbol id="i-memo" viewBox="0 0 24 24"><svg class="lucide lucide-pen-line" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 20h9" /> <path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z" /></symbol><symbol id="i-settings" viewBox="0 0 24 24"><svg class="lucide lucide-settings" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /> <circle cx="12" cy="12" r="3" /></symbol><symbol id="i-bell" viewBox="0 0 24 24"><svg class="lucide lucide-bell" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /> <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></symbol><symbol id="i-send" viewBox="0 0 24 24"><svg class="lucide lucide-arrow-up" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m5 12 7-7 7 7" /> <path d="M12 19V5" /></symbol><symbol id="i-stop" viewBox="0 0 24 24"><svg class="lucide lucide-square" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <rect width="18" height="18" x="3" y="3" rx="2" /></symbol><symbol id="i-plus" viewBox="0 0 24 24"><svg class="lucide lucide-plus" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M5 12h14" /> <path d="M12 5v14" /></symbol><symbol id="i-search" viewBox="0 0 24 24"><svg class="lucide lucide-search" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="11" cy="11" r="8" /> <path d="m21 21-4.3-4.3" /></symbol><symbol id="i-folder" viewBox="0 0 24 24"><svg class="lucide lucide-folder" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></symbol><symbol id="i-folder-plus" viewBox="0 0 24 24"><svg class="lucide lucide-folder-plus" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 10v6" /> <path d="M9 13h6" /> <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></symbol><symbol id="i-clock" viewBox="0 0 24 24"><svg class="lucide lucide-clock-3" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="10" /> <polyline points="12 6 12 12 16.5 12" /></symbol><symbol id="i-pin" viewBox="0 0 24 24"><svg class="lucide lucide-pin" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 17v5" /> <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" /></symbol><symbol id="i-share" viewBox="0 0 24 24"><svg class="lucide lucide-share-2" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="18" cy="5" r="3" /> <circle cx="6" cy="12" r="3" /> <circle cx="18" cy="19" r="3" /> <line x1="8.59" x2="15.42" y1="13.51" y2="17.49" /> <line x1="15.41" x2="8.59" y1="6.51" y2="10.49" /></symbol><symbol id="i-trash" viewBox="0 0 24 24"><svg class="lucide lucide-trash-2" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M3 6h18" /> <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /> <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /> <line x1="10" x2="10" y1="11" y2="17" /> <line x1="14" x2="14" y1="11" y2="17" /></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><svg class="lucide lucide-pencil" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /> <path d="m15 5 4 4" /></symbol><symbol id="i-copy" viewBox="0 0 24 24"><svg class="lucide lucide-copy" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <rect width="14" height="14" x="8" y="8" rx="2" ry="2" /> <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></symbol><symbol id="i-ext" viewBox="0 0 24 24"><svg class="lucide lucide-external-link" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M15 3h6v6" /> <path d="M10 14 21 3" /> <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></symbol><symbol id="i-mic" viewBox="0 0 24 24"><svg class="lucide lucide-mic" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" /> <path d="M19 10v2a7 7 0 0 1-14 0v-2" /> <line x1="12" x2="12" y1="19" y2="22" /></symbol><symbol id="i-sparkles" viewBox="0 0 24 24"><svg class="lucide lucide-sparkles" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" /> <path d="M20 3v4" /> <path d="M22 5h-4" /> <path d="M4 17v2" /> <path d="M5 18H3" /></symbol><symbol id="i-list" viewBox="0 0 24 24"><svg class="lucide lucide-list" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M3 12h.01" /> <path d="M3 18h.01" /> <path d="M3 6h.01" /> <path d="M8 12h13" /> <path d="M8 18h13" /> <path d="M8 6h13" /></symbol><symbol id="i-book" viewBox="0 0 24 24"><svg class="lucide lucide-book-open" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 7v14" /> <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" /></symbol><symbol id="i-fit" viewBox="0 0 24 24"><svg class="lucide lucide-move-horizontal" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m18 8 4 4-4 4" /> <path d="M2 12h20" /> <path d="m6 8-4 4 4 4" /></symbol><symbol id="i-globe" viewBox="0 0 24 24"><svg class="lucide lucide-globe" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="10" /> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /> <path d="M2 12h20" /></symbol><symbol id="i-file" viewBox="0 0 24 24"><svg class="lucide lucide-file" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /> <path d="M14 2v4a2 2 0 0 0 2 2h4" /></symbol><symbol id="i-back" viewBox="0 0 24 24"><svg class="lucide lucide-arrow-left" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m12 19-7-7 7-7" /> <path d="M19 12H5" /></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><svg class="lucide lucide-refresh-cw" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" /></symbol><symbol id="i-download" viewBox="0 0 24 24"><svg class="lucide lucide-download" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /> <polyline points="7 10 12 15 17 10" /> <line x1="12" x2="12" y1="15" y2="3" /></symbol><symbol id="i-x" viewBox="0 0 24 24"><svg class="lucide lucide-x" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M18 6 6 18" /> <path d="m6 6 12 12" /></symbol><symbol id="i-chev" viewBox="0 0 24 24"><svg class="lucide lucide-chevron-down" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /></symbol><symbol id="i-zin" viewBox="0 0 24 24"><svg class="lucide lucide-zoom-in" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="11" cy="11" r="8" /> <line x1="21" x2="16.65" y1="21" y2="16.65" /> <line x1="11" x2="11" y1="8" y2="14" /> <line x1="8" x2="14" y1="11" y2="11" /></symbol><symbol id="i-zout" viewBox="0 0 24 24"><svg class="lucide lucide-zoom-out" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="11" cy="11" r="8" /> <line x1="21" x2="16.65" y1="21" y2="16.65" /> <line x1="8" x2="14" y1="11" y2="11" /></symbol><symbol id="i-key" viewBox="0 0 24 24"><svg class="lucide lucide-key-round" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /> <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></symbol><symbol id="i-bot" viewBox="0 0 24 24"><svg class="lucide lucide-bot" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 8V4H8" /> <rect width="16" height="12" x="4" y="8" rx="2" /> <path d="M2 14h2" /> <path d="M20 14h2" /> <path d="M15 13v2" /> <path d="M9 13v2" /></symbol><symbol id="i-brain" viewBox="0 0 24 24"><svg class="lucide lucide-brain" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z" /> <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z" /> <path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4" /> <path d="M17.599 6.5a3 3 0 0 0 .399-1.375" /> <path d="M6.003 5.125A3 3 0 0 0 6.401 6.5" /> <path d="M3.477 10.896a4 4 0 0 1 .585-.396" /> <path d="M19.938 10.5a4 4 0 0 1 .585.396" /> <path d="M6 18a4 4 0 0 1-1.967-.516" /> <path d="M19.967 17.484A4 4 0 0 1 18 18" /></symbol><symbol id="i-monitor" viewBox="0 0 24 24"><svg class="lucide lucide-monitor" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <rect width="20" height="14" x="2" y="3" rx="2" /> <line x1="8" x2="16" y1="21" y2="21" /> <line x1="12" x2="12" y1="17" y2="21" /></symbol><symbol id="i-phone" viewBox="0 0 24 24"><svg class="lucide lucide-smartphone" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <rect width="14" height="20" x="5" y="2" rx="2" ry="2" /> <path d="M12 18h.01" /></symbol><symbol id="i-link" viewBox="0 0 24 24"><svg class="lucide lucide-link-2" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M9 17H7A5 5 0 0 1 7 7h2" /> <path d="M15 7h2a5 5 0 1 1 0 10h-2" /> <line x1="8" x2="16" y1="12" y2="12" /></symbol><symbol id="i-check" viewBox="0 0 24 24"><svg class="lucide lucide-check" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M20 6 9 17l-5-5" /></symbol><symbol id="i-home" viewBox="0 0 24 24"><svg class="lucide lucide-house" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /> <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></symbol><symbol id="i-text" viewBox="0 0 24 24"><svg class="lucide lucide-align-left" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M15 12H3" /> <path d="M17 18H3" /> <path d="M21 6H3" /></symbol><symbol id="i-undo" viewBox="0 0 24 24"><svg class="lucide lucide-undo-2" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M9 14 4 9l5-5" /> <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" /></symbol><symbol id="i-info" viewBox="0 0 24 24"><svg class="lucide lucide-info" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></symbol><symbol id="i-image" viewBox="0 0 24 24"><svg class="lucide lucide-image" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <rect width="18" height="18" x="3" y="3" rx="2" ry="2" /> <circle cx="9" cy="9" r="2" /> <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></symbol><symbol id="i-table" viewBox="0 0 24 24"><svg class="lucide lucide-table-2" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18" /></symbol><symbol id="i-flame" viewBox="0 0 24 24"><svg class="lucide lucide-flame" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" /></symbol><symbol id="i-alert" viewBox="0 0 24 24"><svg class="lucide lucide-triangle-alert" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></symbol><symbol id="i-scan" viewBox="0 0 24 24"><svg class="lucide lucide-scan-line" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M3 7V5a2 2 0 0 1 2-2h2" /> <path d="M17 3h2a2 2 0 0 1 2 2v2" /> <path d="M21 17v2a2 2 0 0 1-2 2h-2" /> <path d="M7 21H5a2 2 0 0 1-2-2v-2" /> <path d="M7 12h10" /></symbol><symbol id="i-languages" viewBox="0 0 24 24"><svg class="lucide lucide-languages" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m5 8 6 6" /> <path d="m4 14 6-6 2-3" /> <path d="M2 5h12" /> <path d="M7 2h1" /> <path d="m22 22-5-10-5 10" /> <path d="M14 18h6" /></symbol><symbol id="i-wand" viewBox="0 0 24 24"><svg class="lucide lucide-wand-sparkles" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" /> <path d="m14 7 3 3" /> <path d="M5 6v4" /> <path d="M19 14v4" /> <path d="M10 2v2" /> <path d="M7 8H3" /> <path d="M21 16h-4" /> <path d="M11 3H9" /></symbol><symbol id="i-chev-right" viewBox="0 0 24 24"><svg class="lucide lucide-chevron-right" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m9 18 6-6-6-6" /></symbol><symbol id="i-more" viewBox="0 0 24 24"><svg class="lucide lucide-ellipsis-vertical" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="1" /> <circle cx="12" cy="5" r="1" /> <circle cx="12" cy="19" r="1" /></symbol><symbol id="i-scroll" viewBox="0 0 24 24"><svg class="lucide lucide-scroll-text" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M15 12h-5" /> <path d="M15 8h-5" /> <path d="M19 17V5a2 2 0 0 0-2-2H4" /> <path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3" /></symbol></defs></svg>
   <header>
     <img class="logo" src="/hearth.svg" alt="" />
     <h1 id="hdrTitle">Hearth</h1>
@@ -222,7 +235,7 @@
       <div id="msgs"></div>
       <div class="composer">
         <textarea id="qInput" rows="1" placeholder="내 노트에 물어보세요" enterkeyhint="send"></textarea>
-        <button class="send" id="sendBtn" onclick="sendOrStop()" aria-label="보내기">➤</button>
+        <button class="send" id="sendBtn" onclick="sendOrStop()" aria-label="보내기"><svg class="ic"><use href="#i-send"/></svg></button>
       </div>
     </section>
 
@@ -468,6 +481,44 @@ let token = ls.get(TOKEN_KEY) || '';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// ===== 아이콘: 화면 글의 이모지를 Lucide 선 아이콘으로(노트 본문·AI 답·입력칸·사용자 질문은 건드리지 않음) =====
+const ic = n => `<svg class="ic"><use href="#i-${n}"/></svg>`;
+const EMOJI_ICON = { '💬': 'chat', '🗂️': 'chats', '🗂': 'chats', '📄': 'doc', '✏️': 'pencil', '✏': 'pencil', '⚙️': 'settings', '⚙': 'settings', '🔗': 'link', '🔔': 'bell',
+  '🔎': 'search', '🔍': 'search', '📁': 'folder', '📂': 'folder', '🕘': 'clock', '📌': 'pin', '📤': 'share', '📱': 'phone', '📋': 'copy', '🗑️': 'trash', '🗑': 'trash',
+  '🎤': 'mic', '🎙️': 'mic', '🎙': 'mic', '✨': 'sparkles', '📖': 'book', '↔': 'fit', '🌐': 'globe', '📝': 'text', '🧠': 'brain', '🤖': 'bot', '💻': 'monitor',
+  '🖥️': 'monitor', '🖥': 'monitor', '📲': 'download', '🏠': 'home', '⬇': 'download', '🔄': 'refresh', '🔑': 'key', '📷': 'scan', '✅': 'check', '⚠️': 'alert', '⚠': 'alert',
+  '⏳': 'clock', '🧩': 'sparkles', '📎': 'link', '📦': 'folder', '💾': 'check', '↩': 'undo', '🔥': 'flame', '📊': 'table', '⏹': 'stop', '👆': 'pin' };
+const EMOJI_RE = new RegExp('(' + Object.keys(EMOJI_ICON).sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')️?', 'g');
+const NO_IC = '.md, .q, #vmText, textarea, input, iframe, svg, script, style, .no-ic';
+function iconize(root) {
+  if (!root || (root.nodeType !== 1 && root.nodeType !== 3)) return;
+  const texts = [];
+  if (root.nodeType === 3) texts.push(root);
+  else { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) texts.push(n); }
+  for (const t of texts) {
+    const v = t.nodeValue;
+    if (!v) continue;
+    EMOJI_RE.lastIndex = 0;
+    if (!EMOJI_RE.test(v)) continue;
+    EMOJI_RE.lastIndex = 0;
+    const el = t.parentElement; if (!el || el.closest(NO_IC)) continue;
+    if (el.closest('option, select, title')) { t.nodeValue = v.replace(EMOJI_RE, '').replace(/^\s+/, ''); continue; }   // 고르기 칸 안에는 그림을 못 넣는다
+    const frag = document.createDocumentFragment(); let last = 0;
+    v.replace(EMOJI_RE, (m, e, i) => {
+      if (i > last) frag.appendChild(document.createTextNode(v.slice(last, i)));
+      const tmp = document.createElement('span'); tmp.innerHTML = ic(EMOJI_ICON[e] || EMOJI_ICON[e.replace('️', '')] || 'info');
+      frag.appendChild(tmp.firstChild);
+      last = i + m.length; return m;
+    });
+    if (last < v.length) frag.appendChild(document.createTextNode(v.slice(last)));
+    t.replaceWith(frag);
+  }
+}
+// 화면이 바뀔 때마다(목록·토스트·메뉴) 새로 들어온 글도
+new MutationObserver(ms => { for (const m of ms) { if (m.type === 'characterData') iconize(m.target); else m.addedNodes.forEach(iconize); } })
+  .observe(document.body, { childList: true, subtree: true, characterData: true });
+iconize(document.body);
+
 function toast(msg, ms = 2400) {
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
@@ -497,6 +548,10 @@ async function api(path, opts = {}) {
 // ===== 탭 =====
 let tab = 'ask';
 function showTab(name) {
+  if (name === 'notes' && tab === 'notes') {   // 문서 탭에서 다시 누르면: 찾기·태그·폴더를 풀고 맨 위의 최근 보기로
+    $('noteFilter').value = ''; noteTag = ''; noteView = 'recent'; ls.set('hearth_note_view', 'recent'); noteLimit = 60;
+    renderNotes(); $('notesView').scrollTo({ top: 0, behavior: 'smooth' });
+  }
   tab = name;
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
   ['ask', 'chats', 'notes', 'memo', 'link'].forEach(n => $(n + 'View').classList.toggle('hidden', n !== name));
@@ -734,9 +789,9 @@ function searchHtml(sources) {
   if (!sources || !sources.length) return '<div class="st">찾은 조각이 없습니다.</div>';
   return sources.slice(0, 12).map(s => `
     <button class="row" data-doc="${esc(s.rel_path || s.file_name)}" onclick="openDoc(this.dataset.doc)">
-      <div class="t">📄 ${esc(s.title || s.file_name)}</div>
+      <div class="t">${ic('doc')} ${esc(s.title || s.file_name)}</div>
       <div class="s">${esc(s.header_path || '')}${s.score != null ? ' · ' + esc(s.score) + '%' : ''}</div>
-      <div class="p">${esc((s.snippet || '').slice(0, 200))}</div>
+      <div class="p">${esc((s.snippet || '').replace(/(^|\s)#{1,6}\s/g, ' ').replace(/\*\*|__|`|^>\s?/gm, '').replace(/\s+/g, ' ').trim().slice(0, 200))}</div>
     </button>`).join('');
 }
 function addQ(text) {
@@ -752,7 +807,7 @@ function addA() {
 function scrollToEl(el) { const box = $('msgs'); box.scrollTop = Math.max(0, el.offsetTop - box.offsetTop - 8); }
 
 function setSending(on) {
-  const b = $('sendBtn'); b.classList.toggle('stop', on); b.textContent = on ? '⏹' : '➤'; b.setAttribute('aria-label', on ? '멈추기' : '보내기');
+  const b = $('sendBtn'); b.classList.toggle('stop', on); b.innerHTML = on ? ic('stop') : ic('send'); b.setAttribute('aria-label', on ? '멈추기' : '보내기');
 }
 async function sendOrStop() {
   if (active) {
@@ -770,7 +825,7 @@ async function ask(question) {
   const ctrl = new AbortController();
   active = { id: '', ctrl }; setSending(true);
   let text = '', sources = [], searchQuery = '', t0 = Date.now(), raf = 0;
-  const paint = () => { raf = 0; md.innerHTML = renderMd(text); };
+  const paint = () => { raf = 0; if (mode === 'search' && sources.length) return; md.innerHTML = renderMd(text); };   // 찾기만: 찾은 조각 목록을 글로 덮지 않는다
   try {
     if (!chatId) {
       const c = await api('/api/chats', { method: 'POST', json: { title: '' } });
@@ -974,8 +1029,9 @@ async function openDoc(path, back) {
         ${LOCAL && d.uri ? `<button class="btn" data-u="${esc(d.uri)}" data-m="${isPdf ? 'application/pdf' : ''}" onclick="APP.openFile(this.dataset.u, this.dataset.m)">${isPdf ? '다른 앱으로' : '📄 원본 열기'}</button>` : ''}
         ${(d.backlinks || []).length ? `<button class="btn" onclick="document.getElementById('bl').scrollIntoView({behavior:'smooth'})">🔗 역링크 ${d.backlinks.length}</button>` : ''}
       </div>
-      ${isHtml ? `<div class="filters" style="margin-bottom:8px"><button class="seg on" id="hvHtml" onclick="htmlMode(true)">${richKind === 'docx' ? '📄 문서 모양' : '🌐 HTML로 보기'}</button><button class="seg" id="hvText" onclick="htmlMode(false)">📝 글만</button></div>
-        <iframe id="htmlFrame" sandbox="allow-same-origin" referrerpolicy="no-referrer" title="HTML 문서"></iframe>
+      ${isHtml ? `<div class="filters" style="margin-bottom:8px"><button class="seg on" id="hvHtml" onclick="htmlMode(true)">${richKind === 'docx' ? '📄 문서 모양' : '🌐 HTML로 보기'}</button><button class="seg" id="hvText" onclick="htmlMode(false)">📝 글만</button>
+          ${richKind === 'html' ? `<span style="width:8px;flex:none"></span><button class="seg" data-fit="fit" onclick="setHtmlFit('fit')">↔ 맞춤</button><button class="seg" data-fit="read" onclick="setHtmlFit('read')">📖 읽기</button><button class="seg" data-fit="orig" onclick="setHtmlFit('orig')">원래 크기</button>` : ''}</div>
+        <div id="htmlWrap"><iframe id="htmlFrame" sandbox="allow-same-origin" referrerpolicy="no-referrer" title="HTML 문서"></iframe></div>
         <div id="htmlText" class="hidden">${body}</div>` : body}
       ${big ? `<p class="hint">… 문서가 길어 앞부분만 보여 줍니다. 전체는 ${LOCAL ? '원본 열기로' : 'PC에서'} 보세요.</p>` : ''}
       ${(d.backlinks || []).length ? `<h3 id="bl" style="margin-top:28px;font-size:1rem">🔗 이 문서를 링크한 문서</h3>` + d.backlinks.map(b => `
@@ -983,7 +1039,7 @@ async function openDoc(path, back) {
     $('docBody').dataset.title = d.title || d.file_name;
     // PDF는 원본 보기가 기본(사용자 요청). '📝 글로'를 누르면 다음 PDF부터 글로 연다
     if (isPdf && !back && ls.get('hearth_pdf_view') !== 'text') openPdf(pdfSrc(d), d.title || d.file_name, true);
-    if (isHtml) showHtml(d.uri, ls.get('hearth_l_view_' + richKind) !== 'text', richKind);
+    if (isHtml) showHtml(d.uri, ls.get('hearth_l_view_' + richKind) !== 'text', richKind, d.rel_path, (L.files.get(d.rel_path) || {}).folder);
   } catch (e) {
     if (!(e instanceof NeedPair)) $('docBody').innerHTML = `<div class="empty">⚠ ${esc(e.message)}</div>`;
   }
@@ -995,29 +1051,77 @@ const DOC_CSS = `<style>body{font:15px/1.65 -apple-system,"Malgun Gothic","Apple
 h1{font-size:1.45em;margin:.6em 0 .4em}h1.doc-title{font-size:1.7em;border-bottom:2px solid #ddd;padding-bottom:.3em}h2{font-size:1.25em;margin:1.1em 0 .4em}h3{font-size:1.1em}
 p{margin:.5em 0}table{border-collapse:collapse;margin:.8em 0}td,th{border:1px solid #aaa;padding:5px 9px;vertical-align:top}tr:first-child td{background:#f3f3f3;font-weight:600}
 ul,ol{padding-left:1.4em}img{display:block;margin:.6em 0;max-width:min(100%,360px);max-height:45vh;width:auto;height:auto;object-fit:contain}a{color:#7046e0}</style>`;
-async function showHtml(uri, asHtml, kind = 'html') {
+// HTML 보기 크기: fit = 페이지 전체를 화면 폭에 맞춰 줄임(휴대폰 브라우저처럼, 모양 그대로) | read = 글을 화면 폭에 다시 흘림(고정 폭·여러 단 풀기) | orig = 원래 크기(옆으로 굴림)
+let htmlFitMode = ls.get('hearth_html_fit') || 'fit';
+const REFLOW_CSS = `html,body{width:auto!important;min-width:0!important;max-width:100%!important;margin:0!important;padding:10px!important;overflow-x:hidden!important}
+body *{max-width:100%!important;min-width:0!important;box-sizing:border-box!important;float:none!important;position:static!important}
+body div,body section,body article,body main,body header,body footer,body nav,body aside,body center,body form,body table{width:auto!important}
+body *{flex-wrap:wrap!important}img,video,svg,canvas,iframe{height:auto!important}
+table{display:table!important;width:100%!important;table-layout:auto!important}td,th{word-break:break-word!important}
+pre,code{white-space:pre-wrap!important;word-break:break-word!important}p,li,td,dd{font-size:max(1em,15px)!important;line-height:1.6!important}`;
+function setHtmlFit(m) { htmlFitMode = m; ls.set('hearth_html_fit', m); htmlFit(); }
+function htmlFit() {
+  const fr = $('htmlFrame'), wrap = $('htmlWrap'); if (!fr || !wrap) return;
+  document.querySelectorAll('[data-fit]').forEach(b => b.classList.toggle('on', b.dataset.fit === htmlFitMode));
+  let d; try { d = fr.contentDocument; } catch (e) { return; }
+  if (!d || !d.documentElement) return;
+  const mode = showHtml.kind === 'html' ? htmlFitMode : 'read0';
+  let st = d.getElementById('hearth-reflow');
+  if (mode === 'read') { if (!st) { st = d.createElement('style'); st.id = 'hearth-reflow'; st.textContent = REFLOW_CSS; (d.head || d.documentElement).appendChild(st); } }
+  else if (st) st.remove();
+  const cw = wrap.clientWidth;
+  fr.style.transform = ''; fr.style.width = cw + 'px'; fr.style.height = '0px';   // 먼저 화면 폭으로 줄여 내용의 진짜 크기를 잰다
+  let sw = Math.max(d.documentElement.scrollWidth, d.body ? d.body.scrollWidth : 0);
+  if ((mode === 'fit' || mode === 'orig') && sw > cw + 4) {
+    fr.style.width = sw + 'px';                         // 페이지가 원하는 폭으로 펴고
+    sw = Math.max(sw, d.documentElement.scrollWidth);
+    fr.style.width = sw + 'px';
+    const sh = d.documentElement.scrollHeight;
+    fr.style.height = sh + 'px';
+    if (mode === 'fit') {
+      const k = cw / sw;                                 // 화면 폭에 맞춰 줄인다(모양은 그대로)
+      fr.style.transform = `scale(${k})`;
+      wrap.style.height = Math.ceil(sh * k) + 'px'; wrap.style.overflowX = 'hidden';
+    } else { wrap.style.height = ''; wrap.style.overflowX = 'auto'; }
+  } else {
+    fr.style.height = Math.max(120, d.documentElement.scrollHeight + 4) + 'px';
+    wrap.style.height = ''; wrap.style.overflowX = 'hidden';
+  }
+}
+// 같은 폴더의 CSS·그림(저장한 웹 페이지의 '이름_files/' 등)이 보이게: 앱이 https://hearth.local/tree/<폴더>/<경로>로 내준다(v1.8)
+function htmlBase(relPath, folderUri) {
+  if (!folderUri || !relPath) return '';
+  const dir = relPath.split('/').slice(1, -1).map(encodeURIComponent).join('/');
+  return `${location.origin}/tree/${encodeURIComponent(folderUri)}/${dir ? dir + '/' : ''}`;
+}
+async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = '') {
   const fr = $('htmlFrame'); if (!fr) return;
   showHtml.kind = kind;
   try {
     const r = await fetch('/file?u=' + encodeURIComponent(uri));
     const buf = await r.arrayBuffer();
     let html = kind === 'docx' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${await docxHtml(buf, true)}</body></html>` : decodeText(buf);
-    // 휴대폰 폭에 맞추기: 넓은 그림·표가 화면을 넘지 않게. 링크는 상자 밖(휴대폰 브라우저)으로 열리지 않게 막혀 있다
-    const fit = '<meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;padding:8px;overflow-wrap:anywhere}img,video,svg{max-width:100%;height:auto}table{max-width:100%;display:block;overflow-x:auto}pre{white-space:pre-wrap}</style>';
-    html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + fit) : fit + html;
+    if (kind === 'html') {
+      const base = htmlBase(relPath, folderUri);
+      // 원래 있던 <base>는 지우고 이 문서 자리를 기준으로. 링크는 상자 밖으로 열리지 않게 막혀 있다(sandbox)
+      html = html.replace(/<base\b[^>]*>/gi, '');
+      const head = (base ? `<base href="${base}">` : '') + '<style>html{-webkit-text-size-adjust:100%}</style>';
+      html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + head) : head + html;
+    }
     fr.onload = () => {
-      try {
-        const h = () => { fr.style.height = '0px'; fr.style.height = Math.max(120, fr.contentDocument.documentElement.scrollHeight + 4) + 'px'; };   // 먼저 줄여야 내용 높이만 잰다
-        h(); setTimeout(h, 400); setTimeout(h, 1500);   // 그림이 늦게 오면 다시 잰다
-      } catch (e) { fr.style.height = '75vh'; }
+      htmlFit(); setTimeout(htmlFit, 400); setTimeout(htmlFit, 1500); setTimeout(htmlFit, 4000);   // CSS·그림이 늦게 오면 다시 잰다
+      try { fr.contentDocument.querySelectorAll('img').forEach(im => im.addEventListener('load', () => htmlFit())); } catch (e) {}
     };
     fr.srcdoc = html;
   } catch (e) { asHtml = false; }
   htmlMode(asHtml, true);
 }
+window.addEventListener('resize', () => { if ($('htmlFrame')) htmlFit(); });
 function htmlMode(on, quiet) {
   if (!$('htmlFrame')) return;
-  $('htmlFrame').classList.toggle('hidden', !on); $('htmlText').classList.toggle('hidden', on);
+  $('htmlWrap').classList.toggle('hidden', !on); $('htmlText').classList.toggle('hidden', on);
+  document.querySelectorAll('[data-fit]').forEach(b => { b.classList.toggle('hidden', !on); b.classList.toggle('on', b.dataset.fit === htmlFitMode); });
+  if (on) setTimeout(htmlFit, 0);
   $('hvHtml').classList.toggle('on', on); $('hvText').classList.toggle('on', !on);
   if (!quiet) ls.set('hearth_l_view_' + (showHtml.kind || 'html'), on ? 'rich' : 'text');   // 고른 보기를 같은 형식의 다음 문서에도
 }
