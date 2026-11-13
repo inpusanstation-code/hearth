@@ -449,6 +449,54 @@ function showTab(name) {
   if (name === 'link') renderLink();
 }
 
+// ===== 👆 좌우로 밀어 탭 옮기기: 묻기 ↔ 대화 ↔ 문서 ↔ 메모 ↔ 설정 =====
+const TAB_ORDER = ['ask', 'chats', 'notes', 'memo', 'link'];
+(() => {
+  const main = document.querySelector('main');
+  let sw = null;
+  // 옆으로 굴리는 칸(표·코드·태그 줄·HTML 상자) 안에서 시작한 밀기, 글을 고르거나 쓰는 중이면 탭을 옮기지 않는다
+  const horizScroller = el => {
+    for (; el && el !== main; el = el.parentElement) {
+      if (/^(TEXTAREA|INPUT|SELECT|IFRAME)$/.test(el.tagName)) return true;
+      if (el.scrollWidth > el.clientWidth + 4 && /(auto|scroll)/.test(getComputedStyle(el).overflowX)) return true;
+    }
+    return false;
+  };
+  main.addEventListener('touchstart', e => {
+    sw = null;
+    if (e.touches.length !== 1 || horizScroller(e.target)) return;
+    const t = e.touches[0];
+    if (t.clientX < 24 || t.clientX > innerWidth - 24) return;   // 화면 가장자리는 휴대폰의 '뒤로' 몸짓
+    sw = { x: t.clientX, y: t.clientY, t: Date.now() };
+  }, { passive: true });
+  main.addEventListener('touchmove', e => {
+    if (!sw || sw.lock === 'y') return;
+    const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+    if (!sw.lock && (Math.abs(dx) > 12 || Math.abs(dy) > 12)) sw.lock = Math.abs(dx) > Math.abs(dy) * 1.4 ? 'x' : 'y';
+    if (sw.lock === 'x') {
+      const v = $(tab + 'View'), i = TAB_ORDER.indexOf(tab);
+      const edge = (dx > 0 && i === 0) || (dx < 0 && i === TAB_ORDER.length - 1);
+      v.style.transform = `translateX(${edge ? dx * 0.15 : dx * 0.5}px)`; v.style.opacity = String(1 - Math.min(0.35, Math.abs(dx) / 700));
+    }
+  }, { passive: true });
+  const end = e => {
+    if (!sw) return;
+    const s0 = sw; sw = null;
+    const v = $(tab + 'View'); v.style.transform = ''; v.style.opacity = '';
+    if (s0.lock !== 'x' || !e.changedTouches.length) return;
+    const dx = e.changedTouches[0].clientX - s0.x, fast = Date.now() - s0.t < 450;
+    if (Math.abs(dx) < (fast ? 50 : 110)) return;
+    if (window.getSelection && String(window.getSelection()).length) return;
+    const i = TAB_ORDER.indexOf(tab) + (dx < 0 ? 1 : -1);
+    if (i < 0 || i >= TAB_ORDER.length) return;
+    showTab(TAB_ORDER[i]);
+    const nv = $(TAB_ORDER[i] + 'View');
+    nv.animate([{ transform: `translateX(${dx < 0 ? 40 : -40}px)`, opacity: 0.4 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' });
+  };
+  main.addEventListener('touchend', end);
+  main.addEventListener('touchcancel', () => { if (sw) { const v = $(tab + 'View'); v.style.transform = ''; v.style.opacity = ''; } sw = null; });
+})();
+
 // ===== 연결 상태 =====
 let status = null, wasOff = false;
 function setConn(s) {
@@ -817,7 +865,8 @@ async function openDoc(path, back) {
     const d = await api('/api/notes/detail?path=' + encodeURIComponent(path));
     $('docTitle').textContent = d.title || d.file_name;
     const isPdf = d.ext === '.pdf';
-    const isHtml = LOCAL && d.uri && (d.ext === '.html' || d.ext === '.htm');
+    const richKind = LOCAL && d.uri ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx' })[d.ext] : '';
+    const isHtml = !!richKind;
     const content = d.content || '';
     const big = content.length > 400000;
     const body = d.language
@@ -832,25 +881,32 @@ async function openDoc(path, back) {
         ${LOCAL && d.uri ? `<button class="btn" data-u="${esc(d.uri)}" data-m="${isPdf ? 'application/pdf' : ''}" onclick="APP.openFile(this.dataset.u, this.dataset.m)">${isPdf ? '다른 앱으로' : '📄 원본 열기'}</button>` : ''}
         ${(d.backlinks || []).length ? `<button class="btn" onclick="document.getElementById('bl').scrollIntoView({behavior:'smooth'})">🔗 역링크 ${d.backlinks.length}</button>` : ''}
       </div>
-      ${isHtml ? `<div class="filters" style="margin-bottom:8px"><button class="seg on" id="hvHtml" onclick="htmlMode(true)">🌐 HTML로 보기</button><button class="seg" id="hvText" onclick="htmlMode(false)">📝 글만</button></div>
+      ${isHtml ? `<div class="filters" style="margin-bottom:8px"><button class="seg on" id="hvHtml" onclick="htmlMode(true)">${richKind === 'docx' ? '📄 문서 모양' : '🌐 HTML로 보기'}</button><button class="seg" id="hvText" onclick="htmlMode(false)">📝 글만</button></div>
         <iframe id="htmlFrame" sandbox="allow-same-origin" referrerpolicy="no-referrer" title="HTML 문서"></iframe>
         <div id="htmlText" class="hidden">${body}</div>` : body}
       ${big ? `<p class="hint">… 문서가 길어 앞부분만 보여 줍니다. 전체는 ${LOCAL ? '원본 열기로' : 'PC에서'} 보세요.</p>` : ''}
       ${(d.backlinks || []).length ? `<h3 id="bl" style="margin-top:28px;font-size:1rem">🔗 이 문서를 링크한 문서</h3>` + d.backlinks.map(b => `
         <button class="row" data-doc="${esc(b.rel_path)}" onclick="openDoc(this.dataset.doc)"><div class="t">${esc(b.title)}</div><div class="p">${esc(b.preview || '')}</div></button>`).join('') : ''}`;
     $('docBody').dataset.title = d.title || d.file_name;
-    if (isHtml) showHtml(d.uri, ls.get('hearth_l_htmlview') !== 'text');
+    if (isHtml) showHtml(d.uri, ls.get('hearth_l_view_' + richKind) !== 'text', richKind);
   } catch (e) {
     if (!(e instanceof NeedPair)) $('docBody').innerHTML = `<div class="empty">⚠ ${esc(e.message)}</div>`;
   }
 }
 function closeDoc() { history.back(); }
 // ===== 🌐 HTML 문서를 서식 그대로(휴대폰 모드): 스크립트는 막은 상자(sandbox, allow-scripts 없음)에 원문을 그린다 =====
-async function showHtml(uri, asHtml) {
+// DOCX도 같은 상자에: mammoth가 만든 HTML(제목·굵게·목록·표·그림)에 워드 문서 같은 모양을 입힌다
+const DOC_CSS = `<style>body{font:15px/1.65 -apple-system,"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;color:#222;padding:14px 16px;word-break:keep-all}
+h1{font-size:1.45em;margin:.6em 0 .4em}h1.doc-title{font-size:1.7em;border-bottom:2px solid #ddd;padding-bottom:.3em}h2{font-size:1.25em;margin:1.1em 0 .4em}h3{font-size:1.1em}
+p{margin:.5em 0}table{border-collapse:collapse;margin:.8em 0}td,th{border:1px solid #aaa;padding:5px 9px;vertical-align:top}tr:first-child td{background:#f3f3f3;font-weight:600}
+ul,ol{padding-left:1.4em}img{display:block;margin:.6em 0;max-width:min(100%,360px);max-height:45vh;width:auto;height:auto;object-fit:contain}a{color:#7046e0}</style>`;
+async function showHtml(uri, asHtml, kind = 'html') {
   const fr = $('htmlFrame'); if (!fr) return;
+  showHtml.kind = kind;
   try {
     const r = await fetch('/file?u=' + encodeURIComponent(uri));
-    let html = decodeText(await r.arrayBuffer());
+    const buf = await r.arrayBuffer();
+    let html = kind === 'docx' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${await docxHtml(buf, true)}</body></html>` : decodeText(buf);
     // 휴대폰 폭에 맞추기: 넓은 그림·표가 화면을 넘지 않게. 링크는 상자 밖(휴대폰 브라우저)으로 열리지 않게 막혀 있다
     const fit = '<meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;padding:8px;overflow-wrap:anywhere}img,video,svg{max-width:100%;height:auto}table{max-width:100%;display:block;overflow-x:auto}pre{white-space:pre-wrap}</style>';
     html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + fit) : fit + html;
@@ -868,7 +924,7 @@ function htmlMode(on, quiet) {
   if (!$('htmlFrame')) return;
   $('htmlFrame').classList.toggle('hidden', !on); $('htmlText').classList.toggle('hidden', on);
   $('hvHtml').classList.toggle('on', on); $('hvText').classList.toggle('on', !on);
-  if (!quiet) ls.set('hearth_l_htmlview', on ? 'html' : 'text');   // 고른 보기를 다음 HTML 문서에도
+  if (!quiet) ls.set('hearth_l_view_' + (showHtml.kind || 'html'), on ? 'rich' : 'text');   // 고른 보기를 같은 형식의 다음 문서에도
 }
 // 안드로이드 뒤로 가기: 문서 보기를 닫고, 다른 탭이면 묻기로. 처리했으면 true(아니면 앱을 뒤로 보낸다)
 window.hearthBack = function () {
@@ -1136,6 +1192,8 @@ async function syncNow() {
 // (multilingual-e5-small, 데스크톱 local_ko와 같은 모델, transformers.js) → 찾은 조각으로 AI(휴대폰에 넣은 키)가 답한다.
 // 저장은 IndexedDB(files·texts·chunks·chats). 화면 쪽은 PC 모드와 같은 코드를 쓰고, api()가 여기(localApi)로 온다.
 const EXTRACT_VER = 1;          // 글 뽑기·조각 나누기 방식을 바꾸면 올린다(모든 문서를 다시 읽는다)
+const EXTRACT_VERS = { docx: 2, html: 2, htm: 2 };   // 형식별 판: 그 형식만 다시 읽는다(DOCX 표·그림, HTML 구조 — 2026-11-13)
+const extractVer = ext => EXTRACT_VERS[ext] || EXTRACT_VER;
 const CHUNK_TARGET = 380, CHUNK_MAX = 520;   // 글자 수(한국어 약 256토큰 안)
 const E5_MODEL = 'Xenova/multilingual-e5-small';
 const EXT_LABEL = { md: 'MD', markdown: 'MD', txt: 'TXT', pdf: 'PDF', docx: 'DOCX', xlsx: 'XLSX', xls: 'XLS', csv: 'CSV', tsv: 'TSV', hwp: 'HWP', hwpx: 'HWPX', html: 'HTML', htm: 'HTML' };
@@ -1220,10 +1278,63 @@ async function pdfText(buf) {
   doc.destroy();
   return out.join('\n\n');
 }
-async function docxText(buf) {
+// HTML(문서 모양) → 마크다운 글(색인·글만 보기용): 제목·굵게·목록·표 구조를 남기고 그림은 뺀다
+function htmlToMd(root) {
+  const inline = n => {
+    if (n.nodeType === 3) return n.nodeValue.replace(/\s+/g, ' ');
+    if (n.nodeType !== 1) return '';
+    const t = n.tagName.toLowerCase();
+    if (['script', 'style', 'noscript', 'img', 'svg'].includes(t)) return '';
+    if (t === 'br') return '\n';
+    const inner = [...n.childNodes].map(inline).join('');
+    if ((t === 'b' || t === 'strong') && inner.trim()) return `**${inner.trim()}**`;
+    if ((t === 'i' || t === 'em') && inner.trim()) return `*${inner.trim()}*`;
+    return inner;
+  };
+  const out = [];
+  const block = (n, depth = 0) => {
+    if (n.nodeType === 3) { const t = n.nodeValue.trim(); if (t) out.push(t); return; }
+    if (n.nodeType !== 1) return;
+    const t = n.tagName.toLowerCase();
+    if (['script', 'style', 'noscript', 'head', 'template'].includes(t)) return;
+    const h = t.match(/^h([1-6])$/);
+    if (h) { const x = inline(n).trim(); if (x) out.push('#'.repeat(+h[1]) + ' ' + x); return; }
+    if (t === 'p' || t === 'blockquote' || t === 'pre') { const x = inline(n).trim(); if (x) out.push(t === 'blockquote' ? '> ' + x : x); return; }
+    if (t === 'ul' || t === 'ol') {
+      const items = [...n.children].filter(c => c.tagName.toLowerCase() === 'li');
+      out.push(items.map((li, i) => '  '.repeat(depth) + (t === 'ol' ? `${i + 1}. ` : '- ') +
+        [...li.childNodes].filter(c => !(c.nodeType === 1 && /^(ul|ol)$/i.test(c.tagName))).map(inline).join('').trim()
+        + [...li.children].filter(c => /^(ul|ol)$/i.test(c.tagName)).map(c => { const save = out.length; block(c, depth + 1); return '\n' + out.splice(save).join('\n'); }).join('')).join('\n'));
+      return;
+    }
+    if (t === 'table') {
+      const rows = [...n.querySelectorAll('tr')].map(tr => [...tr.children].map(td => inline(td).replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim()));
+      if (rows.length) {
+        const w = Math.max(...rows.map(r => r.length));
+        const line = r => '| ' + Array.from({ length: w }, (_, i) => r[i] || '').join(' | ') + ' |';
+        out.push([line(rows[0]), '|' + ' --- |'.repeat(w), ...rows.slice(1).map(line)].join('\n'));
+      }
+      return;
+    }
+    if (t === 'li') { const x = inline(n).trim(); if (x) out.push('- ' + x); return; }
+    const kids = [...n.childNodes];
+    if (kids.some(c => c.nodeType === 1 && /^(p|div|h[1-6]|ul|ol|table|blockquote|pre|section|article|li|header|footer|main|nav)$/i.test(c.tagName))) kids.forEach(c => block(c, depth));
+    else { const x = inline(n).trim(); if (x) out.push(x); }
+  };
+  block(root);
+  return out.join('\n\n').replace(/[ \t]+\n/g, '\n').replace(/ {2,}/g, ' ').trim();
+}
+const DOCX_STYLES = ["p[style-name='Title'] => h1.doc-title:fresh", "p[style-name='Subtitle'] => h2.doc-sub:fresh",
+  "p[style-name='제목'] => h1.doc-title:fresh", "p[style-name='부제'] => h2.doc-sub:fresh", "r[style-name='Strong'] => strong"];
+async function docxHtml(buf, withImages) {
   await loadScript('/lib/mammoth.browser.min.js');
-  try { return (await mammoth.convertToMarkdown({ arrayBuffer: buf })).value.replace(/\\([.\-()#*_!\[\]])/g, '$1'); }
-  catch (e) { return (await mammoth.extractRawText({ arrayBuffer: buf })).value; }
+  const opts = { styleMap: DOCX_STYLES };
+  if (!withImages) opts.convertImage = mammoth.images.imgElement(() => ({ src: '' }));
+  return (await mammoth.convertToHtml({ arrayBuffer: buf }, opts)).value;
+}
+async function docxText(buf) {
+  try { return htmlToMd(new DOMParser().parseFromString(`<body>${await docxHtml(buf, false)}</body>`, 'text/html').body); }
+  catch (e) { await loadScript('/lib/mammoth.browser.min.js'); return (await mammoth.extractRawText({ arrayBuffer: buf })).value; }
 }
 async function sheetText(buf) {
   await loadScript('/lib/xlsx.full.min.js');
@@ -1296,7 +1407,7 @@ async function extractLocal(f) {
   if (!r.ok) throw new Error('파일을 읽지 못했습니다');
   const buf = await r.arrayBuffer();
   if (['md', 'markdown', 'txt', 'csv', 'tsv'].includes(ext)) return decodeText(buf);
-  if (ext === 'html' || ext === 'htm') return new DOMParser().parseFromString(decodeText(buf), 'text/html').body.innerText || '';
+  if (ext === 'html' || ext === 'htm') { const d = new DOMParser().parseFromString(decodeText(buf), 'text/html'); return htmlToMd(d.body) || d.body.textContent || ''; }
   if (ext === 'pdf') return pdfText(buf);
   if (ext === 'docx') return docxText(buf);
   if (ext === 'xlsx' || ext === 'xls') return sheetText(buf);
@@ -1547,7 +1658,7 @@ async function indexLocalFile(f) {
   const recs = parts.map((c, i) => ({ id: `${f.path}#${i}`, path: f.path, i, head: c.head, text: c.text, vec: null }));
   recs.forEach(r => L.chunks.set(r.id, r));
   L.byPath.set(f.path, recs.map(r => r.id));
-  const rec = { path: f.path, uri: f.uri, folder: f.folder, size: f.size, mtime: f.mtime, ver: EXTRACT_VER, ext,
+  const rec = { path: f.path, uri: f.uri, folder: f.folder, size: f.size, mtime: f.mtime, ver: extractVer(ext), ext,
     title: meta.title, tags: meta.tags, links: meta.links, preview: meta.preview || (error ? '⚠ ' + error : ''), n: recs.length, error };
   L.files.set(f.path, rec);
   await dbPut('texts', { path: f.path, text });
@@ -1566,7 +1677,7 @@ async function localSync(force) {
     for (const f of r.files) {
       seen.add(f.path);
       const o = L.files.get(f.path);
-      if (force || !o || o.mtime !== f.mtime || o.size !== f.size || o.ver !== EXTRACT_VER || o.uri !== f.uri) todo.push(f);
+      if (force || !o || o.mtime !== f.mtime || o.size !== f.size || o.ver !== extractVer(extOf(f.path)) || o.uri !== f.uri) todo.push(f);
     }
     const folderNames = new Set(localFolders().map(x => x.name));
     for (const p of [...L.files.keys()]) {
