@@ -31,6 +31,8 @@ _listener = {"server": None, "thread": None, "port": 0, "error": ""}
 # 휴대폰(토큰)으로 쓸 수 있는 것: (메서드, 경로 정규식)
 ALLOWED = [
     ("GET", r"/api/mobile/(me|status)"),
+    ("GET|PUT|DELETE", r"/api/mobile/phone-files"),   # 📲 휴대폰 폴더 → PC '휴대폰 문서/<기기>/'
+    ("POST", r"/api/mobile/phone-files/done"),
     ("POST", r"/api/mobile/unpair"),
     ("GET", r"/api/notes"),
     ("GET", r"/api/notes/(detail|original|sheet)"),

@@ -381,6 +381,88 @@ def _bearer(request: Request) -> str:
     return auth[7:].strip() if auth.lower().startswith("bearer ") else ""
 
 
+# ---------- 📲 휴대폰 폴더 → PC (사용자: "폰에서는 PC 걸 볼 수 있는데 PC에서는 폰 걸 못 본다") ----------
+# 휴대폰 앱(v1.14~)이 고른 폴더의 문서를 볼트 '휴대폰 문서/<기기 이름>/' 아래로 그대로 보낸다(같은 경로, 바뀐 것만, 휴대폰에서 없어진 건 PC 휴지통으로).
+# 이 폴더는 휴대폰 것을 비춰 두는 곳 — PC에서 고친 것은 다음 동기화 때 휴대폰 판으로 덮일 수 있다.
+PHONE_MIRROR = "휴대폰 문서"
+PHONE_MAX_BYTES = 300 * 1024 * 1024
+
+
+def _phone_root(request: Request) -> Path:
+    dev = mobile_link.check_token(_bearer(request))
+    if not dev:
+        raise HTTPException(401, "짝지은 기기만 보낼 수 있습니다.")
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", (dev.get("name") or "휴대폰").strip()).strip(". ") or "휴대폰"
+    return get_active_local_vault_dir(load_settings()) / PHONE_MIRROR / name[:60]
+
+
+def _phone_file(root: Path, rel: str) -> Path:
+    rel = (rel or "").replace("\\", "/").strip("/")
+    parts = [x for x in rel.split("/") if x]
+    if not parts or any(x in (".", "..") or x.startswith(".") for x in parts) or ":" in rel:
+        raise HTTPException(400, "잘못된 경로입니다.")
+    if Path(parts[-1]).suffix.lower() not in SUPPORTED_EXTENSIONS:
+        raise HTTPException(400, "Hearth가 읽지 않는 형식입니다.")
+    p = (root / "/".join(parts)).resolve()
+    if root.resolve() not in p.parents:
+        raise HTTPException(400, "잘못된 경로입니다.")
+    return p
+
+
+@app.get("/api/mobile/phone-files")
+def phone_files_list(request: Request):
+    root = _phone_root(request)
+    out = []
+    if root.is_dir():
+        for f in root.rglob("*"):
+            if f.is_file() and not any(x.startswith(".") for x in f.relative_to(root).parts):
+                st = f.stat()
+                out.append({"path": f.relative_to(root).as_posix(), "size": st.st_size, "mtime": int(st.st_mtime * 1000)})
+    return {"root": f"{PHONE_MIRROR}/{root.name}", "files": out}
+
+
+@app.put("/api/mobile/phone-files")
+async def phone_file_put(request: Request, path: str = Query(...), mtime: int = Query(0)):
+    root = _phone_root(request)
+    p = _phone_file(root, path)
+    data = await request.body()
+    if len(data) > PHONE_MAX_BYTES:
+        raise HTTPException(413, "파일이 너무 큽니다(300MB까지).")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".hearth-part")
+    tmp.write_bytes(data)
+    tmp.replace(p)
+    if mtime > 0:   # 휴대폰 파일의 수정 시각을 그대로 — 다음 동기화에서 '바뀐 것'을 크기·시각으로 가린다
+        import os
+        os.utime(p, (mtime / 1000, mtime / 1000))
+    return {"ok": True, "path": path, "size": len(data)}
+
+
+@app.delete("/api/mobile/phone-files")
+def phone_file_delete(request: Request, path: str = Query(...)):
+    root = _phone_root(request)
+    p = _phone_file(root, path)
+    if p.exists():
+        from cloud_sync import _move_to_trash
+        try:
+            _move_to_trash(p)
+        except ValueError as e:
+            raise HTTPException(500, str(e))
+        d = p.parent   # 비게 된 폴더는 걷는다
+        while d != root and d.is_dir() and not any(d.iterdir()):
+            d.rmdir(); d = d.parent
+    return {"ok": True}
+
+
+@app.post("/api/mobile/phone-files/done")
+def phone_files_done(request: Request):
+    """다 보냈으면 색인(바뀐 것만) — 파일마다 하지 않고 한 번에"""
+    _phone_root(request)
+    sync_manager._notes_cache = None
+    request_sync()
+    return {"ok": True}
+
+
 @app.get("/api/mobile/me")
 def mobile_me(request: Request):
     return {"ok": True, "device": mobile_link.check_token(_bearer(request))}
@@ -864,7 +946,7 @@ def get_note_detail(path: str = Query(..., description="노트 상대 경로 또
 
 # 📱/💻 문서 출처(사용자: "휴대폰에서 온 문서인지 데스크톱 문서인지 한눈에"): 휴대폰이 만든 것은 정해진 폴더에 들어간다
 # (PC 연결 모드 메모 '모바일 메모/'·업로드 '모바일 업로드/', 휴대폰 모드 메모 'Hearth 메모/' — 휴대폰 폴더를 PC와 동기화해 쓰는 경우) + 메모 머리말 source: 모바일
-PHONE_DIRS = {"모바일 메모", "모바일 업로드", "Hearth 메모"}
+PHONE_DIRS = {"모바일 메모", "모바일 업로드", "Hearth 메모", "휴대폰 문서"}
 
 
 def note_origin(rel_path: str, content: str = "") -> str:

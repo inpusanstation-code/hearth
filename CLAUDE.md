@@ -220,6 +220,10 @@
   **`ui/mobile.html`은 hearth-mobile에도 같은 파일이 있다** — 앱은 hearth-mobile main의 것을 GitHub에서 받아 쓰고, 이 저장소의 것은 PC가 브라우저에 내보낸다. 고치면 둘 다.
   앱용 코드는 `window.AndroidApp`이 있을 때만 돈다(앱 저장소·`pcPaired`·`reconnect`·`hearthBack`·`hearthUpdate`·📲 앱 업데이트 카드).
 - 휴대폰 화면이 새 API를 쓰면 `mobile_link.ALLOWED`에도 넣는다(아니면 휴대폰에서 403).
+- **📲 휴대폰 폴더 → PC**(2026-11-13, 사용자: "폰에서는 PC 걸 볼 수 있는데 PC에서는 폰 걸 못 본다" — 휴대폰 모드 폴더의 문서는 휴대폰에만 있었다): 휴대폰 앱 v1.14(`PhoneSync.kt`)가 보낸다.
+  `GET|PUT|DELETE /api/mobile/phone-files?path=`(+`&mtime=` 휴대폰 수정 시각을 그대로 `os.utime`) · `POST /api/mobile/phone-files/done`(색인 `request_sync`) — 기기 토큰만(`_phone_root`: 그 기기 이름 폴더 `볼트/휴대폰 문서/<기기 이름>/`),
+  경로는 그 폴더 안·점 파일 없음·Hearth가 읽는 형식만(`_phone_file`), 300MB까지, 지우기는 휴지통. `휴대폰 문서`는 `PHONE_DIRS`에 있어 📱 폰으로 보인다.
+  이 폴더는 휴대폰 것을 비춰 두는 곳이라 PC에서 고친 것은 다음 동기화 때 휴대폰 판으로 덮일 수 있다.
 
 ## 휴대폰 기능을 데스크톱에도 + 휴대폰 PC 연결 모드와 같은 데이터 (2026-11-13, 사용자: "모바일에만 있는 기능 데스크톱에도, 연동되게 싱크")
 - 사용자가 고른 범위: 북마크·주석 / 고른 글 상자 / 녹음 파일로 노트 / 전자책·DOCX·HTML 서식 보기, 싱크는 **PC 연결 모드에서 같은 데이터**(휴대폰 모드(휴대폰 폴더)는 따로 둔다).

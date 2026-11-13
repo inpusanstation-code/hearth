@@ -207,6 +207,7 @@
   #pdfPages .pg .mk { position: absolute; box-shadow: inset 3px 0 0 #f5a524; background: rgba(245,165,36,.13); border-radius: 3px; pointer-events: none; z-index: 1; }
   #pdfPages .pg .mk.cm::after { content: attr(data-n); position: absolute; right: -4px; top: -8px; font-size: 12px; }
   .og-chip { display: inline-block; margin-left: 5px; font-size: .64rem; font-weight: 600; line-height: 1; padding: 2px 5px; border-radius: 5px; vertical-align: 1px; white-space: nowrap; color: #2dd4bf; background: rgba(20,184,166,.16); border: 1px solid rgba(20,184,166,.5); }
+  .ps-row { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; font-size: .85rem; }
   .og-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 2px 0 8px; font-size: .74rem; color: var(--tx2); }
   .og-sum .og-chip { margin-left: 0; } .og-sum .mut { opacity: .7; }
   .og-chip.pc { color: #a5b4fc; background: rgba(129,140,248,.12); border-color: rgba(129,140,248,.4); }
@@ -458,6 +459,14 @@
           <div class="hint">PC의 Hearth(설정 → 📱 휴대폰 연결)에 붙어 PC의 색인·대화로 묻습니다. 휴대폰 모드의 폴더·대화는 그대로 남고, 언제든 돌아올 수 있습니다.</div>
           <div class="dact" style="margin:10px 0 0"><button class="btn" onclick="APP.usePc()">💻 PC에 연결</button></div>
         </div>
+      </div>
+      <!-- 📲 휴대폰 폴더 → PC (앱 v1.14~): PC에서도 휴대폰 문서를 보게 -->
+      <div class="card hidden" id="phoneSyncCard">
+        <h3>📲 휴대폰 문서를 PC로</h3>
+        <div class="hint">고른 폴더의 문서를 짝지은 PC Hearth의 <b>'휴대폰 문서/이 기기 이름/'</b> 폴더로 보냅니다 — PC에서도 📱 폰 표시로 보이고 찾을 수 있습니다. 바뀐 것만 보내고, 휴대폰에서 지운 것은 PC 휴지통으로 갑니다.</div>
+        <label class="ps-row"><input type="checkbox" id="psAuto" onchange="ls.set('hearth_pc_sync', this.checked ? '1' : '0'); psRender()"> 앱을 열 때 저절로 보내기 (10분에 한 번)</label>
+        <div class="kv"><span>상태</span><span id="psState">—</span></div>
+        <div class="dact" style="margin:10px 0 0"><button class="btn pri" id="psBtn" onclick="psNow()">📤 지금 PC로 보내기</button></div>
       </div>
       <div id="pcCards">
       <div class="card">
@@ -1332,7 +1341,7 @@ async function loadNotes(force) {
 }
 // 📱/💻 문서 출처(사용자: "휴대폰에서 온 문서인지 데스크톱 문서인지 한눈에") — 데스크톱 server.note_origin과 같은 규칙:
 // 휴대폰이 만든 것은 '모바일 메모/'·'모바일 업로드/'(PC 연결 모드)·'Hearth 메모/'(휴대폰 모드) 폴더에, 또는 메모 머리말 source: 모바일
-const PHONE_DIRS = ['모바일 메모', '모바일 업로드', 'Hearth 메모'];
+const PHONE_DIRS = ['모바일 메모', '모바일 업로드', 'Hearth 메모', '휴대폰 문서'];
 function isPhoneDoc(path, origin, content) {
   if (origin) return origin === 'phone';
   if ((path || '').split('/').slice(0, -1).some(p => PHONE_DIRS.includes(p))) return true;
@@ -2930,6 +2939,41 @@ async function uploadFiles() {
 // ===== 📲 앱 업데이트 (안드로이드 앱에서만) =====
 let updInfo = {};
 function fmtTime(ms) { if (!ms) return '아직'; const d = new Date(ms); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+// ===== 📲 휴대폰 문서 → PC (앱이 보낸다 — PhoneSync.kt) =====
+let PS = null;
+function psFmt(st) {
+  if (!st) return '—';
+  const when = st.at ? new Date(st.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  switch (st.state) {
+    case 'running': return st.step === 'list' ? '⏳ PC와 비교하는 중…' : `⏳ 보내는 중 ${st.done + 1} / ${st.total} · ${esc((st.file || '').split('/').pop())}`;
+    case 'done': return `✅ ${when} — 새로·바뀐 것 ${st.up}개${st.del ? ` · 지운 것 ${st.del}개` : ''} · 같은 것 ${st.same}개${(st.errors || []).length ? ` · ⚠ 못 보낸 것 ${st.errors.length}개` : ''}<br><span class="mut">PC: ${esc(st.root || '')}</span>`;
+    case 'stopped': return '⏹ 멈췄습니다';
+    case 'offline': return '⚠ ' + esc(st.error || 'PC에 닿지 않습니다');
+    case 'no_pc': return '아직 PC와 짝짓지 않았습니다 — 설정 → 💻 PC에 연결로 한 번 짝지으세요(그다음엔 휴대폰 모드에서도 보냅니다).';
+    case 'error': return '⚠ ' + esc(st.error || '');
+    default: return '아직 보낸 적 없음';
+  }
+}
+function psRender() {
+  const card = $('phoneSyncCard'); if (!card) return;
+  const ok = !!(APP && APP.syncPhone);
+  card.classList.toggle('hidden', !APP);
+  if (!ok) { $('psState').innerHTML = '새 앱(v1.14)에서 됩니다 — 🔔 앱 업데이트'; $('psBtn').disabled = true; $('psAuto').disabled = true; return; }
+  if (!PS) { try { PS = JSON.parse(APP.syncPhoneState()); } catch (e) { PS = null; } }
+  $('psAuto').checked = ls.get('hearth_pc_sync') !== '0';
+  $('psState').innerHTML = psFmt(PS);
+  const run = PS && PS.state === 'running';
+  $('psBtn').textContent = run ? '⏹ 멈추기' : '📤 지금 PC로 보내기';
+}
+function psNow() {
+  if (PS && PS.state === 'running') { APP.syncPhoneStop(); return; }
+  PS = { state: 'running', step: 'list' }; psRender();
+  APP.syncPhone(JSON.stringify(Object.keys(EXT_LABEL)));
+}
+window.hearthSync = (st) => {
+  PS = st; psRender();
+  if (st.state === 'done' && st.up + st.del > 0 && !LOCAL) setTimeout(() => { try { loadNotes(true); } catch (e) {} }, 4000);   // PC 연결 모드면 PC가 색인한 뒤 목록에
+};
 function renderApp() {
   if (!APP) return;
   let a = {}; try { a = JSON.parse(APP.appInfo()); } catch (e) { return; }
@@ -3013,6 +3057,7 @@ function applyLocalUi() {
   $('connDot').title = '휴대폰 모드';
 }
 function renderLink() {
+  psRender();
   if (LOCAL) { renderApp(); renderLocalCards(); $('appCard').parentElement !== $('linkView') && $('linkView').appendChild($('appCard')); return; }
   if (APP) $('backLocal').classList.remove('hidden');
   renderApp();
