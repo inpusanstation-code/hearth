@@ -3226,7 +3226,7 @@ async function syncNow() {
 // (multilingual-e5-small, 데스크톱 local_ko와 같은 모델, transformers.js) → 찾은 조각으로 AI(휴대폰에 넣은 키)가 답한다.
 // 저장은 IndexedDB(files·texts·chunks·chats). 화면 쪽은 PC 모드와 같은 코드를 쓰고, api()가 여기(localApi)로 온다.
 const EXTRACT_VER = 1;          // 글 뽑기·조각 나누기 방식을 바꾸면 올린다(모든 문서를 다시 읽는다)
-const EXTRACT_VERS = { docx: 2, html: 2, htm: 2, hwp: 2, hwpx: 2 };   // hwp·hwpx 2: 특수 빈칸·표 안 글 두 번(2026-11-13)   // 형식별 판: 그 형식만 다시 읽는다(DOCX 표·그림, HTML 구조 — 2026-11-13)
+const EXTRACT_VERS = { docx: 2, html: 2, htm: 2, hwp: 3, hwpx: 2 };   // hwp·hwpx 2: 특수 빈칸·표 안 글 두 번(2026-11-13)   // 형식별 판: 그 형식만 다시 읽는다(DOCX 표·그림, HTML 구조 — 2026-11-13)
 const extractVer = ext => EXTRACT_VERS[ext] || EXTRACT_VER;
 const CHUNK_TARGET = 380, CHUNK_MAX = 520;   // 글자 수(한국어 약 256토큰 안)
 const E5_MODEL = 'Xenova/multilingual-e5-small';
@@ -3434,8 +3434,15 @@ async function sheetText(buf) {
   }).join('\n\n');
 }
 async function inflateRaw(u8) {
-  const ds = new DecompressionStream('deflate-raw');
-  return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(ds)).arrayBuffer());
+  // 브라우저 압축 풀기는 압축 끝 뒤에 남은 바이트가 있으면 통째로 실패한다(실제 한글 파일에서 흔함 — 사용자 파일 Section0) →
+  // SheetJS의 순수 JS 풀기로 다시(남은 바이트는 무시)
+  try {
+    const ds = new DecompressionStream('deflate-raw');
+    return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(ds)).arrayBuffer());
+  } catch (e) {
+    if (window.XLSX && XLSX.CFB && XLSX.CFB.utils._inflateRaw) return new Uint8Array(XLSX.CFB.utils._inflateRaw(u8));
+    throw e;
+  }
 }
 // HWP 5(한글 97 이후 기본): OLE 묶음 → BodyText/Section* (보통 압축) → 문단 글자 레코드(태그 67)
 async function hwpText(buf) {
