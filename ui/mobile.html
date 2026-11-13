@@ -152,6 +152,8 @@
   #pdfPages .pg canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   #pdfPages .pg .n { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #999; font-size: .85rem; }
   #pdfPages.pinch { transform-origin: 0 0; }
+  #htmlFrame { width: 100%; height: 75vh; border: 1px solid var(--line); border-radius: 10px; background: #fff; display: block; }
+  #htmlFrame.hidden { display: none; }
   .picker { display: flex; align-items: center; gap: 8px; text-align: left; }
   .picker #lcModelName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #modelSheet { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; }
@@ -815,6 +817,7 @@ async function openDoc(path, back) {
     const d = await api('/api/notes/detail?path=' + encodeURIComponent(path));
     $('docTitle').textContent = d.title || d.file_name;
     const isPdf = d.ext === '.pdf';
+    const isHtml = LOCAL && d.uri && (d.ext === '.html' || d.ext === '.htm');
     const content = d.content || '';
     const big = content.length > 400000;
     const body = d.language
@@ -829,16 +832,44 @@ async function openDoc(path, back) {
         ${LOCAL && d.uri ? `<button class="btn" data-u="${esc(d.uri)}" data-m="${isPdf ? 'application/pdf' : ''}" onclick="APP.openFile(this.dataset.u, this.dataset.m)">${isPdf ? '다른 앱으로' : '📄 원본 열기'}</button>` : ''}
         ${(d.backlinks || []).length ? `<button class="btn" onclick="document.getElementById('bl').scrollIntoView({behavior:'smooth'})">🔗 역링크 ${d.backlinks.length}</button>` : ''}
       </div>
-      ${body}
+      ${isHtml ? `<div class="filters" style="margin-bottom:8px"><button class="seg on" id="hvHtml" onclick="htmlMode(true)">🌐 HTML로 보기</button><button class="seg" id="hvText" onclick="htmlMode(false)">📝 글만</button></div>
+        <iframe id="htmlFrame" sandbox="allow-same-origin" referrerpolicy="no-referrer" title="HTML 문서"></iframe>
+        <div id="htmlText" class="hidden">${body}</div>` : body}
       ${big ? `<p class="hint">… 문서가 길어 앞부분만 보여 줍니다. 전체는 ${LOCAL ? '원본 열기로' : 'PC에서'} 보세요.</p>` : ''}
       ${(d.backlinks || []).length ? `<h3 id="bl" style="margin-top:28px;font-size:1rem">🔗 이 문서를 링크한 문서</h3>` + d.backlinks.map(b => `
         <button class="row" data-doc="${esc(b.rel_path)}" onclick="openDoc(this.dataset.doc)"><div class="t">${esc(b.title)}</div><div class="p">${esc(b.preview || '')}</div></button>`).join('') : ''}`;
     $('docBody').dataset.title = d.title || d.file_name;
+    if (isHtml) showHtml(d.uri, ls.get('hearth_l_htmlview') !== 'text');
   } catch (e) {
     if (!(e instanceof NeedPair)) $('docBody').innerHTML = `<div class="empty">⚠ ${esc(e.message)}</div>`;
   }
 }
 function closeDoc() { history.back(); }
+// ===== 🌐 HTML 문서를 서식 그대로(휴대폰 모드): 스크립트는 막은 상자(sandbox, allow-scripts 없음)에 원문을 그린다 =====
+async function showHtml(uri, asHtml) {
+  const fr = $('htmlFrame'); if (!fr) return;
+  try {
+    const r = await fetch('/file?u=' + encodeURIComponent(uri));
+    let html = decodeText(await r.arrayBuffer());
+    // 휴대폰 폭에 맞추기: 넓은 그림·표가 화면을 넘지 않게. 링크는 상자 밖(휴대폰 브라우저)으로 열리지 않게 막혀 있다
+    const fit = '<meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;padding:8px;overflow-wrap:anywhere}img,video,svg{max-width:100%;height:auto}table{max-width:100%;display:block;overflow-x:auto}pre{white-space:pre-wrap}</style>';
+    html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + fit) : fit + html;
+    fr.onload = () => {
+      try {
+        const h = () => { fr.style.height = '0px'; fr.style.height = Math.max(120, fr.contentDocument.documentElement.scrollHeight + 4) + 'px'; };   // 먼저 줄여야 내용 높이만 잰다
+        h(); setTimeout(h, 400); setTimeout(h, 1500);   // 그림이 늦게 오면 다시 잰다
+      } catch (e) { fr.style.height = '75vh'; }
+    };
+    fr.srcdoc = html;
+  } catch (e) { asHtml = false; }
+  htmlMode(asHtml, true);
+}
+function htmlMode(on, quiet) {
+  if (!$('htmlFrame')) return;
+  $('htmlFrame').classList.toggle('hidden', !on); $('htmlText').classList.toggle('hidden', on);
+  $('hvHtml').classList.toggle('on', on); $('hvText').classList.toggle('on', !on);
+  if (!quiet) ls.set('hearth_l_htmlview', on ? 'html' : 'text');   // 고른 보기를 다음 HTML 문서에도
+}
 // 안드로이드 뒤로 가기: 문서 보기를 닫고, 다른 탭이면 묻기로. 처리했으면 true(아니면 앱을 뒤로 보낸다)
 window.hearthBack = function () {
   if (!$('modelSheet').classList.contains('hidden')) { closeModelSheet(); return true; }
