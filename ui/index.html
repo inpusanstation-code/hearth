@@ -547,6 +547,11 @@
     .origin-badge.phone { background: rgba(20,184,166,.16); color: #2dd4bf; border: 1px solid rgba(20,184,166,.45); }
     .origin-badge.pc { background: rgba(129,140,248,.12); color: #a5b4fc; border: 1px solid rgba(129,140,248,.35); }
     [data-theme="light"] .origin-badge.phone { color: #0f766e; } [data-theme="light"] .origin-badge.pc { color: #4338ca; }
+    .ai-sec { padding: 6px 8px 2px; font-size: .68rem; font-weight: 700; color: var(--text-secondary); }
+    .ai-item { display: block; width: 100%; text-align: left; padding: 5px 8px 5px 14px; border-radius: 6px; font-size: .78rem; color: var(--text-primary); }
+    .ai-item:hover { background: var(--bg-hover); }
+    .ai-item small { display: block; font-size: .66rem; color: var(--text-muted); }
+    .ai-tip { margin: 6px 4px 2px; padding: 6px 8px 2px; border-top: 1px solid var(--border-subtle); font-size: .66rem; color: var(--text-muted); }
     .sb-note { margin-bottom: 6px; padding: 6px 9px; border-radius: 8px; background: rgba(245,165,36,.14); border-left: 3px solid #f5a524; font-size: .78rem; white-space: pre-wrap; max-height: 7em; overflow-y: auto; cursor: pointer; }
     #selBubble { box-shadow: 0 10px 34px rgba(0,0,0,.45); border-color: color-mix(in srgb, var(--accent-primary) 45%, var(--border-strong)); }
     .ans-quote { font-size: .75rem; line-height: 1.45; color: var(--text-secondary); border-left: 3px solid var(--accent-primary); padding-left: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -931,46 +936,36 @@
             </span>
           </div>
 
-          <!-- 에디터 레이아웃 모드 전환 & 저장/삭제/AI질문 버튼 (자리가 모자라면 줄을 바꾼다) -->
+          <!-- 노트 도구 줄(2026-11-13 정리, 사용자: "메뉴가 난잡 — 중복 정리, 카테고리별로"): [보기] · [🤖 AI ▾] · [저장] [삭제] -->
           <div class="flex flex-wrap items-center justify-end gap-2 min-w-0">
-            <div class="flex items-center app-elevated p-0.5 rounded-lg border text-xs">
-              <button onclick="pickNoteMode('preview')" id="noteMode-preview" class="px-2.5 py-1 rounded-md font-medium bg-violet-600 text-white">
-                👁️ 읽기 모드
-              </button>
-              <button onclick="pickNoteMode('raw')" id="noteMode-raw" class="px-2.5 py-1 rounded-md font-medium text-sec hover:text-white">
-                ✏️ 마크다운 원본
-              </button>
-              <button onclick="pickNoteMode('split')" id="noteMode-split" class="px-2.5 py-1 rounded-md font-medium text-sec hover:text-white">
-                🌗 분할 편집
-              </button>
-              <button onclick="pickNoteMode('original')" id="noteMode-original" class="hidden px-2.5 py-1 rounded-md font-medium text-sec hover:text-white" title="PDF를 원래 모양 그대로(쪽 넘기기·확대·찾기). 읽기 모드는 뽑아낸 글">
-                📄 원본 PDF
-              </button>
+            <div class="flex items-center app-elevated p-0.5 rounded-lg border text-xs" title="보기">
+              <button onclick="pickView('preview')" id="noteMode-preview" class="px-2.5 py-1 rounded-md font-medium bg-violet-600 text-white">📖 읽기</button>
+              <button onclick="pickView('tidy')" id="noteMode-tidy" class="px-2.5 py-1 rounded-md font-medium text-sec hover:text-white" title="AI가 줄 잇기·제목·목록·표만 정리한 글(내용은 한 글자도 바꾸지 않음)">✨ 정리본</button>
+              <button onclick="pickView('raw')" id="noteMode-raw" class="px-2.5 py-1 rounded-md font-medium text-sec hover:text-white" title="마크다운 원본 편집">✏️ 편집</button>
+              <button onclick="pickView('split')" id="noteMode-split" class="px-2.5 py-1 rounded-md font-medium text-sec hover:text-white" title="편집 + 읽기를 나란히">🌗 분할</button>
+              <button onclick="pickView('original')" id="noteMode-original" class="hidden px-2.5 py-1 rounded-md font-medium text-sec hover:text-white" title="PDF를 원래 모양 그대로(쪽 넘기기·확대·찾기)">📄 원본 PDF</button>
             </div>
-
-            <button onclick="askAiAboutCurrentNote()" class="btn-ghost px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1" title="이 문서/노트를 기반으로 AI와 대화">
-              <span>🤖</span>
-              <span class="hidden sm:inline">이 문서로 질문</span>
+            <div class="relative">
+              <button id="aiMenuBtn" onclick="toggleAiMenu(event)" class="btn-ghost border-violet-500/40 text-violet-300 hover:bg-violet-500/15 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1" title="이 문서로 AI가 할 수 있는 일">🤖 AI <span class="text-[0.625rem] opacity-70">▾</span></button>
+              <div id="aiMenu" class="float-pop hidden !absolute right-0 top-full mt-1 w-64 p-1.5 text-xs" onclick="event.stopPropagation()">
+                <div class="ai-sec">💬 묻기</div>
+                <button class="ai-item" onclick="aiMenuRun(() => docAskPrompt())">💬 이 문서에 묻기<small>문서 전체를 근거로 답 · 오른쪽 아래 답 칸</small></button>
+                <button class="ai-item" onclick="aiMenuRun(() => askAiAboutCurrentNote())">🔎 다른 노트와 함께 묻기<small>볼트 전체에서 찾아 답 · AI 대화 탭</small></button>
+                <div class="ai-sec">📚 정리·학습 <span class="text-mut font-normal">(AI 대화 탭에 답)</span></div>
+                <button class="ai-item" onclick="aiMenuRun(() => analyzeCurrentDocument('summary', false))">📑 핵심 요약</button>
+                <button class="ai-item" onclick="aiMenuRun(() => analyzeCurrentDocument('study_note', false))">🧠 학습노트로</button>
+                <button class="ai-item" onclick="aiMenuRun(() => docAsk('quiz'))">❓ 확인 문제<small>답은 접힌 채로 · 답 칸</small></button>
+                <button class="ai-item" onclick="aiMenuRun(() => analyzeCurrentDocument('table_data', false))">📋 표·데이터 분석</button>
+                <div class="ai-sec">💾 노트로 남기기</div>
+                <button class="ai-item" onclick="aiMenuRun(() => analyzeCurrentDocument('summary', true))">💾 요약 정리본 .md로 저장<small>같은 폴더에 새 노트(원본은 그대로)</small></button>
+                <button class="ai-item" onclick="aiMenuRun(() => pickView('tidy'))">✨ 보기 좋게 정리 보기<small>다 되면 [💾 정리본 .md로 저장]</small></button>
+                <div class="ai-tip">글을 끌어 고르면 그 부분만: 설명·요약·번역·뜻·북마크·주석</div>
+              </div>
+            </div>
+            <button onclick="saveCurrentNote()" id="saveNoteBtn" class="btn-teal px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1" title="저장 및 색인 (Ctrl+S)">
+              <span>💾</span><span>저장</span>
             </button>
-
-            <button onclick="startTidy()" id="tidyDocBtn" class="btn-ghost border-teal-500/40 text-teal-300 hover:bg-teal-500/15 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1" title="내용은 한 글자도 바꾸지 않고, 끊긴 줄·제목·목록·표만 읽기 좋게 정리합니다(AI)">
-              <span>✨</span>
-              <span class="hidden sm:inline">보기 좋게 정리</span>
-            </button>
-
-            <button onclick="analyzeCurrentDocument('summary', false)" id="analyzeDocBtn" class="btn-ghost border-violet-500/40 text-violet-300 hover:bg-violet-500/15 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1" title="문서 내용을 읽고 핵심 요약·구조화 분석">
-              <span>📊</span>
-              <span class="hidden sm:inline">AI 분석·정리</span>
-            </button>
-
-            <button onclick="saveCurrentNote()" id="saveNoteBtn" class="btn-teal px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1">
-              <span>💾</span>
-              <span>저장 및 색인 (Ctrl+S)</span>
-            </button>
-
-            <button onclick="deleteCurrentNote()" id="deleteNoteBtn" class="btn-ghost hover:border-rose-500/50 hover:text-rose-400 px-2.5 py-1.5 rounded-lg text-xs font-semibold" title="문서 삭제 — 휴지통으로 (Delete)">
-              🗑️<span class="btn-label btn-label-inline">삭제</span>
-            </button>
+            <button onclick="deleteCurrentNote()" id="deleteNoteBtn" class="btn-ghost hover:border-rose-500/50 hover:text-rose-400 px-2.5 py-1.5 rounded-lg text-xs font-semibold" title="문서 삭제 — 휴지통으로 (Delete)">🗑️</button>
           </div>
         </div>
 
@@ -995,20 +990,6 @@
           <!-- 역링크·연결·색인 칩: 누르면 오른쪽 정보 칸이 그 자리로 열린다(정보 칸은 기본으로 숨김) -->
           <div id="noteInfoChips" class="flex flex-wrap items-center gap-1"></div>
           <div class="flex flex-wrap items-center justify-end gap-1.5 ml-auto">
-            <button onclick="docAskPrompt()" title="문서 전체를 근거로 AI에게 묻기(고른 글에 묻기는 글을 끌어 고르면)" class="px-2 py-0.5 rounded bg-fuchsia-500/15 hover:bg-fuchsia-500/25 text-fuchsia-300 border border-fuchsia-500/30 text-[0.6875rem] font-medium">💬 문서에 묻기</button>
-            <button onclick="docAsk('quiz')" title="이 문서 내용을 확인하는 문제 5개(답은 접힌 채로)" class="px-2 py-0.5 rounded bg-fuchsia-500/15 hover:bg-fuchsia-500/25 text-fuchsia-300 border border-fuchsia-500/30 text-[0.6875rem] font-medium">❓ 확인 문제</button>
-            <button onclick="analyzeCurrentDocument('summary', false)" class="px-2 py-0.5 rounded bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 text-[0.6875rem] font-medium transition whitespace-nowrap">
-              📑 핵심요약
-            </button>
-            <button onclick="analyzeCurrentDocument('study_note', false)" class="px-2 py-0.5 rounded bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 text-[0.6875rem] font-medium transition whitespace-nowrap">
-              🧠 학습노트화
-            </button>
-            <button onclick="analyzeCurrentDocument('table_data', false)" class="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-[0.6875rem] font-medium transition whitespace-nowrap">
-              📋 표·데이터분석
-            </button>
-            <button onclick="analyzeCurrentDocument('summary', true)" class="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[0.6875rem] font-medium transition whitespace-nowrap" title="분석 및 정리된 결과를 새로운 .md 마크다운 노트로 볼트에 즉시 저장합니다">
-              ✨ 정리본 .md 저장
-            </button>
             <span class="text-mut font-mono text-[0.6875rem] ml-2 whitespace-nowrap" id="noteMetaModified">-</span>
           </div>
         </div>
@@ -1045,7 +1026,7 @@
               <span class="flex items-center gap-2 shrink-0">
                 <!-- 문서(PDF·HWP·DOCX…)에서 뽑은 글은 줄이 끊기고 모양이 엉망인 경우가 많다 → AI가 모양만 정리한 글로 바꿔 보기(내용은 그대로, tidy.py) -->
                 <span id="readTidyHint" class="text-mut"></span>
-                <span id="readSwitch" class="hidden items-center rounded-md border border-[var(--border-subtle)] overflow-hidden">
+                <span id="readSwitch" data-unused="1" class="hidden items-center rounded-md border border-[var(--border-subtle)] overflow-hidden">
                   <button class="px-2 py-0.5 bg-violet-600 text-white">📄 추출 원문</button>
                   <button onclick="pickReadView('ai')" class="px-2 py-0.5 hover:text-white" title="AI가 줄 잇기·제목·목록·표만 정리한 글(내용은 한 글자도 바꾸지 않음)">✨ AI 정리본</button>
                 </span>
@@ -1066,10 +1047,7 @@
                 <button id="tidyResumeBtn" onclick="startTidy()" class="hidden px-2 py-0.5 rounded border border-teal-500/40 text-teal-300 hover:bg-teal-500/15">▶ 이어서</button>
                 <button id="tidySaveBtn" onclick="saveTidy()" class="hidden px-2 py-0.5 rounded border border-amber-500/40 text-amber-300 hover:bg-amber-500/15" title="원본은 그대로 두고 같은 폴더에 '이름 (정리).md'로 저장">💾 정리본 .md로 저장</button>
                 <button id="tidyApplyBtn" onclick="applyTidyToNote()" class="hidden px-2 py-0.5 rounded border border-violet-500/40 text-violet-300 hover:bg-violet-500/15" title="이 노트 편집기에 넣습니다(아직 저장 안 함 — 보고 Ctrl+S, 되돌리기 Ctrl+Z)">✏️ 이 노트에 적용</button>
-                <span class="flex items-center rounded-md border border-[var(--border-subtle)] overflow-hidden">
-                  <button onclick="pickReadView('src')" class="px-2 py-0.5 hover:text-white" title="문서에서 뽑은 글 그대로(읽기 모드)">📄 추출 원문</button>
-                  <button class="px-2 py-0.5 bg-teal-600 text-white">✨ AI 정리본</button>
-                </span>
+
               </div>
               <div class="h-1 rounded bg-[var(--bg-elevated)] overflow-hidden"><div id="tidyBar" class="h-full bg-teal-500/70 transition-all" style="width:0%"></div></div>
             </div>
@@ -3778,7 +3756,7 @@
     async function updateReadTidy(detail, autoOpen) {
       const sw = document.getElementById('readSwitch'), hint = document.getElementById('readTidyHint');
       const ok = isTidyReadDoc(detail);
-      sw.classList.toggle('hidden', !ok); sw.classList.toggle('flex', ok);
+      sw.classList.add('hidden');   // 보기 전환은 도구 줄 [📖 읽기 | ✨ 정리본]으로 옮김(같은 것이 두 군데였다)
       hint.innerHTML = '';
       if (!ok) return;
       let st = null;
@@ -3802,7 +3780,7 @@
       if (tidyJob) stopTidy();
       tidyState = { path: null, front: '', parts: [], total: 0, fallback: 0, done: false };
       document.getElementById('noteTidyBody').innerHTML = '';
-      document.getElementById('tidyDocBtn')?.classList.toggle('hidden', isCodeNote(detail));
+      document.getElementById('noteMode-tidy')?.classList.toggle('hidden', !detail || isCodeNote(detail));
       if (noteEditorMode === 'tidy') setNoteEditorMode('preview');
     }
     function tidyButtons(running) {
@@ -3953,7 +3931,7 @@
         previewPane.classList.add('hidden');
       }
 
-      ['split', 'preview', 'raw', 'original'].forEach(m => {
+      ['split', 'preview', 'raw', 'original', 'tidy'].forEach(m => {
         const btn = document.getElementById(`noteMode-${m}`);
         if (m === mode) {
           btn.className = 'px-2.5 py-1 rounded-md font-medium bg-violet-600 text-white';
@@ -3963,6 +3941,7 @@
       });
 
       document.getElementById('noteMode-original').classList.toggle('hidden', !isPdfNote(currentNoteDetail));   // 위에서 className을 다시 써서
+      document.getElementById('noteMode-tidy').classList.toggle('hidden', !currentNoteDetail || !!currentNoteDetail.language);
       if (mode === 'original' || mode === 'tidy') {
         // 위에서 그 칸만 보이게 했다
       } else if (mode === 'split') {
@@ -7329,6 +7308,22 @@ img{filter:var(--bk-img,none)}</style>`;
       fetch('/api/update/restart', { method: 'POST' }).catch(() => {});
     }
     setTimeout(() => updPoll(false), 30000); setInterval(() => updPoll(false), 10 * 60 * 1000);
+
+
+    // ---------- 노트 도구 줄: 보기 전환 · 🤖 AI 메뉴 ----------
+    function pickView(mode) {
+      if (mode === 'tidy') return pickReadView('ai');   // 정리본(이 문서면 기억해 다음 문서도)
+      if (mode === 'preview' && isTidyReadDoc(currentNoteDetail)) { try { localStorage.setItem('hearth_read_tidy', '0'); } catch (_) {} }
+      pickNoteMode(mode);
+    }
+    function toggleAiMenu(e) {
+      e?.stopPropagation();
+      if (!currentNoteDetail) return showToast('먼저 노트를 여세요.', 'warn');
+      document.getElementById('aiMenu').classList.toggle('hidden');
+    }
+    function aiMenuRun(fn) { document.getElementById('aiMenu').classList.add('hidden'); fn(); }
+    document.addEventListener('click', (e) => { const m = document.getElementById('aiMenu'); if (m && !m.classList.contains('hidden') && !e.target.closest('#aiMenu, #aiMenuBtn')) m.classList.add('hidden'); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.getElementById('aiMenu')?.classList.add('hidden'); });
 
     const PALETTE_COMMANDS = [
       { name: '새 대화', key: 'Ctrl+N', run: () => newChat() },
