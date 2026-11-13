@@ -1429,7 +1429,7 @@ window.addEventListener('resize', () => { if ($('htmlFrame')) htmlFit(); });
 function showRunBar(folderUri, relPath) {
   const wrap = $('htmlWrap'); if (!wrap || $('runBar')) return;
   const bar = document.createElement('div'); bar.id = 'runBar';
-  bar.innerHTML = `<div class="rb-t"><b>움직이는 문서예요</b><span>슬라이드·시뮬레이션·차트 같은 부분은 실행해야 보입니다. 아래는 멈춘 모양입니다.</span></div>
+  bar.innerHTML = `<div class="rb-t"><b>움직이는 문서예요</b><span>슬라이드·시뮬레이션·차트 같은 부분은 실행해야 보입니다. 전체 화면(가로)으로 열려요.</span></div>
     <button class="btn pri" id="runBtn">${ic('send').replace('i-send', 'i-chev-right')} 실행해서 보기</button>`;
   wrap.parentNode.insertBefore(bar, wrap);
   $('runBtn').onclick = () => {
