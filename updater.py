@@ -82,7 +82,9 @@ def restart() -> None:
     """run.bat으로 다시 켠다(새 패키지는 uv sync). 이 프로세스는 잠깐 뒤 끝낸다 — 같은 포트를 새 창이 쓰게"""
     bat = ROOT / "run.bat"
     if sys.platform == "win32" and bat.exists():
-        subprocess.Popen(["cmd", "/c", "start", "", str(bat)], cwd=str(ROOT), creationflags=0x00000008)   # DETACHED_PROCESS
+        # 'start run.bat'은 .bat을 cmd /K로 열어 다 끝나도 검은 창이 남는다 → cmd /c로 새 콘솔에서 직접(끝나면 저절로 닫힘)
+        subprocess.Popen(["cmd", "/c", str(bat)], cwd=str(ROOT),
+                         creationflags=0x00000010 | 0x00000200)   # CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP
     else:
         subprocess.Popen([sys.executable, str(ROOT / "start.py")], cwd=str(ROOT), start_new_session=True)
     threading.Timer(1.2, lambda: os._exit(0)).start()
