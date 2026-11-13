@@ -201,6 +201,8 @@
   ✏️ 메모(기본 볼트 `모바일 메모/날짜 제목.md`, 초안은 localStorage) + 파일·사진 보내기(`모바일 업로드/`) · 🔗 연결(PC 상태·연결 끊기). PC에 닿지 않으면 위쪽 배너, 다시 닿으면 저절로.
 - `mobile_link.py`: 설정 '📱 6. 휴대폰 연결'을 켜면 같은 앱을 **두 번째 포트 0.0.0.0:8766**(lifespan 끔)으로도 연다. 데스크톱 창은 예전처럼 127.0.0.1:8765.
   저장은 `data/mobile_link.json`(켬·포트·기기 — 토큰은 sha256만). **settings.json에 두지 않는다**(설정 화면이 설정 전체를 다시 보내 덮는다).
+- 켜기(사용자: "'끔'이라고 써 놓은 거 안 보이냐" — 오른쪽 위 작은 체크 칸이라 켜야 하는 줄 몰랐다): 머리의 밀어 켜는 스위치(`.ml-switch`, 꺼짐/켜짐) + 꺼져 있으면 카드 안에 안내와 큰 [📱 휴대폰 연결 켜기](`#mobileLinkOff`).
+  켜면 연결 코드·QR을 바로 만든다(`setMobileLink` → `newMobilePairCode`).
 - 짝짓기: [🔑 연결 코드 만들기] → 6자리 코드(10분, 한 번 쓰면 끝, 5번 틀리면 버림) + QR(`http://IP:8766/m#pair=코드`, qrcodejs cdnjs) → `/api/mobile/pair`가 기기 토큰을 준다(휴대폰 localStorage, `Authorization: Bearer`).
   주소는 `local_addresses()`(Tailscale 100.64/10 먼저 — 밖에서도 되고 잘 안 바뀜, 그다음 같은 Wi-Fi). 주소(origin)가 바뀌면 휴대폰 저장소가 달라져 다시 짝지어야 한다.
 - **문지기 `mobile_guard`(미들웨어) → `mobile_link.guard`**: 휴대폰용 포트로 왔거나 이 PC 밖(loopback 아님)에서 온 요청은 토큰이 있어야 하고(401), `ALLOWED`에 있는 API만(403):
