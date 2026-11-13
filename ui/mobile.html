@@ -1480,7 +1480,7 @@ async function openDoc(path, back) {
       : (() => { mdCtx = { relPath: d.rel_path, folder: (LOCAL && L.files.get(d.rel_path) || {}).folder || '' };
           try { return `<div class="md"${isHtml ? '' : ' id="docMd"'}>${renderMd(big ? content.slice(0, 400000) : content, { props: d.ext === '.md' || d.ext === '.markdown' })}</div>`; } finally { mdCtx = null; } })();
     $('docBody').innerHTML = `
-      <div class="dmeta">${LOCAL || isPhoneDoc(d.rel_path, d.origin, d.content) ? '' : '<span class="og-badge pc">💻 PC</span>'} ${esc(d.format || '')} · ${esc(d.modified_at || '')} · ${esc(d.rel_path)}${d.read_only ? ' · 📦 읽기 전용' : ''}
+      <div class="dmeta">${d.temp ? '<span class="og-badge ph">📥 다른 앱에서 연 문서 · 보기만(폴더·색인에 넣지 않음)</span><br>' : ''}${LOCAL || isPhoneDoc(d.rel_path, d.origin, d.content) ? '' : '<span class="og-badge pc">💻 PC</span>'} ${esc(d.format || '')} · ${esc(d.modified_at || '')} · ${esc(d.rel_path)}${d.read_only ? ' · 📦 읽기 전용' : ''}
         ${(d.tags || []).length ? '<br>' + d.tags.map(t => `<span class="tag">#${esc(t)}</span>`).join(' ') : ''}</div>
       <div class="dact">
         <button class="btn" onclick="askAbout()">💬 이 문서에 묻기</button>
@@ -1753,8 +1753,38 @@ window.addEventListener('popstate', () => {
   }
   docStack.pop();
   if (docStack.length) openDoc(docStack[docStack.length - 1], true);
-  else $('docView').classList.add('hidden');
+  else {
+    $('docView').classList.add('hidden');
+    // 📥 PC 연결 모드에서 다른 앱의 문서를 잠깐 연 것이었으면 닫을 때 PC 화면으로 돌아간다
+    if (OPENED.backToPc && APP && APP.backToPc) { OPENED.backToPc = false; APP.backToPc(); }
+  }
 });
+// ===== 📥 다른 앱에서 'Hearth로 열기'(앱 v1.15~): 앱이 파일을 받아 두고(/file?u=opened:<id>) 화면이 꺼내 본다 — 폴더·색인에는 넣지 않고 보기만 =====
+const OPENED = { backToPc: false };
+const MIME_EXT = { 'application/pdf': 'pdf', 'text/markdown': 'md', 'text/x-markdown': 'md', 'text/plain': 'txt', 'text/html': 'html', 'text/csv': 'csv',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-excel': 'xls', 'application/epub+zip': 'epub', 'application/x-hwp': 'hwp', 'application/haansofthwp': 'hwp', 'application/vnd.hancom.hwp': 'hwp',
+  'application/vnd.hancom.hwpx': 'hwpx', 'application/x-fictionbook+xml': 'fb2', 'application/x-mobipocket-ebook': 'mobi', 'application/json': 'json', 'text/x-python': 'py' };
+window.hearthOpenPending = async () => {
+  const j = APP && APP.takeOpen ? APP.takeOpen() : '';
+  if (!j) return;
+  let info; try { info = JSON.parse(j); } catch (e) { return; }
+  OPENED.backToPc = !!info.fromPc;
+  let name = info.name || '받은 문서', ext = extOf(name);
+  if (!EXT_LABEL[ext] && MIME_EXT[info.mime]) { ext = MIME_EXT[info.mime]; name += '.' + ext; }
+  else if (!EXT_LABEL[ext] && (info.mime || '').startsWith('text/')) { ext = 'txt'; name += '.txt'; }
+  if (!EXT_LABEL[ext]) return showBanner(`⚠ Hearth가 읽지 못하는 형식입니다: ${esc(info.name || '')} (${esc(info.mime || '')})`, true);
+  const f = { path: '📥 받은 문서/' + name, uri: 'opened:' + info.id, folder: '', size: info.size || 0, mtime: Date.now(), ext };
+  $('docView').classList.remove('hidden');
+  $('docTitle').textContent = name;
+  $('docBody').innerHTML = '<div class="empty">⏳ 문서를 읽는 중…</div>';
+  let text = '', error = '';
+  try { text = (await extractLocal(f)) || ''; } catch (e) { error = String(e.message || e); }
+  const meta = CODE_LANG[ext] ? { title: name, tags: [CODE_LANG[ext]], links: [], preview: '' } : parseMeta(f.path, text);
+  L.files.set(f.path, { ...f, ver: 0, title: meta.title || stemOf(name), tags: meta.tags || [], links: meta.links || [], preview: '', n: 0,
+    error, temp: true, text: text || (error ? `⚠ 글을 읽지 못했습니다: ${error}` : '') });
+  docStack = []; openDoc(f.path);
+};
 // ===== 📄 PDF 원본 보기(앱 안): pdf.js로 쪽을 그린다. 보이는 쪽 근처만 그리고 멀어지면 비운다(메모리) =====
 const PV = { doc: null, scale: 1, base: 1, seq: 0, pages: [], auto: false, closeDoc: false };
 const pdfSrc = d => LOCAL ? '/file?u=' + encodeURIComponent(d.uri || '') : '/api/notes/original?path=' + encodeURIComponent(d.rel_path);
@@ -3898,6 +3928,7 @@ async function localSync(force) {
     }
     const folderNames = new Set(localFolders().map(x => x.name));
     for (const p of [...L.files.keys()]) {
+      if (L.files.get(p).temp) continue;   // 📥 다른 앱에서 연 문서(폴더 밖)는 훑기와 상관없다
       const top = p.split('/')[0];
       // 못 읽은 폴더(잠깐 안 보임)의 문서는 지우지 않는다 — 다시 보이면 그대로
       if (!seen.has(p) && (!folderNames.has(top) || !L.st.missing.includes(top))) { await removeLocalFile(p); changed = true; }
@@ -4222,7 +4253,7 @@ async function localApi(path, opts = {}) {
   }
   if (p === '/api/sync') { localSync(!!body.force_full); return { status: 'started' }; }
   if (p === '/api/notes' && method === 'GET') {
-    const list = [...L.files.values()].sort((a, b) => b.mtime - a.mtime).map(noteItem);
+    const list = [...L.files.values()].filter(f => !f.temp).sort((a, b) => b.mtime - a.mtime).map(noteItem);
     const tc = new Map(); list.forEach(n => n.tags.forEach(t => tc.set(t, (tc.get(t) || 0) + 1)));
     return { notes: list, tags: [...tc].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([name, count]) => ({ name, count })) };
   }
@@ -4231,11 +4262,11 @@ async function localApi(path, opts = {}) {
     let f = L.files.get(q);
     if (!f) { const k = q.toLowerCase().replace(/\.md$/, ''); f = [...L.files.values()].find(x => [x.title.toLowerCase(), stemOf(x.path).toLowerCase(), x.path.toLowerCase()].includes(k)); }
     if (!f) throw new Error('문서를 찾을 수 없습니다: ' + q);
-    const t = await dbGet('texts', f.path);
+    const t = f.temp ? { text: f.text } : await dbGet('texts', f.path);
     const keys = new Set([f.title.toLowerCase(), stemOf(f.path).toLowerCase(), f.path.split('/').pop().toLowerCase()]);
     const backlinks = [...L.files.values()].filter(x => x.path !== f.path && (x.links || []).some(l => keys.has(l.toLowerCase())))
       .map(x => ({ rel_path: x.path, title: x.title, preview: x.preview }));
-    return { ...noteItem(f), content: (t && t.text) || (f.error ? `⚠ 글을 읽지 못했습니다: ${f.error}` : ''), backlinks, uri: f.uri, local: true, chunks: f.n, language: CODE_LANG[f.ext] || '' };
+    return { ...noteItem(f), temp: !!f.temp, content: (t && t.text) || (f.error ? `⚠ 글을 읽지 못했습니다: ${f.error}` : ''), backlinks, uri: f.uri, local: true, chunks: f.n, language: CODE_LANG[f.ext] || '' };
   }
   if (p === '/api/notes' && method === 'POST') {
     const folders = localFolders();
@@ -4495,6 +4526,7 @@ async function start() {
     setMode(mode);
     applyLocalUi();
     try { await localBoot(); } catch (e) { showBanner('⚠ 휴대폰 저장소를 열지 못했습니다: ' + esc(e.message), true); }
+    setTimeout(() => window.hearthOpenPending(), 0);   // 📥 다른 앱에서 'Hearth로 열기'로 켜졌으면
     if (chatId) openChat(chatId).then(() => showTab('ask')); else renderEmpty();
     pollLocal();
     return;
