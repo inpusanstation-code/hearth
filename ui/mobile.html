@@ -113,6 +113,9 @@
   #docBody { flex: 1; overflow-y: auto; padding: 12px 6px calc(var(--safe-b) + 30px); -webkit-overflow-scrolling: touch; }
   .dmeta { font-size: .78rem; color: var(--tx3); margin-bottom: 10px; }
   .dact { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  #docBody > .dact { margin: 0 -6px 6px; padding: 8px 6px; position: sticky; top: -12px; z-index: 5; background: var(--bg); }   /* 문서 화면: 굴려도 위에 붙어 있다(사용자 요청) */
+  #docBody > .dact::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 20px; background: var(--bg); }   /* 위쪽 틈으로 글이 비치지 않게 */
+  #docBody > .dact.stuck { box-shadow: 0 6px 10px -8px rgba(0,0,0,.35); }
 
   .btn { border: 1px solid var(--line); background: var(--bg2); border-radius: 12px; padding: 8px 13px; font-size: .88rem; font-weight: 550; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
   .btn:active { border-color: var(--ac); }
@@ -193,12 +196,32 @@
   #pdfPages { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; padding: 8px 0 calc(var(--safe-b) + 24px); touch-action: pan-x pan-y; }
   #pdfPages .pg { position: relative; margin: 0 auto 8px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
   #pdfPages .pg canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  /* 👆 원본 보기에서 문단 누르기 */
+  #pdfPages .pg .tap-hl { position: absolute; background: rgba(124,92,255,.18); box-shadow: 0 0 0 2px rgba(124,92,255,.45); border-radius: 4px; pointer-events: none; z-index: 2; }
+  #tapBox { position: fixed; left: 8px; right: 8px; z-index: 45; max-width: 30rem; margin: 0 auto; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 28px rgba(0,0,0,.28); padding: 10px 10px 8px; }
+  #tapBox.dock { top: auto !important; bottom: 0; left: 0; right: 0; max-width: none; border-radius: 16px 16px 0 0; padding-bottom: calc(var(--safe-b) + 8px); }
+  #tapBox.hidden, #tapAns.hidden { display: none; }
+  .tb-head, .ta-top { display: flex; align-items: flex-start; gap: 6px; }
+  .tb-quote, .ta-quote { flex: 1; min-width: 0; font-size: .82rem; line-height: 1.45; color: var(--tx2); border-left: 3px solid var(--ac); padding: 1px 0 1px 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .tb-x { flex: none; border: 0; background: none; color: var(--tx3); font-size: 1rem; padding: 2px 6px; }
+  .tb-info { font-size: .72rem; color: var(--tx3); margin: 3px 0 7px 11px; }
+  .tb-row { display: flex; gap: 6px; }
+  .tb-row input { flex: 1; min-width: 0; font: inherit; font-size: .92rem; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg2); color: var(--tx); }
+  .tb-send { flex: none; width: 2.6rem; border: 0; border-radius: 12px; background: var(--ac); color: #fff; font-size: 1rem; }
+  .ta-acts { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; scrollbar-width: none; }
+  .tb-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .tb-chips button, .ta-acts button { flex: none; border: 1px solid var(--line); background: var(--bg2); color: var(--tx); border-radius: 999px; padding: 6px 11px; font: inherit; font-size: .8rem; white-space: nowrap; }
+  #tapAns { position: fixed; inset: 0; z-index: 46; background: rgba(0,0,0,.35); display: flex; align-items: flex-end; }
+  #tapAns .sheet { width: 100%; max-height: 72vh; display: flex; flex-direction: column; background: var(--bg); border-radius: 16px 16px 0 0; padding: 12px 10px calc(var(--safe-b) + 10px); }
+  .ta-body { flex: 1; min-height: 6rem; overflow-y: auto; margin-top: 8px; -webkit-overflow-scrolling: touch; }
+  .ta-q { font-weight: 600; font-size: .9rem; margin: 10px 0 4px; } .ta-q:first-child { margin-top: 0; }
+  #tapAns .st { font-size: .76rem; color: var(--tx3); margin-bottom: 4px; }
   #pdfPages .pg .n { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #999; font-size: .85rem; }
   #pdfPages.pinch { transform-origin: 0 0; }
   #runBar { display: flex; align-items: center; gap: 10px; border: 1px solid color-mix(in srgb, var(--ac) 45%, var(--line)); background: color-mix(in srgb, var(--ac) 10%, var(--bg2)); border-radius: 14px; padding: 10px 12px; margin: 0 0 10px; }
   #runBar .rb-t { flex: 1; min-width: 0; font-size: .84rem; line-height: 1.45; } #runBar .rb-t b { display: block; font-size: .9rem; } #runBar .rb-t span { color: var(--tx2); }
   #runBar .btn { flex: none; }
-  #htmlWrap { width: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; position: relative; }
+  #htmlWrap { width: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; position: relative; z-index: 0; }
   #htmlWrap.hidden { display: none; }
   #htmlFrame { width: 100%; height: 75vh; border: 0; background: #fff; display: block; transform-origin: 0 0; }
   .row, nav button, .chip { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -451,6 +474,26 @@
       <button class="hbtn" onclick="pdfAsText()" aria-label="글로 보기" style="font-size:.85rem">📝글</button>
     </div>
     <div id="pdfPages"></div>
+  </div>
+
+
+  <!-- 👆 원본 보기에서 문단을 누르면: 떠 있는 상자 + 답 시트 -->
+  <div id="tapBox" class="hidden">
+    <div class="tb-head"><div class="tb-quote" id="tbQuote"></div><button class="tb-x" onclick="tapClose()" aria-label="닫기">✕</button></div>
+    <div class="tb-info" id="tbInfo"></div>
+    <div class="tb-row"><input id="tbIn" placeholder="이 부분에 대해 묻기…" enterkeyhint="send" autocomplete="off"><button class="tb-send" onclick="tapAsk('ask')" aria-label="묻기">➤</button></div>
+    <div class="tb-chips">
+      <button onclick="tapAsk('explain')">💡 쉽게 설명</button><button onclick="tapAsk('summary')">📝 요약</button><button id="tbTrans" onclick="tapAsk('trans')">🌐 번역</button>
+      <button onclick="tapRelated()">🔎 관련 자료</button><button onclick="tapWiden()">＋ 넓히기</button><button onclick="tapCopy()">📋 복사</button><button onclick="tapMemo()">✏️ 메모에</button>
+    </div>
+  </div>
+  <div id="tapAns" class="hidden" onclick="if (event.target === this) tapCloseAns()">
+    <div class="sheet">
+      <div class="ta-top"><div class="ta-quote" id="taQuote"></div><button class="tb-x" onclick="tapCloseAns()" aria-label="닫기">✕</button></div>
+      <div class="ta-body" id="taBody"><div id="taLog"></div></div>
+      <div class="ta-acts"><button id="taStop" class="hidden" onclick="tapStop()">⏹ 멈추기</button><button onclick="copyText(TAP.last || '')">📋 답 복사</button><button onclick="tapAnsMemo()">✏️ 메모에</button><button onclick="tapToChat()">💬 대화에서 이어 보기</button></div>
+      <div class="tb-row"><input id="taIn" placeholder="이어서 묻기…" enterkeyhint="send" autocomplete="off"><button class="tb-send" onclick="tapFollow()" aria-label="묻기">➤</button></div>
+    </div>
   </div>
 
   <!-- 꾹 누르기 메뉴·확인·입력 -->
@@ -1275,6 +1318,7 @@ function renderNotes() {
 
 let docStack = [];
 async function openDoc(path, back) {
+  tapClose();
   if (!path) return;
   $('docView').classList.remove('hidden');
   if (!back) docStack.push(path);
@@ -1313,6 +1357,7 @@ async function openDoc(path, back) {
       ${(d.backlinks || []).length ? `<h3 id="bl" style="margin-top:28px;font-size:1rem">🔗 이 문서를 링크한 문서</h3>` + d.backlinks.map(b => `
         <button class="row" data-doc="${esc(b.rel_path)}" onclick="openDoc(this.dataset.doc)"><div class="t">${esc(b.title)}</div><div class="p">${esc(b.preview || '')}</div></button>`).join('') : ''}`;
     $('docBody').dataset.title = d.title || d.file_name;
+    $('docBody').dataset.path = d.rel_path || '';
     // PDF는 원본 보기가 기본(사용자 요청). '📝 글로'를 누르면 다음 PDF부터 글로 연다
     if (isPdf && !back && ls.get('hearth_pdf_view') !== 'text') openPdf(pdfSrc(d), d.title || d.file_name, true);
     if (isHtml) showHtml(d.uri, ls.get('hearth_l_view_' + richKind) !== 'text', richKind, d.rel_path, (L.files.get(d.rel_path) || {}).folder);
@@ -1418,6 +1463,7 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
     }
     fr.onload = () => {
       if (kind === 'ebook') { applyBookFs(); applyBookTheme(); }
+      try { fr.contentDocument.addEventListener('click', e => frameTap(e, fr)); } catch (e) {}
       htmlFit(); setTimeout(htmlFit, 400); setTimeout(htmlFit, 1500); setTimeout(htmlFit, 4000);   // CSS·그림이 늦게 오면 다시 잰다
       try { fr.contentDocument.querySelectorAll('img').forEach(im => im.addEventListener('load', () => htmlFit())); } catch (e) {}
     };
@@ -1452,6 +1498,8 @@ window.hearthBack = function () {
   if (tab === 'notes' && noteView === 'folder' && noteDir && $('docView').classList.contains('hidden') && $('pdfView').classList.contains('hidden') && $('actSheet').classList.contains('hidden') && !$('noteFilter').value.trim()) {
     goDir(noteDir.includes('/') ? noteDir.slice(0, noteDir.lastIndexOf('/')) : ''); return true;
   }
+  if (!$('tapAns').classList.contains('hidden')) { tapCloseAns(); return true; }
+  if (TAP.sel) { tapClose(); return true; }
   if (!$('actSheet').classList.contains('hidden')) { closeAct(); return true; }
   if (!$('modelSheet').classList.contains('hidden')) { closeModelSheet(); return true; }
   if (!$('pdfView').classList.contains('hidden')) { closePdf(); return true; }
@@ -1461,6 +1509,7 @@ window.hearthBack = function () {
   return false;
 };
 window.addEventListener('popstate', () => {
+  tapClose(); tapCloseAns();
   if (!$('pdfView').classList.contains('hidden')) {
     hidePdf();
     if (!PV.closeDoc) return;   // PDF 보기만 닫는다
@@ -1539,6 +1588,7 @@ function pdfZoom(f, cx, cy) {
 }
 function pdfFit() { if (PV.doc) pdfZoom(PV.base / PV.scale); }
 function hidePdf() {
+  if (typeof TAP !== 'undefined') { tapClose(); tapCloseAns(); }
   $('pdfView').classList.add('hidden'); PV.seq++;
   if (PV.doc) { PV.doc.destroy(); PV.doc = null; }
   PV.pages = []; $('pdfPages').innerHTML = '';
@@ -1577,6 +1627,305 @@ function pdfAsText() { ls.set('hearth_pdf_view', 'text'); PV.auto = false; toast
   box.addEventListener('touchend', e => { if (e.touches.length < 2) end(); });
   box.addEventListener('touchcancel', end);
   window.addEventListener('resize', () => { if (PV.doc) pdfRender(); });
+})();
+
+// ===== 👆 원본 보기에서 문단을 잠깐 누르면 떠 있는 상자(사용자 요청): 이 부분에 묻기 · 설명 · 요약 · 번역 · 관련 자료 · 넓히기 · 복사 · 메모에 =====
+// PDF(앱 안 보기)는 쪽 글(pdf.js getTextContent)을 줄 → 문단으로 묶어 누른 자리의 문단을, HTML·DOCX·전자책 상자는 누른 자리의 글 덩어리(p·li·td…)를 고른다.
+// 길게 눌러 글을 고른 뒤 누르면(HTML 상자) 고른 글을 쓴다. 답은 그 자리(아래 시트)에서 흘려 받고, 휴대폰 모드는 '📄 문서 이름' 대화에 남는다.
+const TAP = { sel: null, ctx: null, hl: [], chat: {}, hist: [], ctrl: null, busy: false, last: '' };
+const TAP_SYSTEM = '당신은 문서를 읽는 사람을 돕는 도우미입니다. 사용자가 문서에서 고른 부분과 그 주변 글을 줍니다.\n'
+  + '- 요청에 맞게 한국어로 답하세요(번역은 요청한 언어로). 고른 부분과 주변 글에 근거하고, 문서에 없는 배경지식을 쓸 때는 "(일반 지식)"이라고 밝히세요.\n'
+  + '- 마크다운으로, 짧고 읽기 쉽게. 고른 부분을 그대로 되풀이하지 마세요.';
+const TAP_ACTS = {
+  explain: { label: '💡 쉽게 설명', q: '고른 부분을 쉬운 말로 풀어 설명해 주세요. 어려운 낱말·개념이 있으면 짧게 뜻도 알려 주세요.' },
+  summary: { label: '📝 요약', q: '고른 부분을 핵심만 3줄 이내로 요약해 주세요.' },
+  trans: { label: '🌐 번역', q: '' },
+};
+function tapTitle() { return !$('pdfView').classList.contains('hidden') ? $('pdfTitle').textContent : ($('docBody').dataset.title || ''); }
+function tapPath() { return $('docBody').dataset.path || ''; }
+const isKo = t => { const h = (t.match(/[가-힣]/g) || []).length, a = (t.match(/[A-Za-z]/g) || []).length; return h >= a * 0.5; };
+function tapClearHl() {
+  TAP.hl.forEach(h => { if (h.el) { h.el.style.cssText = h.css; } else if (h.div) h.div.remove(); });
+  TAP.hl = [];
+}
+function tapClose() {
+  tapClearHl(); TAP.sel = null;
+  $('tapBox').classList.add('hidden'); $('tapBox').classList.remove('dock');
+}
+function tapCloseAns() {
+  if (TAP.ctrl) TAP.ctrl.abort();
+  $('tapAns').classList.add('hidden');
+}
+// --- 상자 띄우기: 고른 부분 아래(자리가 없으면 위)에 ---
+function tapShow(sel, rect) {
+  TAP.sel = sel;
+  const b = $('tapBox'), t = sel.text.replace(/\s+/g, ' ').trim();
+  $('tbQuote').textContent = t.length > 140 ? t.slice(0, 140) + '…' : t;
+  $('tbInfo').textContent = `${sel.where ? sel.where + ' · ' : ''}${t.length}자`;
+  $('tbTrans').textContent = isKo(t) ? '🌐 영어로' : '🌐 한국어로';
+  $('tbIn').value = '';
+  b.classList.remove('hidden', 'dock');
+  const vh = window.innerHeight, bh = b.offsetHeight, gap = 10;
+  let top = rect.bottom + gap;
+  if (top + bh > vh - 8) top = rect.top - bh - gap;
+  if (top < 8) top = Math.max(8, Math.min(vh - bh - 8, rect.top + 20));
+  b.style.top = top + 'px';
+  TAP.shownAt = Date.now();
+}
+// --- PDF: 쪽 글을 줄·문단으로 ---
+async function pdfParas(p) {
+  if (p.paras) return p.paras;
+  const page = await PV.doc.getPage(p.n), vp = page.getViewport({ scale: 1 });
+  const tc = await page.getTextContent();
+  const items = [];
+  for (const it of tc.items) {
+    if (!it.str || !it.str.trim()) continue;
+    const m = pdfjsLib.Util.transform(vp.transform, it.transform);
+    const h = Math.hypot(m[2], m[3]) || Math.hypot(m[0], m[1]) || 10;
+    items.push({ s: it.str, x: m[4], yb: m[5], h, w: it.width || h * 0.5 * it.str.length });
+  }
+  items.sort((a, b) => a.yb - b.yb || a.x - b.x);
+  // 줄 조각: 같은 기준선 + 가로로 가까운 글자들(두 단 문서는 단마다 따로)
+  const segs = [];
+  for (const it of items) {
+    const sg = segs.find(s => Math.abs(s.yb - it.yb) < Math.min(s.h, it.h) * 0.5 && it.x - s.r < Math.max(s.h, it.h) * 2.5 && it.x > s.l - it.h);
+    if (sg) {
+      sg.t += (it.x - sg.r > it.h * 0.2 && !/\s$/.test(sg.t) ? ' ' : '') + it.s;
+      sg.r = Math.max(sg.r, it.x + it.w); sg.h = Math.max(sg.h, it.h);
+    } else segs.push({ t: it.s, l: it.x, r: it.x + it.w, yb: it.yb, h: it.h });
+  }
+  segs.forEach(s => { s.top = s.yb - s.h; s.bot = s.yb + s.h * 0.25; });
+  segs.sort((a, b) => a.top - b.top || a.l - b.l);
+  // 문단: 바로 위 줄과 세로 틈이 좁고, 가로로 겹치고, 글자 크기가 비슷하면 같은 문단
+  const paras = [];
+  for (const s of segs) {
+    const pr = paras.find(q => { const z = q.lines[q.lines.length - 1];
+      return s.top - z.bot < Math.max(z.h, s.h) * 0.9 && s.top >= z.top && s.l < z.r && s.r > z.l && s.h / z.h < 1.35 && z.h / s.h < 1.35 && q.open; });
+    if (pr) pr.lines.push(s); else paras.push({ lines: [s], open: true });
+    // 한 줄이 끝나는 자리에서 다른 문단에 줄이 붙으면 앞 문단은 닫는다(아래로만 자란다)
+    paras.forEach(q => { if (q !== pr && q.lines[q.lines.length - 1].bot < s.top - s.h * 2) q.open = false; });
+  }
+  p.paras = paras.map(q => {
+    const t = q.lines.map(z => z.t.trim()).reduce((acc, z) => /[A-Za-z]-$/.test(acc) && /^[a-z]/.test(z) ? acc.slice(0, -1) + z : acc + ' ' + z);   // 줄 끝 하이픈은 이어 붙임
+    return { t: t.replace(/\s+/g, ' ').trim(), l: Math.min(...q.lines.map(z => z.l)), r: Math.max(...q.lines.map(z => z.r)),
+      top: q.lines[0].top, bot: q.lines[q.lines.length - 1].bot };
+  }).filter(q => q.t.length > 0);
+  p.pageText = p.paras.map(q => q.t).join('\n');
+  return p.paras;
+}
+async function pdfTap(e) {
+  const pgEl = e.target.closest('.pg'); if (!pgEl || !PV.doc) return;
+  const p = PV.pages.find(x => x.el === pgEl); if (!p) return;
+  const r = pgEl.getBoundingClientRect(), k = r.width / p.w;
+  const x = (e.clientX - r.left) / k, y = (e.clientY - r.top) / k;
+  let paras; try { paras = await pdfParas(p); } catch (err) { return; }
+  let best = -1, bd = 1e9;
+  paras.forEach((q, i) => {
+    const dx = x < q.l ? q.l - x : x > q.r ? x - q.r : 0, dy = y < q.top ? q.top - y : y > q.bot ? y - q.bot : 0;
+    const d = dx + dy * 1.5; if (d < bd) { bd = d; best = i; }
+  });
+  if (best < 0 || bd > 28) { tapClose(); return toast('글이 없는 자리예요 — 글 위를 눌러 보세요', 1500); }   // 그림·빈 곳(스캔 PDF는 글이 없다)
+  if (TAP.sel && TAP.sel.pdf === p && TAP.sel.a === best && TAP.sel.b === best) return tapClose();   // 같은 문단을 다시 = 닫기
+  pdfSelect(p, best, best);
+}
+function pdfSelect(p, a, b) {
+  tapClearHl();
+  const qs = p.paras.slice(a, b + 1), text = qs.map(q => q.t).join('\n');
+  const l = Math.min(...qs.map(q => q.l)), rr = Math.max(...qs.map(q => q.r)), top = Math.min(...qs.map(q => q.top)), bot = Math.max(...qs.map(q => q.bot));
+  const div = document.createElement('div'); div.className = 'tap-hl';
+  const pad = 3;
+  Object.assign(div.style, { left: (l - pad) / p.w * 100 + '%', top: (top - pad) / p.h * 100 + '%', width: (rr - l + pad * 2) / p.w * 100 + '%', height: (bot - top + pad * 2) / p.h * 100 + '%' });
+  p.el.appendChild(div); TAP.hl.push({ div });
+  const near = p.pageText.length > 3500 ? p.pageText.slice(Math.max(0, p.pageText.indexOf(qs[0].t) - 1700), p.pageText.indexOf(qs[0].t) + 1800) : p.pageText;
+  tapShow({ text, where: `p.${p.n}`, pdf: p, a, b, near }, div.getBoundingClientRect());
+}
+// --- HTML·DOCX·전자책 상자: 누른 자리의 글 덩어리 ---
+const TAP_BLOCK = 'p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,th,dd,dt,figcaption,caption,summary';
+function frameTap(e, fr) {
+  const d = fr.contentDocument; if (!d) return;
+  if (e.target.closest && e.target.closest('a[href],button,summary,input,select,textarea')) return;   // 링크·단추는 그대로
+  const s = d.getSelection && d.getSelection(), st = s ? s.toString().trim() : '';
+  let els, text;
+  if (st.length > 1) {
+    const rg = s.getRangeAt(0); let el = rg.commonAncestorContainer; if (el.nodeType !== 1) el = el.parentElement;
+    els = [el]; text = st; TAP.frameRange = rg.getBoundingClientRect();
+  } else {
+    let el = e.target.nodeType === 1 ? e.target : e.target.parentElement;
+    let blk = el && el.closest(TAP_BLOCK);
+    if (!blk) { blk = el; while (blk && blk !== d.body && (blk.innerText || '').trim().length < 2) blk = blk.parentElement; }
+    if (!blk || blk === d.body || blk === d.documentElement) { tapClose(); return; }
+    if ((blk.innerText || '').trim().length > 2500 && el) blk = el;   // 아주 큰 덩어리(문단 없는 div)는 누른 그 요소만
+    if (!(blk.innerText || '').trim()) { tapClose(); return; }
+    if (TAP.sel && TAP.sel.els && TAP.sel.els.length === 1 && TAP.sel.els[0] === blk) return tapClose();
+    els = [blk]; text = null; TAP.frameRange = null;
+  }
+  frameSelect(fr, els, text);
+}
+function frameSelect(fr, els, text) {
+  tapClearHl();
+  const d = fr.contentDocument;
+  if (!text) els.forEach(el => { TAP.hl.push({ el, css: el.style.cssText }); el.style.setProperty('background-color', 'rgba(124,92,255,.16)', 'important'); el.style.setProperty('box-shadow', '0 0 0 3px rgba(124,92,255,.16)', 'important'); el.style.setProperty('border-radius', '4px', 'important'); });
+  const t = text || els.map(el => (el.innerText || el.textContent || '').trim()).join('\n');
+  const all = (d.body.innerText || '').replace(/\n{3,}/g, '\n\n'), at = Math.max(0, all.indexOf(t.slice(0, 60)));
+  const near = all.length > 3500 ? all.slice(Math.max(0, at - 1700), at + t.length + 1700) : all;
+  // 화면 좌표: 상자(iframe)가 줄여 그려졌을 수 있다(맞춤 보기)
+  const fr2 = fr.getBoundingClientRect(), k = fr2.width / (fr.offsetWidth || fr2.width);
+  const er = text && TAP.frameRange ? TAP.frameRange : els.reduce((u, el) => { const r = el.getBoundingClientRect(); return u ? { top: Math.min(u.top, r.top), bottom: Math.max(u.bottom, r.bottom) } : { top: r.top, bottom: r.bottom }; }, null);
+  const rect = { top: fr2.top + er.top * k, bottom: fr2.top + er.bottom * k };
+  const sec = (() => { let el = els[0]; while (el && el !== d.body) { let p = el; while ((p = p.previousElementSibling)) if (/^H[1-3]$/.test(p.tagName)) return p.innerText.trim().slice(0, 30); el = el.parentElement; } return ''; })();
+  tapShow({ text: t, where: sec, fr, els, near }, rect);
+}
+// ＋ 넓히기: 앞뒤 문단까지
+function tapWiden() {
+  const s = TAP.sel; if (!s) return;
+  if (s.pdf) return pdfSelect(s.pdf, Math.max(0, s.a - 1), Math.min(s.pdf.paras.length - 1, s.b + 1));
+  if (s.els) {
+    const els = [...s.els], f = els[0], l = els[els.length - 1];
+    const pv = f.previousElementSibling, nx = l.nextElementSibling;
+    if (!pv && !nx) { const par = f.parentElement; if (par && par !== s.fr.contentDocument.body) return frameSelect(s.fr, [par]); return toast('더 넓힐 곳이 없어요', 1500); }
+    if (pv) els.unshift(pv); if (nx) els.push(nx);
+    frameSelect(s.fr, els);
+  }
+}
+function tapCopy() { if (TAP.sel) copyText(TAP.sel.text); }
+function memoAppend(txt) {
+  const mb = $('memoBody'); mb.value = (mb.value.trim() ? mb.value.replace(/\s*$/, '') + '\n\n' : '') + txt + '\n';
+  if (!$('memoTitle').value.trim()) $('memoTitle').value = tapTitle().slice(0, 40);
+  ls.set(MEMO_DRAFT, JSON.stringify({ t: $('memoTitle').value, b: mb.value }));
+  toast('✏️ 메모 초안에 담았습니다 — 메모 탭에서 저장하세요', 2600);
+}
+const quoteMd = (t, src) => t.trim().split('\n').map(x => '> ' + x).join('\n') + `\n> — [[${src.title}]]${src.where ? ' ' + src.where : ''}`;
+function tapMemo() { const s = TAP.sel; if (!s) return; memoAppend(quoteMd(s.text, { title: tapTitle(), where: s.where })); tapClose(); }
+// 관련 자료: 이 부분과 비슷한 다른 문서(찾기만, 저장 안 함)
+async function tapRelated() {
+  const s = TAP.sel; if (!s) return;
+  const q = s.text.replace(/\s+/g, ' ').slice(0, 300), me = tapPath();
+  tapOpenAns('🔎 이 부분과 관련된 자료', s);
+  const st = $('taSt'), md = $('taMd');
+  st.textContent = '⏳ 찾는 중…';
+  try {
+    const r = await api('/api/chat/stream', { method: 'POST', raw: true, json: { question: q, mode: 'search', top_k: 16 } });
+    const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '', src = [];
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true }); let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1); if (!line) continue;
+        try { const ev = JSON.parse(line); if (ev.type === 'meta') src = ev.sources || []; else if (ev.type === 'replace' && !src.length) md.innerHTML = renderMd(ev.text); } catch (e) {} }
+    }
+    src = src.filter(x => (x.rel_path || '') !== me);
+    st.textContent = src.length ? `다른 문서 ${new Set(src.map(x => x.rel_path)).size}개` : '';
+    if (src.length) md.innerHTML = searchHtml(src).replace(/onclick="openDoc\(this\.dataset\.doc\)"/g, 'onclick="tapOpenDoc(this.dataset.doc)"');
+    else if (!md.innerHTML) md.innerHTML = '<div class="st">다른 문서에서 비슷한 부분을 찾지 못했습니다.</div>';
+  } catch (e) { st.textContent = '⚠ ' + e.message; }
+}
+function tapOpenDoc(path) {
+  tapCloseAns(); tapClose();
+  if (!$('pdfView').classList.contains('hidden')) hidePdf();
+  openDoc(path);
+}
+// --- 답 시트 ---
+function tapOpenAns(label, s) {
+  TAP.ctx = { text: s.text, near: s.near || '', where: s.where || '', title: tapTitle(), path: tapPath() };
+  TAP.hist = [];
+  tapClose();
+  $('taQuote').textContent = s.text.replace(/\s+/g, ' ').trim().slice(0, 160) + (s.text.length > 160 ? '…' : '');
+  $('taLog').innerHTML = `<div class="ta-q">${esc(label)}</div><div class="st" id="taSt"></div><div class="md" id="taMd"></div>`;
+  $('taIn').value = '';
+  $('tapAns').classList.remove('hidden');
+  $('taBody').scrollTop = 0;
+}
+async function tapAsk(kind) {
+  const s = TAP.sel; if (!s) return;
+  let q, label;
+  if (kind === 'ask') { q = $('tbIn').value.trim(); if (!q) { $('tbIn').focus(); return; } label = q; }
+  else if (kind === 'trans') { const ko = isKo(s.text); q = ko ? '고른 부분을 자연스러운 영어로 번역해 주세요. 번역문만 쓰세요.' : '고른 부분을 자연스러운 한국어로 번역해 주세요. 번역문만 쓰세요.'; label = ko ? '🌐 영어로 번역' : '🌐 한국어로 번역'; }
+  else { q = TAP_ACTS[kind].q; label = TAP_ACTS[kind].label; }
+  tapOpenAns(label, s);
+  tapRun(q, label);
+}
+async function tapFollow() {
+  const q = $('taIn').value.trim(); if (!q || TAP.busy) return;
+  $('taIn').value = ''; $('taIn').blur();
+  const log = $('taLog');
+  log.querySelectorAll('#taSt,#taMd').forEach(x => x.removeAttribute('id'));
+  log.insertAdjacentHTML('beforeend', `<div class="ta-q">${esc(q)}</div><div class="st" id="taSt"></div><div class="md" id="taMd"></div>`);
+  tapRun(q, q);
+  setTimeout(() => { const b = $('taBody'); b.scrollTop = b.scrollHeight; }, 50);
+}
+async function tapRun(q, label) {
+  const c = TAP.ctx, st = $('taSt'), md = $('taMd');
+  TAP.ctrl = new AbortController(); TAP.busy = true; $('taStop').classList.remove('hidden');
+  let text = '', raf = 0; const t0 = Date.now();
+  const paint = () => { raf = 0; md.innerHTML = renderMd(text); };
+  const quoteForChat = `${label}\n\n${quoteMd(c.text, { title: c.title, where: c.where })}`;
+  try {
+    if (LOCAL) {
+      if (!llmReady(llmCfg())) { st.textContent = ''; md.innerHTML = renderMd('🔑 AI 키를 넣으면 고른 부분을 바로 묻고·설명하고·번역할 수 있어요.\n\n⚙ 설정 → 🤖 AI에서 키를 넣거나 Ollama를 연결하세요. (복사·메모에 담기·관련 자료는 키 없이 됩니다)'); return; }
+      st.textContent = '✍️ 답을 쓰는 중…';
+      const user = `[문서] 「${c.title}」${c.where ? ' · ' + c.where : ''}\n\n[주변 글]\n${c.near.slice(0, 3600)}\n\n[고른 부분]\n"""\n${c.text.slice(0, 4000)}\n"""\n\n[요청]\n${q}`;
+      const msgs = TAP.hist.length ? [{ role: 'user', content: user.replace(/\[요청\][\s\S]*$/, '[요청]\n' + TAP.hist[0].q) }, { role: 'assistant', content: TAP.hist[0].a },
+        ...TAP.hist.slice(1).flatMap(h => [{ role: 'user', content: h.q }, { role: 'assistant', content: h.a }]), { role: 'user', content: q }] : [{ role: 'user', content: user }];
+      for await (const piece of llmStream(TAP_SYSTEM, msgs, { signal: TAP.ctrl.signal, maxTokens: 3000 })) { text += piece; if (!raf) raf = requestAnimationFrame(paint); }
+      text = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+      TAP.hist.push({ q, a: text });
+      // 대화에도 남긴다: 문서마다 '📄 문서 이름' 대화 하나
+      try {
+        let id = TAP.chat[c.path || c.title];
+        if (!id || !(await dbGet('chats', id))) { id = (await api('/api/chats', { method: 'POST', json: { title: '📄 ' + c.title.slice(0, 60) } })).chat.id; TAP.chat[c.path || c.title] = id; }
+        await chatAppend(id, [{ role: 'user', content: TAP.hist.length > 1 ? q : quoteForChat, mode: 'rag' }, { role: 'assistant', content: text, mode: 'rag', sources: c.path ? [{ rel_path: c.path, title: c.title, header_path: c.where }] : [] }]);
+        TAP.lastChat = id;
+      } catch (e) { console.warn(e); }
+    } else {
+      // PC 모드: PC의 묻기(찾기 + AI)에 고른 부분을 붙여 보낸다 — PC 대화에 남는다
+      let id = TAP.chat[c.path || c.title];
+      if (!id) { id = (await api('/api/chats', { method: 'POST', json: { title: '📄 ' + c.title.slice(0, 60) } })).chat.id; TAP.chat[c.path || c.title] = id; }
+      TAP.lastChat = id;
+      const question = TAP.hist.length ? q : `${q}\n\n[「${c.title}」${c.where ? ' ' + c.where : ''}에서 고른 부분]\n${c.text.slice(0, 3000)}`;
+      st.textContent = '⏳ 찾는 중…';
+      const r = await api('/api/chat/stream', { method: 'POST', raw: true, signal: TAP.ctrl.signal, json: { question, mode: 'rag', chat_id: id, top_k: 4 } });
+      const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read(); if (done) break;
+        buf += dec.decode(value, { stream: true }); let nl;
+        while ((nl = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1); if (!line) continue;
+          let ev; try { ev = JSON.parse(line); } catch (e) { continue; }
+          if (ev.type === 'id') TAP.qid = ev.id;
+          else if (ev.type === 'status') st.textContent = '⏳ ' + ev.text;
+          else if (ev.type === 'meta') st.textContent = '✍️ 답을 쓰는 중…';
+          else if (ev.type === 'chunk') { text += ev.text; if (!raf) raf = requestAnimationFrame(paint); }
+          else if (ev.type === 'replace') { text = ev.text; if (!raf) raf = requestAnimationFrame(paint); } }
+      }
+      TAP.hist.push({ q, a: text });
+    }
+    st.textContent = `${((Date.now() - t0) / 1000).toFixed(1)}초`;
+  } catch (e) {
+    if (TAP.ctrl.signal.aborted) st.textContent = '⏹ 멈춤';
+    else st.textContent = '⚠ ' + e.message;
+  } finally {
+    if (raf) cancelAnimationFrame(raf);
+    if (text) md.innerHTML = renderMd(text);
+    TAP.busy = false; TAP.last = text; $('taStop').classList.add('hidden');
+  }
+}
+function tapStop() { if (TAP.ctrl) TAP.ctrl.abort(); if (!LOCAL && TAP.qid) api('/api/chat/stop', { method: 'POST', json: { id: TAP.qid } }).catch(() => {}); }
+function tapAnsMemo() { const c = TAP.ctx; if (!c) return; memoAppend(quoteMd(c.text, c) + (TAP.last ? '\n\n' + TAP.last : '')); }
+function tapToChat() {
+  const id = TAP.lastChat; if (!id) return toast('먼저 하나를 물어보세요', 1500);
+  tapCloseAns();
+  if (!$('pdfView').classList.contains('hidden')) hidePdf();
+  if (!$('docView').classList.contains('hidden')) { docStack = []; $('docView').classList.add('hidden'); }
+  showTab('ask'); openChat(id);
+}
+(() => {
+  $('pdfPages').addEventListener('click', e => { if (!$('pdfPages').classList.contains('pinch')) pdfTap(e); });
+  // 굴리면 상자는 닫는다(글을 쓰는 중이면 그대로)
+  const onScroll = () => { if (TAP.sel && !$('tapBox').classList.contains('dock') && Date.now() - (TAP.shownAt || 0) > 400) tapClose(); };
+  $('pdfPages').addEventListener('scroll', onScroll, { passive: true });
+  $('docBody').addEventListener('scroll', onScroll, { passive: true });
+  $('docBody').addEventListener('scroll', () => { const d = $('docBody').querySelector(':scope > .dact'); if (d) d.classList.toggle('stuck', $('docBody').scrollTop > 40); }, { passive: true });
+  $('tbIn').addEventListener('focus', () => $('tapBox').classList.add('dock'));
+  $('tbIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); tapAsk('ask'); } });
+  $('taIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); tapFollow(); } });
 })();
 
 // ===== 👆 꾹 누르기 메뉴: 문서(열기·묻기·고정·이름·공유·다른 앱·경로·지우기) / 대화(열기·이름·고정·공유·지우기) =====
