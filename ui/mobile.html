@@ -2594,12 +2594,10 @@ async function voiceFinish() {
   const style = $('vmStyle').value, body = $('memoBody'), title = $('memoTitle');
   vm.undo = { body: body.value, title: title.value, raw };
   const useAi = style !== 'raw' && llmReady(llmCfg());
-  const insert = text => {
-    const at = body.selectionStart ?? body.value.length, before = body.value.slice(0, at), after = body.value.slice(at);
-    const sep = before && !before.endsWith('\n') ? '\n\n' : '';
-    body.value = before + sep + text + (after && !after.startsWith('\n') ? '\n' : '') + after;
-    body.dispatchEvent(new Event('input'));
-  };
+  const at = body.selectionStart ?? body.value.length, before = body.value.slice(0, at), after = body.value.slice(at);
+  const build = text => before + (before && !before.endsWith('\n') ? '\n\n' : '') + text + (after && !after.startsWith('\n') ? '\n' : '') + after;
+  vm.undo.rawBody = build(plainClean(raw));   // '받아쓴 말 그대로' 판 — 다듬은 글과 같은 자리에
+  const insert = text => { body.value = build(text); body.dispatchEvent(new Event('input')); };
   if (!useAi) {
     insert(plainClean(raw));
     $('vmDone').innerHTML = style === 'raw' ? '🎤 받아쓴 말을 넣었습니다.' : '🎤 받아쓴 말을 넣었습니다 · AI가 없어 다듬지 않음(⚙ 설정 → 🤖 AI)';
@@ -2616,19 +2614,29 @@ async function voiceFinish() {
     if (!b) throw new Error('빈 답');
     insert(b);
     if (t && !title.value.trim()) { title.value = t.slice(0, 60); title.dispatchEvent(new Event('input')); }
-    $('vmDone').innerHTML = '✨ 말한 내용을 다듬어 넣었습니다 <button class="btn" style="padding:3px 9px;font-size:.8rem" onclick="voiceUndo(false)">원래 말로</button><button class="btn" style="padding:3px 9px;font-size:.8rem" onclick="voiceUndo(true)">되돌리기</button>';
+    vm.undo.aiBody = body.value; vm.undo.aiTitle = title.value;   // 다듬은 판 — 원래 말로 바꿨다가 다시 돌아올 수 있게
+    voiceShow('ai');
   } catch (e) {
     insert(plainClean(raw));
     $('vmDone').innerHTML = '⚠ AI가 다듬지 못해 받아쓴 말을 그대로 넣었습니다 — ' + esc(e.message);
   }
 }
-function voiceUndo(all) {
+// 다듬은 글 ↔ 받아쓴 말 그대로 ↔ 말하기 전: 언제든 오갈 수 있다(사용자: 원래대로 돌렸다가 다시 교정된 걸로)
+function voiceShow(v) {
   const u = vm.undo; if (!u) return;
-  $('memoBody').value = all ? u.body : (u.body ? u.body + (u.body.endsWith('\n') ? '' : '\n\n') : '') + plainClean(u.raw);
-  $('memoTitle').value = u.title;
-  $('memoBody').dispatchEvent(new Event('input'));
-  $('vmDone').innerHTML = all ? '↩ 말하기 전으로 되돌렸습니다.' : '↩ 받아쓴 말 그대로로 바꿨습니다.';
+  const b = $('memoBody'), t = $('memoTitle');
+  if (u.view === 'ai') { u.aiBody = b.value; u.aiTitle = t.value; } else if (u.view === 'raw') u.rawBody = b.value;   // 손으로 고친 것도 지킨다
+  u.view = v;
+  if (v === 'ai' && u.aiBody != null) { b.value = u.aiBody; t.value = u.aiTitle; }
+  else if (v === 'raw') { b.value = u.rawBody; t.value = u.title; }
+  else if (v === 'before') { b.value = u.body; t.value = u.title; }
+  b.dispatchEvent(new Event('input')); t.dispatchEvent(new Event('input'));
+  const btn = (k, label) => `<button class="btn${k === v ? ' pri' : ''}" style="padding:3px 9px;font-size:.8rem" onclick="voiceShow('${k}')">${label}</button>`;
+  const msg = { ai: '✨ 말한 내용을 다듬어 넣었습니다', raw: '↩ 받아쓴 말 그대로입니다', before: '↩ 말하기 전으로 되돌렸습니다' }[v];
+  $('vmDone').innerHTML = `${msg} <span class="vm-sw">${u.aiBody != null ? btn('ai', '✨ 다듬은 글') : ''}${btn('raw', '🎤 원래 말')}${btn('before', '↩ 말하기 전')}</span>`;
+  $('vmDone').classList.remove('hidden');
 }
+function voiceUndo(all) { voiceShow(all ? 'before' : 'raw'); }
 
 // ===== ✏️ 메모·업로드 =====
 const MEMO_DRAFT = 'hearth_m_memo';
