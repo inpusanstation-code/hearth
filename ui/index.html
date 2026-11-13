@@ -2581,7 +2581,7 @@
           <div class="tree-row ${isSel ? 'active' : ''}" data-note="${escapeHtml(n.rel_path)}" onclick="openNoteByTitleOrPath(decodeURIComponent('${enc}'))" oncontextmenu="noteRowMenu(event, decodeURIComponent('${enc}'))" title="${escapeHtml(n.rel_path)}${n.preview ? '\n\n' + escapeHtml(n.preview.slice(0, 160)) : ''}">
             <span class="tree-caret"></span>
             ${fmt.label === 'MD' ? '<span class="shrink-0 text-[0.6875rem]">📄</span>' : `<span class="fmt-dot ${fmt.cls}">${escapeHtml(fmt.label)}</span>`}
-            <span class="flex-1 truncate">${escapeHtml(n.title)}</span>${n.origin === 'phone' ? '<span class="origin-chip" title="휴대폰에서 만든·보낸 문서(메모·녹음·올린 파일)">📱 폰</span>' : '<span class="origin-chip pc" title="이 PC의 문서">💻 PC</span>'}
+            <span class="flex-1 truncate">${escapeHtml(n.title)}</span>${n.origin === 'phone' ? '<span class="origin-chip" title="휴대폰에서 만든·보낸 문서(메모·녹음·올린 파일·휴대폰 폴더)">📱 폰</span>' : ''}
           </div>`);
       }
       return out.join('');
@@ -2594,7 +2594,7 @@
       const notes = filteredNotes();
       document.getElementById('noteCountBadge').innerText = (q || activeTagFilter) ? `${notes.length}/${allNotes.length}` : allNotes.length;
       { const ph = allNotes.filter(n => n.origin === 'phone').length;   // 노트 구역 머리: 💻 PC n · 📱 폰 m
-        document.getElementById('noteOriginSum').innerHTML = `<span class="origin-chip pc" title="이 PC의 문서">💻 ${allNotes.length - ph}</span><span class="origin-chip" title="휴대폰에서 만든·보낸 문서 — '모바일 메모'·'모바일 업로드' 폴더">📱 ${ph}</span>`; }
+        document.getElementById('noteOriginSum').innerHTML = ph ? `<span class="origin-chip" title="휴대폰에서 만든·보낸 문서 ${ph}개">📱 ${ph}</span>` : ''; }
 
       if (!notes.length) {
         container.innerHTML = `
@@ -3530,7 +3530,7 @@
         applyReadOnlyUi(detail);
         document.getElementById('noteMetaModified').innerText = `최근 수정: ${detail.modified_at || '-'}`;
         { const ob = document.getElementById('noteOriginBadge'), ph = detail.origin === 'phone';   // 📱/💻 문서 출처
-          ob.className = 'origin-badge ' + (ph ? 'phone' : 'pc'); ob.textContent = ph ? '📱 휴대폰에서' : '💻 PC';
+          ob.className = ph ? 'origin-badge phone' : 'hidden'; ob.textContent = ph ? '📱 휴대폰에서' : '';   // PC에선 PC 문서가 기본 — 휴대폰 것에만 표시
           ob.title = ph ? '휴대폰에서 만든 문서 — 메모·녹음 메모·올린 파일(모바일 메모·모바일 업로드·Hearth 메모 폴더, 또는 source: 모바일)' : 'PC(데스크톱)의 문서'; }
 
         const fmtBadge = document.getElementById('noteFormatBadge');
@@ -7122,7 +7122,7 @@ img{filter:var(--bk-img,none)}</style>`;
       window.__mkList = list;
       document.getElementById('mkListBody').innerHTML = list.length ? list.map((m, i) => `
         <div class="mk-row" onclick="closeMarksModal(); jumpMark(window.__mkList[${i}])">
-          <div class="mk-head">${m.note ? '💬' : '🔖'}<span class="origin-chip ${m.dev === 'phone' ? '' : 'pc'}" title="${m.dev === 'phone' ? '휴대폰에서 단 것' : 'PC에서 단 것'}">${m.dev === 'phone' ? '📱' : '💻'}</span> ${all ? `<b>${escapeHtml(m.title)}</b>` : ''}<span class="mk-w">${escapeHtml(m.where || (m.page ? 'p.' + m.page : ''))}</span><span class="mk-when">${when(m.edited || m.ts)}</span>
+          <div class="mk-head">${m.note ? '💬' : '🔖'}${m.dev === 'phone' ? '<span class="origin-chip" title="휴대폰에서 단 것">📱</span>' : ''} ${all ? `<b>${escapeHtml(m.title)}</b>` : ''}<span class="mk-w">${escapeHtml(m.where || (m.page ? 'p.' + m.page : ''))}</span><span class="mk-when">${when(m.edited || m.ts)}</span>
             <button class="mk-del" title="지우기" onclick="event.stopPropagation(); delMarkRow('${m.id}', ${all})">✕</button></div>
           <div class="mk-quote">${escapeHtml(m.text.replace(/\s+/g, ' ').slice(0, 180))}</div>${m.note ? `<div class="mk-note">${escapeHtml(m.note)}</div>` : ''}
         </div>`).join('') : `<div class="text-xs text-sec py-6 text-center">${all ? '아직 북마크가 없습니다.' : '이 문서에는 아직 북마크가 없습니다.'}<br>글을 끌어 고른 뒤 🔖 북마크 · 💬 주석 — 휴대폰(PC 연결)에서 단 것도 여기 모입니다.</div>`;
