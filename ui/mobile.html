@@ -601,6 +601,17 @@ function setFontScale(k) {
 
 // ===== 탭 =====
 let tab = 'ask';
+// 빠르게 굴리기: 브라우저의 smooth는 느려서 직접 0.18초(거리가 멀어도 같은 시간, 끝에서 살짝 느려짐). 다시 부르면 이어서
+function fastScroll(el, y, dur = 180) {
+  cancelAnimationFrame(el._fsRaf);
+  const from = el.scrollTop, dist = y - from, t0 = performance.now();
+  const step = now => {
+    const k = Math.min(1, (now - t0) / dur);
+    el.scrollTop = from + dist * (1 - Math.pow(1 - k, 3));
+    el._fsRaf = k < 1 ? requestAnimationFrame(step) : 0;
+  };
+  el._fsRaf = requestAnimationFrame(step);
+}
 // 묻기 탭에서 '묻기'를 다시 누를 때마다: 맨 위 질문부터 하나씩 내려가며 그 질문을 화면 맨 위로(마지막 다음엔 다시 첫 질문)
 function jumpNextQuestion() {
   const box = $('msgs'), qs = [...box.querySelectorAll('.q')];
@@ -629,7 +640,7 @@ function showTab(name) {
   if (name === 'ask' && tab === 'ask') { jumpNextQuestion(); return; }
   if (name === 'notes' && tab === 'notes') {   // 문서 탭에서 다시 누르면: 찾기·태그·폴더를 풀고 맨 위의 최근 보기로
     $('noteFilter').value = ''; noteTag = ''; noteView = 'recent'; ls.set('hearth_note_view', 'recent'); noteLimit = 60;
-    renderNotes(); $('notesView').scrollTo({ top: 0, behavior: 'smooth' });
+    renderNotes(); fastScroll($('notesView'), 0);
   }
   tab = name;
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
