@@ -21,9 +21,10 @@
     --bg: #121215; --bg2: #1b1b20; --bg3: #26262d; --line: #2b2b33; --tx: #ececf1; --tx2: #a6a6b2; --tx3: #6f6f7b;
     --ac: #7c5cff; --ac2: #a796ff; --ok: #44cf6e; --warn: #e0ac00; --bad: #fb464c;
     --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
+    --pop: #26262e; --pop2: #32323c; --popline: color-mix(in srgb, var(--ac) 55%, #3a3a46);   /* 떠 있는 상자·시트(바탕과 구분) */
   }
   @media (prefers-color-scheme: light) {
-    :root { --bg: #fbfbfd; --bg2: #f1f1f5; --bg3: #e7e7ee; --line: #e3e3ea; --tx: #18181b; --tx2: #52525b; --tx3: #8b8b96; --ac: #6d4aff; --ac2: #6d4aff; }
+    :root { --bg: #fbfbfd; --bg2: #f1f1f5; --bg3: #e7e7ee; --line: #e3e3ea; --tx: #18181b; --tx2: #52525b; --tx3: #8b8b96; --ac: #6d4aff; --ac2: #6d4aff; --pop: #ffffff; --pop2: #f1f1f6; --popline: color-mix(in srgb, var(--ac) 40%, #d8d8e2); }
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--tx);
@@ -198,7 +199,7 @@
   #pdfPages .pg canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   /* 👆 원본 보기에서 문단 누르기 */
   #pdfPages .pg .tap-hl { position: absolute; background: rgba(124,92,255,.18); box-shadow: 0 0 0 2px rgba(124,92,255,.45); border-radius: 4px; pointer-events: none; z-index: 2; }
-  #tapBox { position: fixed; left: 8px; right: 8px; z-index: 45; max-width: 30rem; margin: 0 auto; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 28px rgba(0,0,0,.28); padding: 10px 10px 8px; }
+  #tapBox { position: fixed; left: 8px; right: 8px; z-index: 45; max-width: 30rem; margin: 0 auto; background: var(--pop); border: 1.5px solid var(--popline); border-radius: 16px; box-shadow: 0 10px 34px rgba(0,0,0,.5), 0 0 0 1px rgba(0,0,0,.25); padding: 10px 10px 8px; }
   #tapBox.dock { top: auto !important; bottom: 0; left: 0; right: 0; max-width: none; border-radius: 16px 16px 0 0; padding-bottom: calc(var(--safe-b) + 8px); }
   /* 🔖 북마크·주석 */
   #pdfPages .pg .mk { position: absolute; box-shadow: inset 3px 0 0 #f5a524; background: rgba(245,165,36,.13); border-radius: 3px; pointer-events: none; z-index: 1; }
@@ -210,12 +211,12 @@
   .mk-note { font-size: .86rem; padding: 5px 8px; margin: 3px 0; border-radius: 8px; background: rgba(245,165,36,.13); white-space: pre-wrap; text-align: left; }
   .mk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0 8px; font-size: .82rem; color: var(--tx3); }
   #tapBox.hidden, #tapAns.hidden, #docBox.hidden, #findBar.hidden { display: none; }
-  #findBar { position: fixed; left: 8px; right: 8px; z-index: 44; max-width: 30rem; margin: 0 auto; display: flex; align-items: center; gap: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.22); padding: 5px 5px 5px 6px; }
-  #findBar input { flex: 1; min-width: 0; font: inherit; font-size: .92rem; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); color: var(--tx); }
+  #findBar { position: fixed; left: 8px; right: 8px; z-index: 44; max-width: 30rem; margin: 0 auto; display: flex; align-items: center; gap: 4px; background: var(--pop); border: 1.5px solid var(--popline); border-radius: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.22); padding: 5px 5px 5px 6px; }
+  #findBar input { flex: 1; min-width: 0; font: inherit; font-size: .92rem; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--pop2); color: var(--tx); }
   #findBar #fbCnt { font-size: .78rem; color: var(--tx3); min-width: 2.6rem; text-align: center; white-space: nowrap; }
   #findBar button { flex: none; border: 0; background: none; color: var(--tx); font-size: 1rem; width: 2.1rem; height: 2.1rem; border-radius: 8px; }
   ::highlight(hfind) { background: rgba(255,213,0,.55); } ::highlight(hfind-cur) { background: #ff9632; color: #000; }
-  #docBox { position: fixed; left: 8px; right: 8px; z-index: 45; max-width: 30rem; margin: 0 auto; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 28px rgba(0,0,0,.28); padding: 10px 10px 8px; }
+  #docBox { position: fixed; left: 8px; right: 8px; z-index: 45; max-width: 30rem; margin: 0 auto; background: var(--pop); border: 1.5px solid var(--popline); border-radius: 16px; box-shadow: 0 10px 34px rgba(0,0,0,.5), 0 0 0 1px rgba(0,0,0,.25); padding: 10px 10px 8px; }
   #docBox.dock { top: auto !important; bottom: 0; left: 0; right: 0; max-width: none; border-radius: 16px 16px 0 0; padding-bottom: calc(var(--safe-b) + 8px); }
   .db-title { flex: 1; min-width: 0; font-weight: 650; font-size: .95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: 2px; }
   .db-hint { font-size: .72rem; color: var(--tx3); margin-top: 8px; }
@@ -224,13 +225,13 @@
   .tb-x { flex: none; border: 0; background: none; color: var(--tx3); font-size: 1rem; padding: 2px 6px; }
   .tb-info { font-size: .72rem; color: var(--tx3); margin: 3px 0 7px 11px; }
   .tb-row { display: flex; gap: 6px; }
-  .tb-row input { flex: 1; min-width: 0; font: inherit; font-size: .92rem; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg2); color: var(--tx); }
+  .tb-row input { flex: 1; min-width: 0; font: inherit; font-size: .92rem; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--pop2); color: var(--tx); }
   .tb-send { flex: none; width: 2.6rem; border: 0; border-radius: 12px; background: var(--ac); color: #fff; font-size: 1rem; }
   .ta-acts { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; scrollbar-width: none; }
   .tb-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .tb-chips button, .ta-acts button { flex: none; border: 1px solid var(--line); background: var(--bg2); color: var(--tx); border-radius: 999px; padding: 6px 11px; font: inherit; font-size: .8rem; white-space: nowrap; }
-  #tapAns { position: fixed; inset: 0; z-index: 46; background: rgba(0,0,0,.35); display: flex; align-items: flex-end; }
-  #tapAns .sheet { width: 100%; max-height: 72vh; display: flex; flex-direction: column; background: var(--bg); border-radius: 16px 16px 0 0; padding: 12px 10px calc(var(--safe-b) + 10px); }
+  .tb-chips button, .ta-acts button { flex: none; border: 1px solid var(--line); background: var(--pop2); color: var(--tx); border-radius: 999px; padding: 6px 11px; font: inherit; font-size: .8rem; white-space: nowrap; }
+  #tapAns { position: fixed; inset: 0; z-index: 46; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; }
+  #tapAns .sheet { width: 100%; max-height: 72vh; display: flex; flex-direction: column; background: var(--pop); border-top: 2px solid var(--popline); box-shadow: 0 -10px 30px rgba(0,0,0,.45); border-radius: 16px 16px 0 0; padding: 12px 10px calc(var(--safe-b) + 10px); }
   .ta-body { flex: 1; min-height: 6rem; overflow-y: auto; margin-top: 8px; -webkit-overflow-scrolling: touch; }
   .ta-q { font-weight: 600; font-size: .9rem; margin: 10px 0 4px; } .ta-q:first-child { margin-top: 0; }
   #tapAns .st { font-size: .76rem; color: var(--tx3); margin-bottom: 4px; }
@@ -1918,7 +1919,7 @@ async function tapRun(q, label) {
       st.textContent = '✍️ 답을 쓰는 중…';
       const cap = llmCfg().provider === 'ollama' ? 6000 : 30000;   // 로컬 모델은 문맥이 짧다
       const user = c.doc
-        ? `[문서] 「${c.title}」 (전체 ${c.text.length.toLocaleString()}자${c.text.length > cap ? `, 앞부분 ${cap.toLocaleString()}자만` : ''})\n\n${c.text.slice(0, cap)}\n\n[요청]\n${q}`
+        ? `[문서] 「${c.title}」 — ${c.text.length > cap ? `전체 ${c.text.length.toLocaleString()}자 중 앞부분 ${cap.toLocaleString()}자만 보냅니다(잘림 — 답 맨 위에 한 줄로 알려 주세요)` : `문서 전체(${c.text.length.toLocaleString()}자)`}\n\n${c.text.slice(0, cap)}\n\n[요청]\n${q}`
         : `[문서] 「${c.title}」${c.where ? ' · ' + c.where : ''}\n\n[주변 글]\n${c.near.slice(0, 3600)}\n\n[고른 부분]\n"""\n${c.text.slice(0, 4000)}\n"""\n\n[요청]\n${q}`;
       const msgs = TAP.hist.length ? [{ role: 'user', content: user.replace(/\[요청\][\s\S]*$/, '[요청]\n' + TAP.hist[0].q) }, { role: 'assistant', content: TAP.hist[0].a },
         ...TAP.hist.slice(1).flatMap(h => [{ role: 'user', content: h.q }, { role: 'assistant', content: h.a }]), { role: 'user', content: q }] : [{ role: 'user', content: user }];
@@ -1999,7 +2000,7 @@ function tapToChat() {
 // ===== 📄 짧게 누르기 = 문서 메뉴(사용자: 문서 전반·앱과의 접근성·다른 문서와의 관계) / 글을 끌어 고르면 = 고른 글 상자 =====
 const DOC_SYSTEM = '당신은 문서를 읽는 사람을 돕는 도우미입니다. 문서 전체(긴 문서는 앞부분)를 줍니다.\n'
   + '- 요청에 맞게 한국어로, 문서에 근거해 답하세요. 문서에 없는 배경지식은 "(일반 지식)"이라고 밝히세요.\n'
-  + '- 마크다운으로, 짧고 읽기 쉽게. 문서가 앞부분만 왔으면 그 사실을 한 줄로 알려 주세요.';
+  + '- 마크다운으로, 짧고 읽기 쉽게. 문서가 잘렸다는 표시가 없으면 문서 전체를 받은 것이니 "일부만 받았다"는 말을 하지 마세요.';
 const DOC_ACTS = {
   summary: { label: '📝 이 문서 요약', q: '이 문서를 요약해 주세요. 맨 위에 무엇에 관한 문서인지 한 줄, 그다음 핵심 3~5줄.' },
   key: { label: '🔑 핵심 정리', q: '이 문서의 핵심 내용을 소제목과 목록으로 정리해 주세요. 중요한 낱말·숫자·이름은 굵게.' },
