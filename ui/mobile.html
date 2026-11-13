@@ -1534,7 +1534,7 @@ function htmlFit() {
   document.querySelectorAll('[data-fit]').forEach(b => b.classList.toggle('on', b.dataset.fit === htmlFitMode));
   let d; try { d = fr.contentDocument; } catch (e) { return; }
   if (!d || !d.documentElement) return;
-  const mode = showHtml.kind === 'html' ? htmlFitMode : showHtml.kind === 'hwp' ? 'fit' : 'read0';   // 한글: 원래 쪽 폭으로 펴서 화면에 맞춤(두 손가락으로 키움)
+  const mode = showHtml.kind === 'html' ? htmlFitMode : 'read0';   // 한글도 DOCX처럼 화면 폭(÷ 배율)으로 다시 흘린다(사용자: 줌에 맞춰 줄바꿈)
   let st = d.getElementById('hearth-reflow');
   if (mode === 'read') { if (!st) { st = d.createElement('style'); st.id = 'hearth-reflow'; st.textContent = REFLOW_CSS; (d.head || d.documentElement).appendChild(st); } }
   else if (st) st.remove();
@@ -1543,6 +1543,7 @@ function htmlFit() {
   const Z = htmlZoomOf(), cw = wrap.clientWidth, lw = Math.max(160, Math.round(cw / Z));
   fr.style.transform = ''; fr.style.marginLeft = '0'; fr.style.width = lw + 'px'; fr.style.height = window.innerHeight + 'px';   // 먼저 그 폭으로(높이는 화면 높이 — 문서의 vh가 0이 되지 않게) 내용의 진짜 크기를 잰다
   void fr.offsetWidth;   // 바깥 배치를 먼저 — 안 그러면 상자 안 문서가 예전 폭으로 잰다
+  if (showHtml.kind === 'hwp' || showHtml.kind === 'docx') fitTables(d, cw);
   let sw = Math.max(d.documentElement.scrollWidth, d.body ? d.body.scrollWidth : 0), k = Z;
   if ((mode === 'fit' || mode === 'orig') && sw > lw + 4) {
     fr.style.width = sw + 'px';                         // 페이지가 원하는 폭으로 펴고
@@ -1559,6 +1560,17 @@ function htmlFit() {
   if (vw < cw - 1) fr.style.marginLeft = Math.round((cw - vw) / 2) + 'px';   // 화면보다 작으면 가운데
   wrap.style.height = Math.ceil(sh * k) + 'px';
   wrap.style.overflowX = vw > cw + 1 ? 'auto' : 'hidden';
+}
+// 글은 화면 폭으로 다시 흐르고, 화면보다 넓은 표(칸이 많은 한글·워드 표)는 표만 화면 폭에 맞게 줄인다(CSS zoom) — 두 손가락으로 키우면 표도 같이 커진다
+function fitTables(d, cw) {   // cw = 100%일 때 화면 폭 — 배율과 상관없이 '100%에서 꼭 맞게' 줄여 두면 키울 때 표도 커진다(넘치면 표만 옆으로 굴림)
+  const bs = d.body ? getComputedStyle(d.body) : null; if (!bs) return;
+  const W = cw - parseFloat(bs.paddingLeft) - parseFloat(bs.paddingRight) - parseFloat(bs.marginLeft) - parseFloat(bs.marginRight) - 4;
+  d.querySelectorAll('table').forEach(t => {
+    if (t.parentElement && t.parentElement.closest('table')) return;   // 표 안의 표는 바깥 표를 따라
+    t.style.zoom = '';
+    const tw = t.scrollWidth;
+    if (tw > W + 2) t.style.zoom = String(Math.max(0.3, W / tw));
+  });
 }
 const HZ_MIN = 0.3, HZ_MAX = 3;
 // 📝 글 보기(MD·TXT·코드·글로 본 문서)도 두 손가락 확대·축소(사용자: "md도 html·docx처럼") — CSS zoom이라 줄이면 한 줄에 더 많이, 늘리면 글이 커지고 폭에 맞게 다시 흐른다.
@@ -3673,7 +3685,7 @@ async function hwpHtml(buf) {
     if (!pageW) { const pd = R.find(r => r.tag === 73); if (pd) pageW = px(u32(pd, 0) - u32(pd, 8) - u32(pd, 12)); }   // 용지 폭 − 왼쪽·오른쪽 여백
     body += (await paras(R, 0, 0, R.length)).html;
   }
-  return `<style>body{${pageW > 200 ? `width:${pageW}px;` : ''}}.hw-tw{overflow-x:auto;margin:.6em 0}.hw-t{border-collapse:collapse;font-size:.92em}.hw-t td{border:1px solid #999;padding:4px 6px;vertical-align:top}.hw-t td p{margin:.15em 0}.hw-pic{margin:.5em 0}.hw-pic img{max-width:100%;height:auto}.hw-box{border:1px dashed #bbb;padding:6px;margin:.5em 0}</style>` + body;
+  return `<style>.hw-tw{overflow-x:auto;margin:.6em 0}.hw-t{border-collapse:collapse;font-size:.92em}.hw-t td{border:1px solid #999;padding:4px 6px;vertical-align:top;min-width:2.6em}.hw-t td p{margin:.15em 0}.hw-pic{margin:.5em 0}.hw-pic img{max-width:100%;height:auto}.hw-box{border:1px dashed #bbb;padding:6px;margin:.5em 0}</style>` + body;
 }
 
 // HWPX(개방형): Contents/section*.xml — hp:p(문단)·hp:t(글)·hp:tbl(표: hp:tr/hp:tc, hp:cellAddr·hp:cellSpan)·hp:pic(그림: hc:img binaryItemIDRef → content.hpf의 BinData 파일)
@@ -3743,7 +3755,7 @@ async function hwpxHtml(buf) {
     const doc = new DOMParser().parseFromString(new TextDecoder().decode(new Uint8Array(z.FileIndex[i].content)), 'application/xml');
     body += kids(doc.documentElement, 'p').map(para).join('');
   }
-  return `<style>body{${pageW > 200 ? `width:${pageW}px;` : ''}}.hw-tw{overflow-x:auto;margin:.6em 0}.hw-t{border-collapse:collapse;font-size:.92em}.hw-t td{border:1px solid #999;padding:4px 6px;vertical-align:top}.hw-t td p{margin:.15em 0}.hw-pic{margin:.5em 0}.hw-pic img{max-width:100%;height:auto}</style>` + body;
+  return `<style>.hw-tw{overflow-x:auto;margin:.6em 0}.hw-t{border-collapse:collapse;font-size:.92em}.hw-t td{border:1px solid #999;padding:4px 6px;vertical-align:top;min-width:2.6em}.hw-t td p{margin:.15em 0}.hw-pic{margin:.5em 0}.hw-pic img{max-width:100%;height:auto}</style>` + body;
 }
 
 // ===== 📚 전자책: EPUB · MOBI/AZW/AZW3(Kindle) · FB2 =====
