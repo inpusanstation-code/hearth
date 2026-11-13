@@ -211,6 +211,7 @@
 - 남은 것: HTTP라 휴대폰에서 '앱 설치'(서비스 워커)는 안 되고 홈 화면 바로가기만 된다 — 필요하면 `tailscale serve`로 HTTPS. 휴대폰이 PC 없이 혼자 찾는 건(`portable_index.py` 색인 파일) 아직 안 만듦.
 
 ## 📲 안드로이드 앱 → 저장소 `inpusanstation-code/hearth-mobile` (2026-11-13)
+- 휴대폰 앱은 **기본이 휴대폰 모드**(v1.2, PC 없이 휴대폰 폴더를 휴대폰에서 색인·검색·AI 답) — PC 연결은 선택. 자세한 건 hearth-mobile CLAUDE.md.
 - 앱 코드(`android/`)는 **hearth-mobile** 저장소로 옮겼다(Five Ways ↔ five-ways-mobile처럼). 처음 v1.0은 이 저장소 `android/`에서 만들었고, v1.1부터 그쪽에서.
   자세한 구조·업데이트·빌드는 그 저장소의 CLAUDE.md.
 - 이 저장소에 남은 휴대폰 쪽: 서버(`mobile_link.py`, `/api/mobile/*`, 짝짓기 답의 `port`·`addresses` — 앱이 PC의 다른 주소를 기억), 브라우저용 `/m` 화면 `ui/mobile.html`.
