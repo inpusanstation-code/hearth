@@ -130,6 +130,8 @@
   .md h1 { font-size: 1.35rem; } .md h2 { font-size: 1.18rem; } .md h3 { font-size: 1.05rem; } .md h4 { font-size: 1rem; }
   .md p { margin: .55em 0; text-wrap: pretty; }
   .md ul, .md ol { padding-left: 1.3em; margin: .45em 0; }
+  .md ol { padding-left: 1.6em; } .md ol:has(> li:nth-child(10)), .md ol[start]:not([start="1"]):not([start="2"]):not([start="3"]) { padding-left: 2.2em; }   /* 10. 이상 번호가 왼쪽 밖으로 나가지 않게 */
+  .md .img-miss { display: block; margin: .5em 0; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 10px; color: var(--tx3); font-size: .82rem; line-height: 1.5; }
   .md li { margin: .15em 0; }
   .md blockquote { margin: .6em 0; padding: .3em .9em; border-left: 3px solid var(--ac); background: var(--bg2); border-radius: 0 8px 8px 0; color: var(--tx2); }
   .md code { background: var(--bg3); padding: .08em .35em; border-radius: 5px; font-size: .88em; font-family: ui-monospace, Consolas, monospace; }
@@ -942,11 +944,19 @@ function imgCandidates(src, wiki) {
 function imgTag(src, alt, wiki, size) {
   const c = imgCandidates(src, wiki);
   const w = size && /^\d+(x\d+)?$/.test(size) ? ` width="${size.split('x')[0]}"` : '';
-  return `<img src="${esc(c[0] || src)}" alt="${esc(alt || '')}"${w} loading="lazy"${c.length > 1 ? ` data-alt="${esc(c.slice(1).join('|'))}"` : ''}>`;
+  let name = src; try { name = decodeURIComponent(src.split('#')[0].split('|')[0]); } catch (e) {}
+  return `<img src="${esc(c[0] || src)}" alt="${esc(alt || '')}"${w} loading="lazy" data-name="${esc(name.trim())}"${c.length > 1 ? ` data-alt="${esc(c.slice(1).join('|'))}"` : ''}>`;
 }
 document.addEventListener('error', e => {   // 그림 후보를 차례로
   const t = e.target;
-  if (t && t.tagName === 'IMG' && t.dataset && t.dataset.alt) { const rest = t.dataset.alt.split('|'); t.src = rest.shift(); if (rest.length) t.dataset.alt = rest.join('|'); else delete t.dataset.alt; }
+  if (!t || t.tagName !== 'IMG' || !t.dataset) return;
+  if (t.dataset.alt) { const rest = t.dataset.alt.split('|'); t.src = rest.shift(); if (rest.length) t.dataset.alt = rest.join('|'); else delete t.dataset.alt; return; }
+  // 후보를 다 찾아도 없으면 깨진 그림 대신 무엇을 못 찾았는지(사용자: 그림이 깨진 아이콘으로만 보였다)
+  if (t.dataset.name && t.closest('.md')) {
+    const m = document.createElement('span'); m.className = 'img-miss';
+    m.textContent = `🖼 그림을 찾지 못했어요 — ${t.dataset.name}${t.alt && t.alt !== t.dataset.name ? ` (${t.alt})` : ''} · 휴대폰의 노트 폴더(또는 볼트 맨 위·attachments)에 그 파일이 있는지 확인하세요`;
+    t.replaceWith(m);
+  }
 }, true);
 let mdFootnotes = null;
 function setupMarked() {
