@@ -206,8 +206,11 @@
   /* 🔖 북마크·주석 */
   #pdfPages .pg .mk { position: absolute; box-shadow: inset 3px 0 0 #f5a524; background: rgba(245,165,36,.13); border-radius: 3px; pointer-events: none; z-index: 1; }
   #pdfPages .pg .mk.cm::after { content: attr(data-n); position: absolute; right: -4px; top: -8px; font-size: 12px; }
-  .og-chip { display: inline-block; margin-left: 5px; font-size: .62rem; line-height: 1; padding: 2px 4px; border-radius: 5px; vertical-align: 1px; background: rgba(20,184,166,.18); border: 1px solid rgba(20,184,166,.5); }
-  .og-chip.pc { background: rgba(129,140,248,.14); border-color: rgba(129,140,248,.45); }
+  .og-chip { display: inline-block; margin-left: 5px; font-size: .64rem; font-weight: 600; line-height: 1; padding: 2px 5px; border-radius: 5px; vertical-align: 1px; white-space: nowrap; color: #2dd4bf; background: rgba(20,184,166,.16); border: 1px solid rgba(20,184,166,.5); }
+  .og-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 2px 0 8px; font-size: .74rem; color: var(--tx2); }
+  .og-sum .og-chip { margin-left: 0; } .og-sum .mut { opacity: .7; }
+  .og-chip.pc { color: #a5b4fc; background: rgba(129,140,248,.12); border-color: rgba(129,140,248,.4); }
+  @media (prefers-color-scheme: light) { .og-chip { color: #0f766e; } .og-chip.pc { color: #4338ca; } }
   .og-badge { display: inline-block; padding: 1px 7px; margin-right: 4px; border-radius: 999px; font-size: .7rem; font-weight: 600; }
   .og-badge.ph { background: rgba(20,184,166,.16); color: #2dd4bf; border: 1px solid rgba(20,184,166,.45); }
   .og-badge.pc { background: rgba(129,140,248,.12); color: #a5b4fc; border: 1px solid rgba(129,140,248,.35); }
@@ -346,6 +349,7 @@
       <div class="search">
         <input id="noteFilter" type="search" placeholder="제목·경로·#태그로 찾기" oninput="noteLimit = 60; renderNotes()" />
       </div>
+      <div class="og-sum" id="noteSrc"></div>
       <div class="filters" id="noteFilters"></div>
       <div id="noteCrumb" class="hidden"></div>
       <div id="noteList"></div>
@@ -1334,7 +1338,17 @@ function isPhoneDoc(path, origin, content) {
   if ((path || '').split('/').slice(0, -1).some(p => PHONE_DIRS.includes(p))) return true;
   return !!content && /^---[\s\S]{0,300}?^source:\s*['"]?(모바일|휴대폰|mobile|phone)/mi.test(content.slice(0, 400));
 }
-const originChip = (path, origin) => isPhoneDoc(path, origin) ? '<span class="og-chip" title="휴대폰에서 만든 문서(메모·녹음·올린 파일)">📱</span>' : '';
+// 모든 문서에 글자 태그(사용자: "폰에서도 컴에서도 어느 쪽 파일인지 구분이 안 간다, 태그를 붙여 직관적으로"):
+// PC 연결 모드 — 휴대폰에서 보낸 것 📱 폰(청록) / PC에 있던 것 💻 PC(남색), 휴대폰 모드 — 모두 이 휴대폰 폴더의 것이라 📱 폰
+const originChip = (path, origin) => (LOCAL || isPhoneDoc(path, origin))
+  ? `<span class="og-chip" title="${LOCAL ? '이 휴대폰 폴더의 문서' : '휴대폰에서 만든·보낸 문서(메모·녹음·올린 파일)'}">📱 폰</span>`
+  : '<span class="og-chip pc" title="PC Hearth에 있는 문서">💻 PC</span>';
+function renderSrcSummary() {
+  const el = $('noteSrc'); if (!el) return;
+  if (LOCAL) { el.innerHTML = `<span class="og-chip">📱 폰</span> 이 휴대폰 폴더의 문서 ${notes.length}개 <span class="mut">· PC 문서는 설정 → 💻 PC에 연결</span>`; return; }
+  const ph = notes.filter(n => isPhoneDoc(n.rel_path, n.origin)).length;
+  el.innerHTML = `<span class="og-chip pc">💻 PC</span> PC Hearth 문서 ${notes.length - ph}개 · <span class="og-chip">📱 폰</span> 휴대폰에서 보낸 것 ${ph}개`;
+}
 function renderFolders(pins) {
   // 폴더가 없어졌으면(지웠거나 빼기) 있는 데까지 올라간다
   while (noteDir && !notes.some(n => n.rel_path.startsWith(noteDir + '/'))) noteDir = noteDir.includes('/') ? noteDir.slice(0, noteDir.lastIndexOf('/')) : '';
@@ -1342,7 +1356,7 @@ function renderFolders(pins) {
   for (const n of notes) {
     if (!n.rel_path.startsWith(pre)) continue;
     const rest = n.rel_path.slice(pre.length), i = rest.indexOf('/');
-    if (i >= 0) { const d = rest.slice(0, i), cur = dirs.get(d) || { count: 0, mtime: 0 }; cur.count++; cur.mtime = Math.max(cur.mtime, n.mtime || 0); dirs.set(d, cur); }
+    if (i >= 0) { const d = rest.slice(0, i), cur = dirs.get(d) || { count: 0, mtime: 0, phone: 0 }; cur.count++; if (!LOCAL && isPhoneDoc(n.rel_path, n.origin)) cur.phone++; cur.mtime = Math.max(cur.mtime, n.mtime || 0); dirs.set(d, cur); }
     else files.push(n);
   }
   // 맨 위에 폴더가 하나뿐이면(고른 폴더 하나) 그 안부터 보여 준다
@@ -1353,7 +1367,7 @@ function renderFolders(pins) {
   const ko = (a, b) => a.localeCompare(b, 'ko', { numeric: true });
   files.sort((a, b) => (pins.includes(b.rel_path) - pins.includes(a.rel_path)) || ko(a.file_name || a.title, b.file_name || b.title));
   const dirHtml = [...dirs].sort((a, b) => ko(a[0], b[0])).map(([d, info]) => `<button class="row dir" data-d="${esc(pre + d)}" onclick="goDir(this.dataset.d)">
-      <div class="t">📁 ${esc(d)}</div><div class="s">문서 ${info.count}개</div></button>`).join('');
+      <div class="t">📁 ${esc(d)}${LOCAL ? '' : info.phone === info.count ? '<span class="og-chip">📱 폰</span>' : info.phone ? `<span class="og-chip">📱 폰 ${info.phone}</span><span class="og-chip pc">💻 PC ${info.count - info.phone}</span>` : '<span class="og-chip pc">💻 PC</span>'}</div><div class="s">문서 ${info.count}개</div></button>`).join('');
   const shown = files.slice(0, noteLimit);
   $('noteList').innerHTML = (dirHtml + shown.map(n => `<button class="row" data-doc="${esc(n.rel_path)}" onclick="openDoc(this.dataset.doc)">
       <div class="t">${pins.includes(n.rel_path) ? '📌 ' : ''}${n.ext && n.ext !== '.md' ? `<span class="badge">${esc(n.format || n.ext.slice(1).toUpperCase())}</span>` : ''}${esc(n.title)}${originChip(n.rel_path, n.origin)}</div>
@@ -1362,6 +1376,7 @@ function renderFolders(pins) {
     || '<div class="empty">비어 있는 폴더입니다</div>';
 }
 function renderNotes() {
+  renderSrcSummary();
   const viewSegs = `<button class="seg ${noteView === 'recent' ? 'on' : ''}" onclick="setNoteView('recent')">🕘 최근</button><button class="seg ${noteView === 'folder' ? 'on' : ''}" onclick="setNoteView('folder')">📁 폴더별</button><button class="seg ${noteView === 'marks' ? 'on' : ''}" onclick="setNoteView('marks')">🔖 북마크</button><span style="width:6px;flex:none"></span>`;
   $('noteFilters').innerHTML = viewSegs + [`<button class="seg ${noteTag ? '' : 'on'}" onclick="noteTag='';noteLimit=60;renderNotes()">전체 ${notes.length}</button>`]
     .concat(tags.slice(0, 20).map(t => `<button class="seg ${noteTag === t.name ? 'on' : ''}" data-t="${esc(t.name)}" onclick="noteTag=this.dataset.t;noteLimit=60;renderNotes()">#${esc(t.name)} ${t.count}</button>`)).join('');
@@ -1417,7 +1432,7 @@ async function openDoc(path, back) {
       : (() => { mdCtx = { relPath: d.rel_path, folder: (LOCAL && L.files.get(d.rel_path) || {}).folder || '' };
           try { return `<div class="md">${renderMd(big ? content.slice(0, 400000) : content, { props: d.ext === '.md' || d.ext === '.markdown' })}</div>`; } finally { mdCtx = null; } })();
     $('docBody').innerHTML = `
-      <div class="dmeta">${isPhoneDoc(d.rel_path, d.origin, d.content) ? '<span class="og-badge ph">📱 휴대폰에서</span>' : `<span class="og-badge pc">💻 ${LOCAL ? '가져온 문서' : 'PC'}</span>`} ${esc(d.format || '')} · ${esc(d.modified_at || '')} · ${esc(d.rel_path)}${d.read_only ? ' · 📦 읽기 전용' : ''}
+      <div class="dmeta">${isPhoneDoc(d.rel_path, d.origin, d.content) ? '<span class="og-badge ph">📱 휴대폰에서</span>' : `${LOCAL ? '<span class="og-badge ph">📱 이 휴대폰</span>' : '<span class="og-badge pc">💻 PC</span>'}`} ${esc(d.format || '')} · ${esc(d.modified_at || '')} · ${esc(d.rel_path)}${d.read_only ? ' · 📦 읽기 전용' : ''}
         ${(d.tags || []).length ? '<br>' + d.tags.map(t => `<span class="tag">#${esc(t)}</span>`).join(' ') : ''}</div>
       <div class="dact">
         <button class="btn" onclick="askAbout()">💬 이 문서에 묻기</button>

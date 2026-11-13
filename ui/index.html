@@ -541,8 +541,10 @@
     .sel-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
     .dict-dot { width: .55rem; height: .55rem; border-radius: 999px; background: #f43f5e; animation: dictBlink 1s infinite; } @keyframes dictBlink { 50% { opacity: .3; } }
     .dict-lv { width: 4rem; height: .35rem; border-radius: 999px; background: var(--bg-hover); overflow: hidden; } .dict-lv i { display: block; height: 100%; background: #f43f5e; }
-    .origin-chip { flex: none; font-size: .62rem; line-height: 1; padding: 2px 4px; border-radius: 4px; background: rgba(20,184,166,.18); border: 1px solid rgba(20,184,166,.45); }
-    .origin-chip.pc { background: rgba(129,140,248,.14); border-color: rgba(129,140,248,.4); }
+    /* 📱 폰 / 💻 PC 글자 태그(사용자: "어느 쪽 파일인지 구분이 안 간다") — 폰은 밝은 청록, PC는 차분한 남색 */
+    .origin-chip { flex: none; font-size: .6rem; font-weight: 600; line-height: 1; padding: 2px 4px; border-radius: 4px; white-space: nowrap; color: #2dd4bf; background: rgba(20,184,166,.16); border: 1px solid rgba(20,184,166,.5); }
+    .origin-chip.pc { color: #a5b4fc; background: rgba(129,140,248,.1); border-color: rgba(129,140,248,.35); opacity: .85; }
+    [data-theme="light"] .origin-chip { color: #0f766e; } [data-theme="light"] .origin-chip.pc { color: #4338ca; }
     .origin-badge { padding: 1px 8px; border-radius: 999px; font-size: .6875rem; font-weight: 600; white-space: nowrap; }
     .origin-badge.phone { background: rgba(20,184,166,.16); color: #2dd4bf; border: 1px solid rgba(20,184,166,.45); }
     .origin-badge.pc { background: rgba(129,140,248,.12); color: #a5b4fc; border: 1px solid rgba(129,140,248,.35); }
@@ -702,7 +704,7 @@
           <div class="side-head" onclick="toggleSideSection('notes')">
             <span class="tree-caret">▸</span>
             <span class="flex-1 truncate">📂 노트 <span id="sidebarSyncBadge" class="text-[0.625rem] font-mono text-mut normal-case font-normal">local</span></span>
-            <span id="noteCountBadge" class="side-count">0</span>
+            <span id="noteOriginSum" class="flex gap-1"></span><span id="noteCountBadge" class="side-count">0</span>
             <button onclick="event.stopPropagation(); collapseAllFolders()" class="side-head-btn" title="폴더 모두 접기">⊟<span class="btn-label btn-label-inline">모두 접기</span></button>
           </div>
           <div class="side-body" id="sidebarNoteList">
@@ -2519,15 +2521,16 @@
 
     // rel_path로 폴더 트리를 만든다: { folders: Map(name → node), files: [] }
     function buildNoteTree(notes) {
-      const root = { folders: new Map(), files: [], count: 0 };
+      const root = { folders: new Map(), files: [], count: 0, phone: 0 };
       notes.forEach(n => {
         const parts = n.rel_path.split('/');
         let node = root;
-        node.count++;
+        const ph = n.origin === 'phone' ? 1 : 0;
+        node.count++; node.phone += ph;
         parts.slice(0, -1).forEach((name, i) => {
-          if (!node.folders.has(name)) node.folders.set(name, { folders: new Map(), files: [], count: 0, path: parts.slice(0, i + 1).join('/') });
+          if (!node.folders.has(name)) node.folders.set(name, { folders: new Map(), files: [], count: 0, phone: 0, path: parts.slice(0, i + 1).join('/') });
           node = node.folders.get(name);
-          node.count++;
+          node.count++; node.phone += ph;
         });
         node.files.push(n);
       });
@@ -2561,7 +2564,7 @@
             <span class="tree-caret">▸</span>
             <span class="shrink-0">${isSourceRoot(child.path) ? '📦' : open ? '📂' : '📁'}</span>
             <span class="flex-1 truncate">${escapeHtml(isSourceRoot(child.path) ? name.slice(1) : name)}${isSourceRoot(child.path) ? ' <span class="text-[0.625rem] text-mut">읽기 전용</span>' : ''}</span>
-            <span class="tree-meta">${child.count}</span>
+            ${child.phone ? `<span class="origin-chip" title="휴대폰에서 만든·보낸 문서 ${child.phone}개">📱 폰${child.phone < child.count ? ' ' + child.phone : ''}</span>` : ''}<span class="tree-meta">${child.count}</span>
           </div>`);
         if (open) out.push(`<div class="tree-children">${renderNoteTreeNode(child, forceOpen)}</div>`);
       }
@@ -2578,7 +2581,7 @@
           <div class="tree-row ${isSel ? 'active' : ''}" data-note="${escapeHtml(n.rel_path)}" onclick="openNoteByTitleOrPath(decodeURIComponent('${enc}'))" oncontextmenu="noteRowMenu(event, decodeURIComponent('${enc}'))" title="${escapeHtml(n.rel_path)}${n.preview ? '\n\n' + escapeHtml(n.preview.slice(0, 160)) : ''}">
             <span class="tree-caret"></span>
             ${fmt.label === 'MD' ? '<span class="shrink-0 text-[0.6875rem]">📄</span>' : `<span class="fmt-dot ${fmt.cls}">${escapeHtml(fmt.label)}</span>`}
-            <span class="flex-1 truncate">${escapeHtml(n.title)}</span>${n.origin === 'phone' ? '<span class="origin-chip" title="휴대폰에서 만든 문서(메모·녹음·올린 파일)">📱</span>' : ''}
+            <span class="flex-1 truncate">${escapeHtml(n.title)}</span>${n.origin === 'phone' ? '<span class="origin-chip" title="휴대폰에서 만든·보낸 문서(메모·녹음·올린 파일)">📱 폰</span>' : '<span class="origin-chip pc" title="이 PC의 문서">💻 PC</span>'}
           </div>`);
       }
       return out.join('');
@@ -2590,6 +2593,8 @@
       document.getElementById('clearSearchBtn').classList.toggle('hidden', !q);
       const notes = filteredNotes();
       document.getElementById('noteCountBadge').innerText = (q || activeTagFilter) ? `${notes.length}/${allNotes.length}` : allNotes.length;
+      { const ph = allNotes.filter(n => n.origin === 'phone').length;   // 노트 구역 머리: 💻 PC n · 📱 폰 m
+        document.getElementById('noteOriginSum').innerHTML = `<span class="origin-chip pc" title="이 PC의 문서">💻 ${allNotes.length - ph}</span><span class="origin-chip" title="휴대폰에서 만든·보낸 문서 — '모바일 메모'·'모바일 업로드' 폴더">📱 ${ph}</span>`; }
 
       if (!notes.length) {
         container.innerHTML = `
