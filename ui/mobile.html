@@ -271,6 +271,10 @@
   #actSheet .act:active { background: var(--bg2); }
   #actSheet .act.dng { color: var(--bad); }
   #actSheet .act.cancel { color: var(--tx2); text-align: center; }
+  /* 문서 탭 위쪽(찾기·출처 요약·최근/폴더별/북마크·폴더 경로)은 굴려도 붙어 있게(사용자 요청) — .view 위 여백 12px만큼 위로 올려 틈을 가림 */
+  .notes-head { position: sticky; top: -12px; z-index: 5; margin: -12px -10px 0; padding: 12px 10px 2px; background: var(--bg); }
+  .notes-head .search { position: static; margin-top: 0; }
+  .notes-head.stuck { box-shadow: 0 6px 10px -8px rgba(0,0,0,.45); border-bottom: 1px solid var(--line); }
   #noteCrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: .85rem; padding: 2px 0 6px; color: var(--tx2); }
   #noteCrumb button { background: none; border: 0; padding: 3px 4px; color: var(--ac2); border-radius: 6px; }
   #noteCrumb button:active { background: var(--bg3); }
@@ -347,12 +351,14 @@
 
     <!-- 📄 문서 -->
     <section class="view hidden" id="notesView">
+      <div class="notes-head" id="notesHead">
       <div class="search">
         <input id="noteFilter" type="search" placeholder="제목·경로·#태그로 찾기" oninput="noteLimit = 60; renderNotes()" />
       </div>
       <div class="og-sum" id="noteSrc"></div>
       <div class="filters" id="noteFilters"></div>
       <div id="noteCrumb" class="hidden"></div>
+      </div>
       <div id="noteList"></div>
     </section>
 
@@ -1383,6 +1389,10 @@ function renderFolders(pins) {
     + (files.length > noteLimit ? `<button class="btn more" onclick="noteLimit += 200; renderNotes()">더 보기 (${files.length - noteLimit}개 남음)</button>` : ''))
     || '<div class="empty">비어 있는 폴더입니다</div>';
 }
+(function () {   // 실제로 위에 붙었을 때만 그림자(맨 위에선 그림자 없이)
+  const v = document.getElementById('notesView'), h = document.getElementById('notesHead');
+  if (v && h) v.addEventListener('scroll', () => h.classList.toggle('stuck', v.scrollTop > 4), { passive: true });
+})();
 function renderNotes() {
   renderSrcSummary();
   const viewSegs = `<button class="seg ${noteView === 'recent' ? 'on' : ''}" onclick="setNoteView('recent')">🕘 최근</button><button class="seg ${noteView === 'folder' ? 'on' : ''}" onclick="setNoteView('folder')">📁 폴더별</button><button class="seg ${noteView === 'marks' ? 'on' : ''}" onclick="setNoteView('marks')">🔖 북마크</button><span style="width:6px;flex:none"></span>`;
