@@ -193,8 +193,10 @@
   .err { color: var(--bad); font-size: .88rem; margin-top: 8px; min-height: 1.2em; }
 
   /* 🌗 문서만 어둡게/밝게(앱 화면과 따로, hearth_doc_theme: auto|dark|light) — 글 보기는 색 토큰을 바꾸고, 상자(워드·한글·HTML) 문서와 PDF는 색 뒤집기 */
-  #docView.dk, #pdfView.dk { --bg: #121215; --bg2: #1b1b20; --bg3: #26262d; --line: #2b2b33; --tx: #ececf1; --tx2: #a6a6b2; --tx3: #6f6f7b; --ac: #7c5cff; --ac2: #a796ff; --pop: #26262e; --pop2: #32323c; }
-  #docView.lt, #pdfView.lt { --bg: #fbfbfd; --bg2: #f1f1f5; --bg3: #e7e7ee; --line: #e3e3ea; --tx: #18181b; --tx2: #52525b; --tx3: #8b8b96; --ac: #6d4aff; --ac2: #6d4aff; --pop: #ffffff; --pop2: #f1f1f6; }
+  #docView.dk #docMd { --bg: #121215; --bg2: #1b1b20; --bg3: #26262d; --line: #2b2b33; --tx: #ececf1; --tx2: #a6a6b2; --tx3: #6f6f7b; --ac: #7c5cff; --ac2: #a796ff; --pop: #26262e; --pop2: #32323c; }
+  #docView.lt #docMd { --bg: #fbfbfd; --bg2: #f1f1f5; --bg3: #e7e7ee; --line: #e3e3ea; --tx: #18181b; --tx2: #52525b; --tx3: #8b8b96; --ac: #6d4aff; --ac2: #6d4aff; --pop: #ffffff; --pop2: #f1f1f6; }
+  /* 문서 본문만 종이처럼(위 줄·단추·정보 줄 등 앱 화면은 그대로) */
+  #docView.dk #docMd, #docView.lt #docMd { background: var(--bg); color: var(--tx); padding: 10px 10px; border-radius: 10px; border: 1px solid var(--line); }
   #docView.dk .code-view { background: #1e1e1e; color: #d4d4d4; } #docView.dk .code-view .ln { color: #858585; }
   #docView.dk .hljs-keyword, #docView.dk .hljs-literal, #docView.dk .hljs-tag, #docView.dk .hljs-name, #docView.dk .hljs-selector-tag, #docView.dk .hljs-doctag { color: #569CD6; }
   #docView.dk .hljs-keyword.kw-ctrl { color: #C586C0; }
@@ -223,7 +225,6 @@
   #docView.lt .hljs-attr, #docView.lt .hljs-attribute { color: #E50000; }
   #docView.lt .hljs-regexp { color: #811F3F; }
   #docView.lt .hljs-section, #docView.lt .hljs-selector-class, #docView.lt .hljs-selector-id { color: #800000; }
-  #docView.dk, #docView.lt, #pdfView.dk .top, #pdfView.lt .top { color: var(--tx); }   /* 글자색은 body에서 계산돼 내려오므로 여기서 다시 */
   #pdfView.dk .pdf-page canvas, #pdfView.dk canvas { filter: invert(.9) hue-rotate(180deg); }
   #pdfView.dk { background: #1a1a1d; }
   #docView.full > .top, #pdfView.full > .top { display: none; }   /* ⟲ 가로 전체 화면: 위 줄 숨김(앱이 상태 표시줄·내비게이션 막대도 숨김) */
