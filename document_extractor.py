@@ -79,6 +79,7 @@ SUPPORTED_DOCUMENT_EXTENSIONS = {
     ".mobi",
     ".azw",
     ".azw3",
+    ".fb2",
     ".pptx",
     ".ppt",
     ".rtf",
@@ -115,6 +116,7 @@ FORMAT_LABELS: Dict[str, str] = {
     ".mobi": "MOBI",
     ".azw": "AZW",
     ".azw3": "AZW3",
+    ".fb2": "FB2",
     ".pptx": "PPTX",
     ".ppt": "PPT",
     ".rtf": "RTF",
@@ -1294,6 +1296,9 @@ def extract_document_to_markdown(path: Path) -> str:
             return _extract_epub(path)
         if ext in {".mobi", ".azw", ".azw3"}:
             return _extract_mobi(path)
+        if ext == ".fb2":
+            import doc_render
+            return _wrap_with_frontmatter(path.stem, "FB2", doc_render.fb2_markdown(path))
         if ext == ".pptx":
             return _extract_pptx(path)
         return _extract_txt(path)

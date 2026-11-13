@@ -619,6 +619,172 @@ def note_original(path: str = Query(...)):
                         headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(target.name)}"})
 
 
+@app.get("/api/notes/rendered")
+def note_rendered(path: str = Query(...)):
+    """서식 보기(DOCX·EPUB·FB2·HTML) — doc_render. 화면은 스크립트를 막은 상자에 넣는다"""
+    import doc_render
+    try:
+        target = sync_manager._resolve_safe_note_path(path, get_active_local_vault_dir(load_settings()))
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    if target.suffix.lower() not in doc_render.RICH_EXTS or not target.is_file():
+        raise HTTPException(status_code=404, detail="서식 보기를 지원하지 않는 문서입니다.")
+    try:
+        return doc_render.render(target, path)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"서식을 그리지 못했습니다: {e}")
+
+
+ASSET_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+               ".bmp": "image/bmp", ".ico": "image/x-icon", ".avif": "image/avif", ".css": "text/css", ".woff": "font/woff", ".woff2": "font/woff2",
+               ".ttf": "font/ttf", ".otf": "font/otf", ".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav"}
+
+
+@app.get("/api/notes/asset")
+def note_asset(path: str = Query(...)):
+    """HTML 서식 보기 옆 파일(같은 폴더의 그림·CSS·글꼴) — 볼트·자료 소스 안의 것만, 그림·CSS·글꼴·소리·영상만"""
+    from cloud_sync import split_source
+    clean = (path or "").strip().replace("\\", "/").lstrip("/")
+    root = get_active_local_vault_dir(load_settings())
+    src, inner = split_source(clean)
+    if src is not None:
+        root = sync_manager._source_roots.get(src)
+        if root is None:
+            raise HTTPException(status_code=404, detail="자료 소스를 찾을 수 없습니다.")
+        clean = inner
+    target = (Path(root) / clean).resolve()
+    if Path(root).resolve() not in target.parents:
+        raise HTTPException(status_code=404, detail="볼트 밖 파일입니다.")
+    mime = ASSET_TYPES.get(target.suffix.lower())
+    if not mime or not target.is_file():
+        raise HTTPException(status_code=404, detail="없는 파일입니다.")
+    return FileResponse(target, media_type=mime)
+
+
+# ---------- 🔖 북마크·💬 주석 (휴대폰 PC 연결 모드와 같은 데이터: data/marks.json) ----------
+@app.get("/api/marks")
+def marks_list(path: str = ""):
+    import mark_store
+    return {"marks": mark_store.list_marks(path)}
+
+
+@app.post("/api/marks")
+def marks_upsert(mark: Dict[str, Any]):
+    import mark_store
+    try:
+        return {"mark": mark_store.upsert(mark)}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/marks/{mark_id}")
+def marks_delete(mark_id: str):
+    import mark_store
+    return {"ok": mark_store.delete(mark_id)}
+
+
+# ---------- 고른 글·문서 전체에 묻기(데스크톱 고른 글 상자·휴대폰 PC 연결 모드) ----------
+class PassageRequest(BaseModel):
+    kind: str = "passage"          # passage | doc
+    path: str = ""
+    title: str = ""
+    text: str = ""                 # 고른 글(passage) — doc이면 비워 두면 서버가 문서 글을 읽는다
+    near: str = ""                 # 주변 글
+    where: str = ""
+    question: str
+    history: List[Dict[str, str]] = []   # [{q, a}] — 이어서 묻기
+    chat_id: str = ""              # 주면 그 대화에 남긴다
+    label: str = ""                # 대화에 남길 때 질문 대신 보일 이름(💡 쉽게 설명 등)
+    job_id: str = ""
+
+
+@app.post("/api/passage/stream")
+def passage_stream(req: PassageRequest):
+    """NDJSON: start → chunk… → done. 멈춤은 /api/chat/stop {id: job_id}"""
+    settings = load_settings()
+    text = req.text
+    title = req.title
+    if req.kind == "doc" and not text and req.path:
+        try:
+            d = sync_manager.get_note_detail(req.path, settings)
+            text, title = d.get("content") or "", title or d.get("title") or d.get("file_name")
+        except Exception as e:
+            raise HTTPException(status_code=404, detail=f"문서를 찾을 수 없습니다: {e}")
+    client = rag_engine_module.make_llm(settings)
+    cap = 6000 if settings.llm_provider == "ollama" else 30000
+    if req.kind == "doc":
+        head = f"문서 전체({len(text):,}자)" if len(text) <= cap else f"전체 {len(text):,}자 중 앞부분 {cap:,}자만 보냅니다(잘림 — 답 맨 위에 한 줄로 알려 주세요)"
+        first = f"[문서] 「{title}」 — {head}\n\n{text[:cap]}\n\n[요청]\n"
+        system = prompts.DOC_SYSTEM
+    else:
+        first = (f"[문서] 「{title}」{' · ' + req.where if req.where else ''}\n\n[주변 글]\n{req.near[:3600]}\n\n"
+                 f"[고른 부분]\n\"\"\"\n{req.text[:4000]}\n\"\"\"\n\n[요청]\n")
+        system = prompts.PASSAGE_SYSTEM
+    hist, user = [], first + req.question
+    if req.history:
+        hist.append({"role": "user", "content": first + req.history[0].get("q", "")})
+        hist.append({"role": "assistant", "content": req.history[0].get("a", "")})
+        for h in req.history[1:]:
+            hist += [{"role": "user", "content": h.get("q", "")}, {"role": "assistant", "content": h.get("a", "")}]
+        user = req.question
+    qid = req.job_id or uuid.uuid4().hex
+    stop = chat_stops[qid] = threading.Event()
+
+    def gen():
+        answer, err = "", ""
+        yield json.dumps({"type": "id", "id": qid}) + "\n"
+        try:
+            for piece in client.stream(system, user, max_tokens=3000, temperature=0.3, history=hist, stop=stop):
+                answer += piece
+                yield json.dumps({"type": "chunk", "text": piece}, ensure_ascii=False) + "\n"
+        except Exception as e:
+            err = str(e)
+        answer = re.sub(r"<think>[\s\S]*?</think>", "", answer).strip()
+        if req.chat_id and answer:
+            try:
+                if req.history:
+                    q = req.question
+                elif req.kind == "doc":
+                    q = f"{req.label or req.question}\n\n— 📄 [[{title}]] 전체"
+                else:
+                    q = f"{req.label or req.question}\n\n" + "\n".join("> " + l for l in req.text.strip().split("\n")) + f"\n> — [[{title}]]{' ' + req.where if req.where else ''}"
+                chat_store.append_messages(req.chat_id, [{"role": "user", "content": q, "mode": "rag"},
+                                                         {"role": "assistant", "content": answer, "mode": "rag",
+                                                          "sources": [{"rel_path": req.path, "title": title, "header_path": req.where}] if req.path else []}])
+            except Exception:
+                pass
+        chat_stops.pop(qid, None)
+        yield json.dumps({"type": "done", "answer": answer, "error": err, "stopped": stop.is_set()}, ensure_ascii=False) + "\n"
+
+    return StreamingResponse(gen(), media_type="application/x-ndjson")
+
+
+# ---------- 🎧 녹음 파일 → 받아쓰기 → 메모(데스크톱 '녹음 파일로 노트'·휴대폰 PC 연결 모드) ----------
+@app.post("/api/notes/transcribe")
+def note_transcribe(file: UploadFile = File(...), style: str = Form("clean")):
+    import transcribe
+    settings = load_settings()
+    data = file.file.read()
+    name = file.filename or "녹음.m4a"
+    if not data:
+        raise HTTPException(status_code=400, detail="빈 파일입니다.")
+    try:
+        raw, via = transcribe.transcribe(data, name, settings)
+    except transcribe.TranscribeError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"받아 적지 못했습니다: {e}")
+    if not raw:
+        raise HTTPException(status_code=422, detail="녹음에서 알아들은 말이 없습니다.")
+    title, body, tidy_error = "", raw, ""
+    try:
+        title, body = transcribe.tidy(raw, style, rag_engine_module.make_llm(settings))
+    except Exception as e:
+        tidy_error = str(e)
+        body = raw
+    return {"raw": raw, "title": title, "body": body, "via": via, "tidy_error": tidy_error, "file_name": name}
+
+
 @app.get("/api/notes/detail")
 @app.get("/api/note-detail")
 def get_note_detail(path: str = Query(..., description="노트 상대 경로 또는 위키링크 제목")):

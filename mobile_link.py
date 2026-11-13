@@ -45,6 +45,11 @@ ALLOWED = [
     ("POST", r"/api/chats/[A-Za-z0-9_-]+/messages"),
     ("GET", r"/api/ai/wait"),
     ("POST", r"/api/sync"),
+    ("GET", r"/api/notes/rendered"),             # 문서 모양 보기(DOCX·EPUB·FB2·HTML)
+    ("GET|POST", r"/api/marks"),                 # 🔖 북마크·💬 주석 — 데스크톱과 같은 데이터
+    ("DELETE", r"/api/marks/[A-Za-z0-9_-]+"),
+    ("POST", r"/api/passage/stream"),            # 고른 글·문서 전체에 묻기
+    ("POST", r"/api/notes/transcribe"),          # 🎧 녹음 파일로 메모(키는 PC에)
 ]
 _ALLOWED_RE = [(set(m.split("|")), re.compile(p + r"/?")) for m, p in ALLOWED]
 # 토큰 없이 열리는 것: 휴대폰 화면 자체·아이콘·짝짓기

@@ -33,6 +33,7 @@ dependencies = [
     # 검색 모델을 GPU로(DirectML — NVIDIA·AMD·Intel). GPU가 없어도 CPU로 그대로 돈다. 일반 onnxruntime과 모듈 이름이 같아 둘 다 깔리면
     # 나중에 깔린 쪽이 덮어쓰므로 아래 override로 Windows에선 일반 판을 빼고 이것만 둔다(ChromaDB도 이걸로 돈다)
     "onnxruntime-directml>=1.20; sys_platform == 'win32'",
+    "mammoth>=1.8",
 ]
 
 [tool.uv]
