@@ -2324,7 +2324,10 @@ async function makeMainEmbedder() {
 }
 async function loadModel() {
   if (L.model.state === 'loading' || L.model.state === 'ready') return;
-  L.model = { state: 'loading', pct: 0, error: '' };
+  // 이미 받아 둔 모델(앱 저장소의 transformers-cache에 파일 4개)이면 '받는 중'이 아니라 '여는 중' — 업데이트·재시작마다 다시 받는 것처럼 보이던 문제
+  let cached = false;
+  try { cached = (await (await caches.open('transformers-cache')).keys()).filter(r => r.url.includes('multilingual-e5-small')).length >= 4; } catch (e) {}
+  L.model = { state: 'loading', pct: 0, error: '', cached };
   try {
     L.embedder = makeEmbedder();
     try {
@@ -2814,7 +2817,7 @@ async function pollLocal() {
   const w = status.work, m = status.model;
   setConn(status.syncing ? 'busy' : 'on');
   if (!status.folders) showBanner('📁 휴대폰의 문서 폴더를 고르면 PC 없이 휴대폰에서 찾고 답합니다. <button class="btn" style="padding:3px 9px;font-size:.8rem" onclick="addFolder()">폴더 고르기</button>');
-  else if (m.state === 'loading') showBanner(`⏳ 한국어 검색 모델 받는 중 ${m.pct}% (처음 한 번, 약 118MB) — 그동안은 낱말로 찾습니다.<div class="bar"><i style="width:${m.pct}%"></i></div>`);
+  else if (m.state === 'loading' && !m.cached) showBanner(`⏳ 한국어 검색 모델 받는 중 ${m.pct}% (처음 한 번, 약 118MB) — 그동안은 낱말로 찾습니다.<div class="bar"><i style="width:${m.pct}%"></i></div>`);
   else if (L.st.syncing && w.total && w.total - w.done >= 3) {
     const pct = Math.floor(100 * w.done / w.total);
     showBanner(`📖 휴대폰 문서 읽는 중 ${w.done} / ${w.total} (${pct}%) · ${esc((w.file || '').split('/').pop())}<div class="bar"><i style="width:${pct}%"></i></div>`);
@@ -2855,7 +2858,7 @@ function renderLocalCards() {
     + (L.st.syncing ? ` · 읽는 중 ${w.done}/${w.total}` : '');
   const m = L.model;
   $('lcModel').innerHTML = m.state === 'ready' ? '✅ 켜짐 — 뜻으로 찾기(데스크톱과 같은 multilingual-e5-small)'
-    : m.state === 'loading' ? `⏳ 받는 중 ${m.pct}%`
+    : m.state === 'loading' ? (m.cached ? '⏳ 받아 둔 모델을 여는 중…' : `⏳ 받는 중 ${m.pct}%`)
     : m.state === 'error' ? `⚠ 못 켰습니다: ${esc(m.error)}` : '꺼짐 — 지금은 낱말이 같아야 찾습니다';
   $('lcModelOn').classList.toggle('hidden', m.state === 'ready' || m.state === 'loading');
   $('lcModelOff').classList.toggle('hidden', m.state === 'off');
