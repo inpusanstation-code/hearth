@@ -200,6 +200,15 @@
   #pdfPages .pg .tap-hl { position: absolute; background: rgba(124,92,255,.18); box-shadow: 0 0 0 2px rgba(124,92,255,.45); border-radius: 4px; pointer-events: none; z-index: 2; }
   #tapBox { position: fixed; left: 8px; right: 8px; z-index: 45; max-width: 30rem; margin: 0 auto; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 28px rgba(0,0,0,.28); padding: 10px 10px 8px; }
   #tapBox.dock { top: auto !important; bottom: 0; left: 0; right: 0; max-width: none; border-radius: 16px 16px 0 0; padding-bottom: calc(var(--safe-b) + 8px); }
+  /* 🔖 북마크·주석 */
+  #pdfPages .pg .mk { position: absolute; box-shadow: inset 3px 0 0 #f5a524; background: rgba(245,165,36,.13); border-radius: 3px; pointer-events: none; z-index: 1; }
+  #pdfPages .pg .mk.cm::after { content: attr(data-n); position: absolute; right: -4px; top: -8px; font-size: 12px; }
+  .tb-note { margin: 0 0 8px; padding: 7px 10px; border-radius: 10px; background: rgba(245,165,36,.14); border-left: 3px solid #f5a524; font-size: .85rem; line-height: 1.5; white-space: pre-wrap; max-height: 7.5em; overflow-y: auto; }
+  .tb-note.hidden { display: none; }
+  .mk-row .mk-w { color: var(--tx3); font-weight: 500; font-size: .8rem; }
+  .mk-quote { font-size: .82rem; color: var(--tx2); border-left: 2px solid var(--line); padding-left: 7px; margin: 3px 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-align: left; }
+  .mk-note { font-size: .86rem; padding: 5px 8px; margin: 3px 0; border-radius: 8px; background: rgba(245,165,36,.13); white-space: pre-wrap; text-align: left; }
+  .mk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0 8px; font-size: .82rem; color: var(--tx3); }
   #tapBox.hidden, #tapAns.hidden { display: none; }
   .tb-head, .ta-top { display: flex; align-items: flex-start; gap: 6px; }
   .tb-quote, .ta-quote { flex: 1; min-width: 0; font-size: .82rem; line-height: 1.45; color: var(--tx2); border-left: 3px solid var(--ac); padding: 1px 0 1px 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -468,6 +477,7 @@
       <button class="hbtn" onclick="closePdf()" aria-label="뒤로">←</button>
       <div class="t" id="pdfTitle"></div>
       <span class="hint" id="pdfPageNo"></span>
+      <button class="hbtn" id="pdfMkBtn" onclick="marksSheet()" aria-label="북마크" style="font-size:.85rem">🔖</button>
       <button class="hbtn" onclick="pdfZoom(1 / 1.25)" aria-label="작게">－</button>
       <button class="hbtn" onclick="pdfZoom(1.25)" aria-label="크게">＋</button>
       <button class="hbtn" onclick="pdfFit()" aria-label="폭 맞춤">↔</button>
@@ -481,10 +491,11 @@
   <div id="tapBox" class="hidden">
     <div class="tb-head"><div class="tb-quote" id="tbQuote"></div><button class="tb-x" onclick="tapClose()" aria-label="닫기">✕</button></div>
     <div class="tb-info" id="tbInfo"></div>
+    <div class="tb-note hidden" id="tbNote" onclick="tapComment()"></div>
     <div class="tb-row"><input id="tbIn" placeholder="이 부분에 대해 묻기…" enterkeyhint="send" autocomplete="off"><button class="tb-send" onclick="tapAsk('ask')" aria-label="묻기">➤</button></div>
     <div class="tb-chips">
       <button onclick="tapAsk('explain')">💡 쉽게 설명</button><button onclick="tapAsk('summary')">📝 요약</button><button id="tbTrans" onclick="tapAsk('trans')">🌐 번역</button>
-      <button onclick="tapRelated()">🔎 관련 자료</button><button onclick="tapWiden()">＋ 넓히기</button><button onclick="tapCopy()">📋 복사</button><button onclick="tapMemo()">✏️ 메모에</button>
+      <button onclick="tapRelated()">🔎 관련 자료</button><button id="tbMark" onclick="tapBookmark()">🔖 북마크</button><button id="tbCmt" onclick="tapComment()">💬 주석</button><button onclick="tapWiden()">＋ 넓히기</button><button onclick="tapCopy()">📋 복사</button><button onclick="tapMemo()">✏️ 메모에</button>
     </div>
   </div>
   <div id="tapAns" class="hidden" onclick="if (event.target === this) tapCloseAns()">
@@ -1286,7 +1297,7 @@ function renderFolders(pins) {
     || '<div class="empty">비어 있는 폴더입니다</div>';
 }
 function renderNotes() {
-  const viewSegs = `<button class="seg ${noteView === 'recent' ? 'on' : ''}" onclick="setNoteView('recent')">🕘 최근</button><button class="seg ${noteView === 'folder' ? 'on' : ''}" onclick="setNoteView('folder')">📁 폴더별</button><span style="width:6px;flex:none"></span>`;
+  const viewSegs = `<button class="seg ${noteView === 'recent' ? 'on' : ''}" onclick="setNoteView('recent')">🕘 최근</button><button class="seg ${noteView === 'folder' ? 'on' : ''}" onclick="setNoteView('folder')">📁 폴더별</button><button class="seg ${noteView === 'marks' ? 'on' : ''}" onclick="setNoteView('marks')">🔖 북마크</button><span style="width:6px;flex:none"></span>`;
   $('noteFilters').innerHTML = viewSegs + [`<button class="seg ${noteTag ? '' : 'on'}" onclick="noteTag='';noteLimit=60;renderNotes()">전체 ${notes.length}</button>`]
     .concat(tags.slice(0, 20).map(t => `<button class="seg ${noteTag === t.name ? 'on' : ''}" data-t="${esc(t.name)}" onclick="noteTag=this.dataset.t;noteLimit=60;renderNotes()">#${esc(t.name)} ${t.count}</button>`)).join('');
   let f = $('noteFilter').value.trim().toLowerCase();
@@ -1299,6 +1310,7 @@ function renderNotes() {
     const hay = (n.title + ' ' + n.rel_path).toLowerCase();
     return words.every(w => hay.includes(w));
   });
+  if (noteView === 'marks') { $('noteCrumb').classList.add('hidden'); return renderMarksList(words.concat(tagQ ? [tagQ] : [])); }
   const pins = docPins();
   // 폴더별 보기: 찾는 글·태그가 없을 때만(찾을 때는 모든 폴더에서 찾은 결과를 그대로 보여 준다)
   const folderMode = noteView === 'folder' && !words.length && !tagQ && !noteTag;
@@ -1343,6 +1355,7 @@ async function openDoc(path, back) {
         ${(d.tags || []).length ? '<br>' + d.tags.map(t => `<span class="tag">#${esc(t)}</span>`).join(' ') : ''}</div>
       <div class="dact">
         <button class="btn" onclick="askAbout()">💬 이 문서에 묻기</button>
+        <button class="btn hidden" id="mkBtn" onclick="marksSheet()">🔖</button>
         ${isPdf ? `<button class="btn" data-src="${esc(pdfSrc(d))}" data-t="${esc(d.title || d.file_name)}" onclick="ls.set('hearth_pdf_view', 'pdf'); openPdf(this.dataset.src, this.dataset.t)">📄 원본 PDF</button>` : ''}
         ${LOCAL && d.uri ? `<button class="btn" data-u="${esc(d.uri)}" data-m="${isPdf ? 'application/pdf' : ''}" onclick="APP.openFile(this.dataset.u, this.dataset.m)">${isPdf ? '다른 앱으로' : '📄 원본 열기'}</button>` : ''}
         ${(d.backlinks || []).length ? `<button class="btn" onclick="document.getElementById('bl').scrollIntoView({behavior:'smooth'})">🔗 역링크 ${d.backlinks.length}</button>` : ''}
@@ -1358,6 +1371,7 @@ async function openDoc(path, back) {
         <button class="row" data-doc="${esc(b.rel_path)}" onclick="openDoc(this.dataset.doc)"><div class="t">${esc(b.title)}</div><div class="p">${esc(b.preview || '')}</div></button>`).join('') : ''}`;
     $('docBody').dataset.title = d.title || d.file_name;
     $('docBody').dataset.path = d.rel_path || '';
+    refreshMarks();
     // PDF는 원본 보기가 기본(사용자 요청). '📝 글로'를 누르면 다음 PDF부터 글로 연다
     if (isPdf && !back && ls.get('hearth_pdf_view') !== 'text') openPdf(pdfSrc(d), d.title || d.file_name, true);
     if (isHtml) showHtml(d.uri, ls.get('hearth_l_view_' + richKind) !== 'text', richKind, d.rel_path, (L.files.get(d.rel_path) || {}).folder);
@@ -1463,7 +1477,7 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
     }
     fr.onload = () => {
       if (kind === 'ebook') { applyBookFs(); applyBookTheme(); }
-      try { fr.contentDocument.addEventListener('click', e => frameTap(e, fr)); } catch (e) {}
+      try { fr.contentDocument.addEventListener('click', e => frameTap(e, fr)); mkPaintRoot(fr.contentDocument.body); } catch (e) {}
       htmlFit(); setTimeout(htmlFit, 400); setTimeout(htmlFit, 1500); setTimeout(htmlFit, 4000);   // CSS·그림이 늦게 오면 다시 잰다
       try { fr.contentDocument.querySelectorAll('img').forEach(im => im.addEventListener('load', () => htmlFit())); } catch (e) {}
     };
@@ -1547,7 +1561,7 @@ async function openPdf(src, title, auto) {
       PV.pages.push({ n, el, w: vp.width, h: vp.height, done: 0, task: null });
       box.appendChild(el);
     }
-    pdfLayout(); pdfRender();
+    pdfLayout(); pdfRender(); refreshMarks();
   } catch (e) {
     if (seq === PV.seq) box.innerHTML = `<div class="empty" style="color:#ddd">⚠ ${esc(e.message)}</div>`;
   }
@@ -1571,7 +1585,7 @@ async function pdfRender() {
         p.w = page.view[2] - page.view[0]; p.h = page.view[3] - page.view[1];
         const c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
         await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-        p.el.querySelector('canvas')?.remove(); p.el.appendChild(c); p.done = PV.scale;
+        p.el.querySelector('canvas')?.remove(); p.el.appendChild(c); p.done = PV.scale; pdfPaintMarks(p);
         p.el.style.width = Math.round(p.w * PV.scale) + 'px'; p.el.style.height = Math.round(p.h * PV.scale) + 'px';
       } catch (e) { /* 닫았거나 다른 PDF */ } finally { p.task = null; }
     })();
@@ -1664,6 +1678,7 @@ function tapShow(sel, rect) {
   $('tbInfo').textContent = `${sel.where ? sel.where + ' · ' : ''}${t.length}자`;
   $('tbTrans').textContent = isKo(t) ? '🌐 영어로' : '🌐 한국어로';
   $('tbIn').value = '';
+  tapMarkState(sel);
   b.classList.remove('hidden', 'dock');
   const vh = window.innerHeight, bh = b.offsetHeight, gap = 10;
   let top = rect.bottom + gap;
@@ -1737,12 +1752,12 @@ function pdfSelect(p, a, b) {
   Object.assign(div.style, { left: (l - pad) / p.w * 100 + '%', top: (top - pad) / p.h * 100 + '%', width: (rr - l + pad * 2) / p.w * 100 + '%', height: (bot - top + pad * 2) / p.h * 100 + '%' });
   p.el.appendChild(div); TAP.hl.push({ div });
   const near = p.pageText.length > 3500 ? p.pageText.slice(Math.max(0, p.pageText.indexOf(qs[0].t) - 1700), p.pageText.indexOf(qs[0].t) + 1800) : p.pageText;
-  tapShow({ text, where: `p.${p.n}`, pdf: p, a, b, near }, div.getBoundingClientRect());
+  tapShow({ text, where: `p.${p.n}`, pdf: p, a, b, near, kind: 'pdf', page: p.n }, div.getBoundingClientRect());
 }
 // --- HTML·DOCX·전자책 상자: 누른 자리의 글 덩어리 ---
 const TAP_BLOCK = 'p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,th,dd,dt,figcaption,caption,summary';
 function frameTap(e, fr) {
-  const d = fr.contentDocument; if (!d) return;
+  const d = fr ? fr.contentDocument : document; if (!d) return;
   if (e.target.closest && e.target.closest('a[href],button,summary,input,select,textarea')) return;   // 링크·단추는 그대로
   const s = d.getSelection && d.getSelection(), st = s ? s.toString().trim() : '';
   let els, text;
@@ -1752,8 +1767,10 @@ function frameTap(e, fr) {
   } else {
     let el = e.target.nodeType === 1 ? e.target : e.target.parentElement;
     let blk = el && el.closest(TAP_BLOCK);
-    if (!blk) { blk = el; while (blk && blk !== d.body && (blk.innerText || '').trim().length < 2) blk = blk.parentElement; }
-    if (!blk || blk === d.body || blk === d.documentElement) { tapClose(); return; }
+    const root = fr ? d.body : el && el.closest('.md');
+    if (!root || (blk && !root.contains(blk))) { tapClose(); return; }
+    if (!blk) { blk = el; while (blk && blk !== root && (blk.innerText || '').trim().length < 2) blk = blk.parentElement; }
+    if (!blk || blk === root || blk === d.body || blk === d.documentElement) { tapClose(); return; }
     if ((blk.innerText || '').trim().length > 2500 && el) blk = el;   // 아주 큰 덩어리(문단 없는 div)는 누른 그 요소만
     if (!(blk.innerText || '').trim()) { tapClose(); return; }
     if (TAP.sel && TAP.sel.els && TAP.sel.els.length === 1 && TAP.sel.els[0] === blk) return tapClose();
@@ -1763,17 +1780,17 @@ function frameTap(e, fr) {
 }
 function frameSelect(fr, els, text) {
   tapClearHl();
-  const d = fr.contentDocument;
+  const d = fr ? fr.contentDocument : document, root = fr ? d.body : (els[0].closest('.md') || $('docBody'));
   if (!text) els.forEach(el => { TAP.hl.push({ el, css: el.style.cssText }); el.style.setProperty('background-color', 'rgba(124,92,255,.16)', 'important'); el.style.setProperty('box-shadow', '0 0 0 3px rgba(124,92,255,.16)', 'important'); el.style.setProperty('border-radius', '4px', 'important'); });
   const t = text || els.map(el => (el.innerText || el.textContent || '').trim()).join('\n');
-  const all = (d.body.innerText || '').replace(/\n{3,}/g, '\n\n'), at = Math.max(0, all.indexOf(t.slice(0, 60)));
+  const all = (root.innerText || '').replace(/\n{3,}/g, '\n\n'), at = Math.max(0, all.indexOf(t.slice(0, 60)));
   const near = all.length > 3500 ? all.slice(Math.max(0, at - 1700), at + t.length + 1700) : all;
   // 화면 좌표: 상자(iframe)가 줄여 그려졌을 수 있다(맞춤 보기)
-  const fr2 = fr.getBoundingClientRect(), k = fr2.width / (fr.offsetWidth || fr2.width);
+  const fr2 = fr ? fr.getBoundingClientRect() : { top: 0 }, k = fr ? fr2.width / (fr.offsetWidth || fr2.width) : 1;
   const er = text && TAP.frameRange ? TAP.frameRange : els.reduce((u, el) => { const r = el.getBoundingClientRect(); return u ? { top: Math.min(u.top, r.top), bottom: Math.max(u.bottom, r.bottom) } : { top: r.top, bottom: r.bottom }; }, null);
   const rect = { top: fr2.top + er.top * k, bottom: fr2.top + er.bottom * k };
-  const sec = (() => { let el = els[0]; while (el && el !== d.body) { let p = el; while ((p = p.previousElementSibling)) if (/^H[1-3]$/.test(p.tagName)) return p.innerText.trim().slice(0, 30); el = el.parentElement; } return ''; })();
-  tapShow({ text: t, where: sec, fr, els, near }, rect);
+  const sec = (() => { let el = els[0]; while (el && el !== root) { let p = el; while ((p = p.previousElementSibling)) if (/^H[1-3]$/.test(p.tagName)) return p.innerText.trim().slice(0, 30); el = el.parentElement; } return ''; })();
+  tapShow({ text: t, where: sec, fr, els, near, kind: fr ? 'frame' : 'text', idx: [...root.querySelectorAll(TAP_BLOCK)].indexOf(els[0]) }, rect);
 }
 // ＋ 넓히기: 앞뒤 문단까지
 function tapWiden() {
@@ -1782,7 +1799,7 @@ function tapWiden() {
   if (s.els) {
     const els = [...s.els], f = els[0], l = els[els.length - 1];
     const pv = f.previousElementSibling, nx = l.nextElementSibling;
-    if (!pv && !nx) { const par = f.parentElement; if (par && par !== s.fr.contentDocument.body) return frameSelect(s.fr, [par]); return toast('더 넓힐 곳이 없어요', 1500); }
+    if (!pv && !nx) { const par = f.parentElement; const root = s.fr ? s.fr.contentDocument.body : f.closest('.md'); if (par && root && par !== root && root.contains(par)) return frameSelect(s.fr, [par]); return toast('더 넓힐 곳이 없어요', 1500); }
     if (pv) els.unshift(pv); if (nx) els.push(nx);
     frameSelect(s.fr, els);
   }
@@ -1922,11 +1939,184 @@ function tapToChat() {
   const onScroll = () => { if (TAP.sel && !$('tapBox').classList.contains('dock') && Date.now() - (TAP.shownAt || 0) > 400) tapClose(); };
   $('pdfPages').addEventListener('scroll', onScroll, { passive: true });
   $('docBody').addEventListener('scroll', onScroll, { passive: true });
+  // 글 보기(마크다운·글로 본 문서)에서도 문단을 누르면 같은 상자
+  $('docBody').addEventListener('click', e => { if (e.target.closest('.md') && !e.target.closest('.dact, .filters, .row, #htmlWrap')) frameTap(e, null); });
   $('docBody').addEventListener('scroll', () => { const d = $('docBody').querySelector(':scope > .dact'); if (d) d.classList.toggle('stuck', $('docBody').scrollTop > 40); }, { passive: true });
   $('tbIn').addEventListener('focus', () => $('tapBox').classList.add('dock'));
   $('tbIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); tapAsk('ask'); } });
   $('taIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); tapFollow(); } });
 })();
+
+
+// ===== 🔖 북마크·주석(사용자 요청): 고른 문단에 북마크/주석을 달고, 나중에 그 자리로 바로 =====
+// 저장: 앱 저장소(휴대폰 모드 hearth_l_marks / PC 모드 hearth_m_marks — 경로가 달라서 따로). 한 표시 = 문서 경로 + 자리(PDF 쪽·문단, 아니면 덩어리 순번) + 글 앞부분(자리가 바뀌어도 글로 다시 찾는다) + 주석.
+const MARK_KEY = LOCAL ? 'hearth_l_marks' : 'hearth_m_marks';
+function marksAll() { try { return JSON.parse(ls.get(MARK_KEY) || '[]'); } catch (e) { return []; } }
+function marksSave(a) { ls.set(MARK_KEY, JSON.stringify(a)); }
+const marksOf = path => marksAll().filter(m => m.path === path);
+const mkNorm = t => (t || '').replace(/\s+/g, '').slice(0, 40);
+function markFind(sel, path) {
+  if (!sel) return null;
+  const k = mkNorm(sel.text);
+  return marksAll().find(m => m.path === path && (sel.kind === 'pdf' ? (m.kind === 'pdf' && m.page === sel.page && m.para === sel.a) : mkNorm(m.text) === k)) || null;
+}
+function markOf(sel) {
+  const t = sel.text.trim();
+  return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), path: tapPath(), title: tapTitle(), kind: sel.kind || 'text',
+    page: sel.page || 0, para: sel.kind === 'pdf' ? sel.a : -1, idx: sel.idx ?? -1, where: sel.where || '', text: t.slice(0, 400), note: '', ts: Date.now() };
+}
+function tapBookmark() {
+  const s = TAP.sel; if (!s) return;
+  const path = tapPath(); if (!path) return toast('이 문서는 북마크할 수 없어요', 1500);
+  const ex = markFind(s, path), all = marksAll();
+  if (ex) {
+    if (ex.note) { askSheet('북마크를 지울까요?', '이 부분에 단 주석도 함께 지워집니다.', '지우기', true).then(ok => { if (ok) { marksSave(marksAll().filter(m => m.id !== ex.id)); tapClose(); refreshMarks(); toast('🔖 지웠습니다', 1500); } }); return; }
+    marksSave(all.filter(m => m.id !== ex.id)); tapClose(); refreshMarks(); return toast('🔖 북마크를 풀었습니다', 1500);
+  }
+  all.push(markOf(s)); marksSave(all); tapClose(); refreshMarks();
+  toast('🔖 북마크했습니다 — 위쪽 🔖 단추나 문서 탭 → 🔖 북마크에서 바로 갑니다', 2600);
+}
+function noteSheet(title, value, quote) {
+  return new Promise(res => {
+    actResolve = res;
+    openAct(`<div class="ttl">${esc(title)}</div>${quote ? `<div class="sub mk-quote">${esc(quote.slice(0, 160))}${quote.length > 160 ? '…' : ''}</div>` : ''}
+      <textarea class="field" id="actInput" rows="5" style="min-height:7.5rem;resize:vertical" placeholder="이 부분에 대한 생각·메모…">${esc(value || '')}</textarea>
+      <button class="act" onclick="closeAct($('actInput').value)">저장</button><button class="act cancel" onclick="closeAct(null)">취소</button>`);
+    setTimeout(() => { const i = $('actInput'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 50);
+  });
+}
+async function tapComment() {
+  const s = TAP.sel; if (!s) return;
+  const path = tapPath(); if (!path) return toast('이 문서에는 주석을 달 수 없어요', 1500);
+  const ex = markFind(s, path), m = ex || markOf(s);
+  const v = await noteSheet(ex && ex.note ? '주석 고치기' : '주석 달기', m.note, m.text);
+  if (v == null) return;
+  const all = marksAll().filter(x => x.id !== m.id);
+  m.note = v.trim(); m.ts = ex ? ex.ts : Date.now(); m.edited = Date.now();
+  if (m.note || ex) all.push(m);   // 주석을 비우면 북마크로 남는다
+  marksSave(all); tapClose(); refreshMarks();
+  toast(m.note ? '💬 주석을 달았습니다' : '🔖 주석을 비우고 북마크로 남겼습니다', 1800);
+}
+// 상자에 지금 문단의 북마크·주석 상태
+function tapMarkState(sel) {
+  const ex = markFind(sel, tapPath());
+  $('tbMark').textContent = ex ? '🔖 북마크 해제' : '🔖 북마크';
+  $('tbCmt').textContent = ex && ex.note ? '💬 주석 고치기' : '💬 주석';
+  const n = $('tbNote'); n.classList.toggle('hidden', !(ex && ex.note)); n.textContent = ex && ex.note ? ex.note : '';
+}
+// --- 문서 안 표시: 북마크한 문단 왼쪽에 노란 띠 ---
+const MK_STYLE = [['box-shadow', 'inset 3px 0 0 #f5a524'], ['background-color', 'rgba(245,165,36,.13)'], ['border-radius', '3px']];
+function mkLocate(root, m) {
+  if (!root) return null;
+  const blocks = [...root.querySelectorAll(TAP_BLOCK)], k = mkNorm(m.text).slice(0, 24);
+  if (!k) return null;
+  if (m.idx >= 0 && blocks[m.idx] && mkNorm(blocks[m.idx].innerText).includes(k.slice(0, 16))) return blocks[m.idx];
+  return blocks.find(b => mkNorm(b.innerText).includes(k)) || blocks.find(b => k.includes(mkNorm(b.innerText).slice(0, 16)) && mkNorm(b.innerText).length >= 8) || null;
+}
+function mkPaintRoot(root) {
+  if (!root) return;
+  root.querySelectorAll('[data-hmk]').forEach(el => { MK_STYLE.forEach(([k]) => el.style.removeProperty(k)); el.removeAttribute('data-hmk'); el.removeAttribute('title'); });
+  for (const m of marksOf(tapPath())) {
+    const el = mkLocate(root, m); if (!el) continue;
+    MK_STYLE.forEach(([k, v]) => el.style.setProperty(k, v, 'important')); el.setAttribute('data-hmk', m.id); if (m.note) el.setAttribute('title', m.note);
+  }
+}
+async function pdfPaintMarks(p) {
+  if (!p || !p.el) return;
+  p.el.querySelectorAll('.mk').forEach(x => x.remove());
+  const ms = marksOf(tapPath()); if (!ms.length) return;
+  let paras; try { paras = await pdfParas(p); } catch (e) { return; }
+  for (const m of ms) {
+    let i = -1; const k = mkNorm(m.text).slice(0, 24);
+    if (m.kind === 'pdf' && m.page === p.n && paras[m.para] && mkNorm(paras[m.para].t).includes(k.slice(0, 16))) i = m.para;
+    else if (k) i = paras.findIndex(q => mkNorm(q.t).includes(k));
+    if (i < 0) continue;
+    const q = paras[i], d = document.createElement('div'); d.className = 'mk' + (m.note ? ' cm' : '');
+    Object.assign(d.style, { left: (q.l - 6) / p.w * 100 + '%', top: (q.top - 2) / p.h * 100 + '%', width: (q.r - q.l + 10) / p.w * 100 + '%', height: (q.bot - q.top + 4) / p.h * 100 + '%' });
+    if (m.note) d.dataset.n = '💬';
+    p.el.appendChild(d);
+  }
+}
+function refreshMarks() {
+  const path = tapPath(), n = path ? marksOf(path).length : 0;
+  const b = $('mkBtn'); if (b) { b.classList.toggle('hidden', !n); b.innerHTML = `🔖 ${n}`; }
+  const pb = $('pdfMkBtn'); if (pb) pb.textContent = n ? `🔖${n}` : '🔖';
+  try { const fr = $('htmlFrame'); if (fr && fr.contentDocument && fr.contentDocument.body) mkPaintRoot(fr.contentDocument.body); } catch (e) {}
+  document.querySelectorAll('#docBody .md').forEach(mkPaintRoot);
+  if (!$('pdfView').classList.contains('hidden')) PV.pages.forEach(p => { if (p.done) pdfPaintMarks(p); });
+  if (tab === 'notes' && noteView === 'marks') renderNotes();
+}
+// --- 이 문서의 북마크 목록(시트) ---
+const mkWhen = ts => { const d = new Date(ts); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+function mkRow(m, withDoc) {
+  return `<button class="row mk-row" data-mk="${esc(m.id)}" onclick="jumpMark(this.dataset.mk)">
+    <div class="t">${m.note ? '💬' : '🔖'} ${withDoc ? `<b>${esc(m.title)}</b>` : ''}${(m.where || m.page) ? `${withDoc ? ' · ' : ''}<span class="mk-w">${esc(m.where || 'p.' + m.page)}</span>` : ''}</div>
+    <div class="mk-quote">${esc(m.text.replace(/\s+/g, ' ').slice(0, 140))}</div>
+    ${m.note ? `<div class="mk-note">${esc(m.note)}</div>` : ''}
+    <div class="s">${mkWhen(m.edited || m.ts)}</div></button>`;
+}
+function marksSheet() {
+  const path = tapPath(), ms = marksOf(path).sort((a, b) => (a.page - b.page) || (a.idx - b.idx) || (a.ts - b.ts));
+  if (!ms.length) return toast('이 문서에는 아직 북마크가 없어요 — 문단을 눌러 🔖 북마크', 2400);
+  openAct(`<div class="ttl">🔖 이 문서의 북마크·주석 ${ms.length}개</div><div class="sub">누르면 그 자리로 갑니다</div>${ms.map(m => mkRow(m, false)).join('')}<button class="act cancel" onclick="closeAct()">닫기</button>`);
+}
+const waitFor = (fn, ms = 9000) => new Promise(res => { const t0 = Date.now(); const tick = () => { let v; try { v = fn(); } catch (e) {} if (v) return res(v); if (Date.now() - t0 > ms) return res(null); setTimeout(tick, 120); }; tick(); });
+async function jumpMark(id) {
+  const m = marksAll().find(x => x.id === id); if (!m) return;
+  closeAct();
+  if (tapPath() !== m.path || $('docView').classList.contains('hidden')) {
+    if (!$('pdfView').classList.contains('hidden')) hidePdf();
+    await openDoc(m.path);
+  }
+  const isPdf = /\.pdf$/i.test(m.path);
+  if (isPdf && m.kind === 'pdf' && $('pdfView').classList.contains('hidden')) { const b = document.querySelector('#docBody .dact [data-src]'); if (b) openPdf(b.dataset.src, b.dataset.t); }
+  // PDF 보기
+  if (isPdf && await waitFor(() => !$('pdfView').classList.contains('hidden') && PV.doc && PV.pages.length && PV.base, m.kind === 'pdf' ? 9000 : 1500)) {
+    const order = m.page ? [PV.pages[m.page - 1], ...PV.pages.filter(p => p.n !== m.page)] : PV.pages;
+    const k = mkNorm(m.text).slice(0, 24);
+    for (const p of order) {
+      if (!p) continue;
+      const paras = await pdfParas(p);
+      let i = m.kind === 'pdf' && p.n === m.page && paras[m.para] && mkNorm(paras[m.para].t).includes(k.slice(0, 16)) ? m.para : paras.findIndex(q => mkNorm(q.t).includes(k));
+      if (i < 0 && p.n === m.page && m.kind === 'pdf') i = Math.min(m.para, paras.length - 1);
+      if (i < 0) continue;
+      const box = $('pdfPages'), r = p.el.getBoundingClientRect(), kk = r.width / p.w;
+      box.scrollTop = p.el.offsetTop + paras[i].top * kk - box.clientHeight * 0.25;
+      await new Promise(r2 => setTimeout(r2, 80)); pdfRender();
+      pdfSelect(p, i, i); return;
+    }
+    return toast('그 자리를 찾지 못했어요 — 문서가 바뀌었을 수 있어요', 2400);
+  }
+  // HTML·DOCX·전자책 상자 또는 글 보기
+  const fr = $('htmlFrame');
+  const rich = fr && !$('htmlWrap').classList.contains('hidden');
+  if (rich) await waitFor(() => fr.contentDocument && fr.contentDocument.body && fr.contentDocument.body.innerText.trim().length > 0 && parseFloat(fr.style.height) > 0);
+  await new Promise(r2 => setTimeout(r2, 250));
+  const root = rich ? fr.contentDocument.body : [...document.querySelectorAll('#docBody .md')].find(x => x.offsetParent);
+  const el = mkLocate(root, m);
+  if (!el) return toast('그 자리를 찾지 못했어요 — 문서가 바뀌었을 수 있어요', 2400);
+  const body = $('docBody'), br = body.getBoundingClientRect(), er = el.getBoundingClientRect();
+  const fr2 = rich ? fr.getBoundingClientRect() : { top: 0 }, k = rich ? fr2.width / (fr.offsetWidth || fr2.width) : 1;
+  body.scrollTop += (fr2.top + er.top * k) - br.top - body.clientHeight * 0.25;
+  await new Promise(r2 => setTimeout(r2, 80));
+  frameSelect(rich ? fr : null, [el], null);
+}
+// --- 문서 탭 '🔖 북마크' 보기: 모든 문서의 북마크·주석 ---
+function renderMarksList(words) {
+  let ms = marksAll().sort((a, b) => (b.edited || b.ts) - (a.edited || a.ts));
+  if (words.length) ms = ms.filter(m => { const h = (m.title + ' ' + m.path + ' ' + m.text + ' ' + m.note).toLowerCase(); return words.every(w => h.includes(w)); });
+  const nNote = ms.filter(m => m.note).length;
+  $('noteList').innerHTML = ms.length
+    ? `<div class="mk-head"><span>${ms.length}개 · 주석 ${nNote}개</span><button class="btn" onclick="marksExport()">📤 메모로 내보내기</button></div>` + ms.map(m => mkRow(m, true)).join('')
+    : `<div class="empty">${words.length ? '맞는 북마크가 없습니다' : '아직 북마크가 없어요<br><span style="font-size:.85rem">문서를 열고 문단을 눌러 🔖 북마크 · 💬 주석을 달면 여기에 모입니다</span>'}</div>`;
+}
+function marksExport() {
+  const ms = marksAll(); if (!ms.length) return;
+  const by = new Map(); ms.sort((a, b) => (a.page - b.page) || (a.ts - b.ts)).forEach(m => { if (!by.has(m.path)) by.set(m.path, []); by.get(m.path).push(m); });
+  const md = [...by.values()].map(list => `## [[${list[0].title}]]\n\n` + list.map(m => `> ${m.text.replace(/\s+/g, ' ').slice(0, 300)}\n> — ${m.where || (m.page ? 'p.' + m.page : '')}${m.note ? '\n\n' + m.note : ''}`).join('\n\n')).join('\n\n');
+  $('memoTitle').value = $('memoTitle').value.trim() || '북마크·주석 모음';
+  memoAppend(md);
+}
 
 // ===== 👆 꾹 누르기 메뉴: 문서(열기·묻기·고정·이름·공유·다른 앱·경로·지우기) / 대화(열기·이름·고정·공유·지우기) =====
 const PIN_KEY = LOCAL ? 'hearth_l_pins' : 'hearth_m_pins';
