@@ -227,7 +227,10 @@
   #docView.lt .hljs-section, #docView.lt .hljs-selector-class, #docView.lt .hljs-selector-id { color: #800000; }
   #pdfView.dk .pdf-page canvas, #pdfView.dk canvas { filter: invert(.9) hue-rotate(180deg); }
   #pdfView.dk { background: #1a1a1d; }
-  #docView.full > .top, #pdfView.full > .top { display: none; }   /* ⟲ 가로 전체 화면: 위 줄 숨김(앱이 상태 표시줄·내비게이션 막대도 숨김) */
+  #docView.full > .top, #pdfView.full > .top { display: none; }
+  /* 가로 전체 화면: 문서 위 정보 줄·단추 줄(붙어 있는 것)·보기 고르기 줄도 숨겨 문서만(모두 문서를 짧게 눌러 나오는 메뉴에 있다) */
+  #docView.full #docBody > .dmeta, #docView.full #docBody > .dact, #docView.full #docBody > .filters, #docView.full #runBar { display: none !important; }
+  #docView.full #docBody { padding-top: 4px; }   /* ⟲ 가로 전체 화면: 위 줄 숨김(앱이 상태 표시줄·내비게이션 막대도 숨김) */
   #pdfView { position: fixed; inset: 0; z-index: 25; background: #525659; display: flex; flex-direction: column; }
   #pdfView .top { padding: calc(var(--safe-t) + 6px) 6px 6px; display: flex; align-items: center; gap: 2px; background: var(--bg); border-bottom: 1px solid var(--line); }
   #pdfView .top .t { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2338,6 +2341,7 @@ function docShow(spot, y) {
     chat ? `<button onclick="docChat()">💬 이 문서 대화</button>` : '',
     `<button data-doc-theme onclick="docThemeNext(); docThemeLabel()"></button>`,
     `<button data-doc-land onclick="docClose(); docLandToggle()"></button>`,
+    $('hvHtml') ? `<button onclick="docClose(); htmlMode(!$('hvHtml').classList.contains('on'))">${$('hvHtml').classList.contains('on') ? '📝 글만 보기' : '📄 문서 모양으로'}</button>` : '',
     `<button onclick="docClose(); docMenu(tapPath())">⋯ 문서 메뉴</button>`,
   ].join('');
   docThemeLabel();
