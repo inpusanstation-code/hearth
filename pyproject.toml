@@ -34,6 +34,7 @@ dependencies = [
     # 나중에 깔린 쪽이 덮어쓰므로 아래 override로 Windows에선 일반 판을 빼고 이것만 둔다(ChromaDB도 이걸로 돈다)
     "onnxruntime-directml>=1.20; sys_platform == 'win32'",
     "mammoth>=1.8",
+    "pillow>=10.0",   # 한글 문서 모양 보기의 그림 줄이기(BMP → JPEG·PNG, 1200px) — 없어도 돈다(그림이 클 뿐)
 ]
 
 [tool.uv]

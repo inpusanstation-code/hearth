@@ -241,6 +241,9 @@
   `?path=` 꼴은 base로 상대 경로가 안 풀려 경로 꼴을 둠). 노트 읽기에서 `renderRichPreview`가 [📄 문서 모양/📖 책 모양/🌐 HTML 모양 | 📝 뽑은 글](형식별 기억 `hearth_view_<kind>`)·스크립트 막은 iframe(`#richFrame`, 높이는 내용에 맞춤),
   전자책은 글자 크기 가−/가+ · 읽기 색 5가지(휴대폰과 같은 `BOOK_THEMES`). 스크립트 HTML은 "멈춘 모양 — 파일 위치에서 브라우저로" 안내. MOBI는 서식 보기 없음(뽑은 글만). 휴대폰 PC 연결 모드의 문서 모양 보기도 이 API.
 - **FB2 색인**: `document_extractor`에 .fb2(`doc_render.fb2_markdown` — 장 제목 ##, 문단).
+- **한글(HWP·HWPX) 문서 모양**(2026-11-16, 사용자: "PC에서도 한글 문서 모양으로"): `hwp_render.py` — 휴대폰 화면 `hwpHtml`/`hwpxHtml`을 파이썬으로 옮김(olefile, 레코드 나무: 문단·글자 모양·문단 모양·표(병합 칸)·그림·글상자 / HWPX xml).
+  압축 풀기는 `zlib.decompressobj(-15)`(끝 뒤 남은 바이트 괜찮음), 그림은 data: 주소 — **Pillow**(새 의존성)로 1200px 넘으면 줄이고 BMP 등은 JPEG(투명은 PNG): 사용자 15MB HWP가 38MB → 2.8MB HTML·1초. Pillow가 없으면 원본 그대로.
+  `doc_render.render` kind `hwp`, 데스크톱 `RICH_EXT`에 hwp·hwpx(`richKindOf` → 'docx' 모양), 휴대폰 PC 연결 모드도 `/api/notes/rendered`로 같은 것. 배포용·암호 문서는 이유를 오류로.
 - `mobile_link.ALLOWED`에 /api/notes/rendered · /api/marks(GET|POST, DELETE /{id}) · /api/passage/stream · /api/notes/transcribe.
 - 시험(빈 data, 시험 문서 6개, CDN이 막혀 Tailwind 없이·pdf.js는 npm 판): 서식 보기 4형식(그림 포함)·전자책 색, 고른 글 상자 버튼·답(가로챈 흉내 AI), 주석 → 서버 저장 → 띠·칩, 휴대폰이 단 PDF 북마크 → 칠·목록·그 자리로, PDF 글자 층 고르기, 녹음 → 새 노트.
   휴대폰 화면을 PC의 /m으로 열어(PC 연결 모드): DOCX 문서 모양, 데스크톱 북마크가 🔖 1로 보임, 휴대폰 북마크가 서버에, 답이 /api/passage/stream, 녹음이 /api/notes/transcribe. **실제 AI·실제 녹음·실제 휴대폰은 아직.**

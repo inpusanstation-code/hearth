@@ -1510,7 +1510,7 @@ async function openDoc(path, back) {
     $('docTitle').textContent = d.title || d.file_name;
     const isPdf = d.ext === '.pdf';
     const richKind = LOCAL && d.uri ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.hwp': 'hwp', '.hwpx': 'hwp', '.epub': 'ebook', '.mobi': 'ebook', '.azw': 'ebook', '.azw3': 'ebook', '.fb2': 'ebook' })[d.ext]
-      : !LOCAL ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.epub': 'ebook', '.fb2': 'ebook' })[d.ext] || '' : '';   // PC 연결 모드: PC가 그려 준다(/api/notes/rendered)
+      : !LOCAL ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.hwp': 'hwp', '.hwpx': 'hwp', '.epub': 'ebook', '.fb2': 'ebook' })[d.ext] || '' : '';   // PC 연결 모드: PC가 그려 준다(/api/notes/rendered)
     const isHtml = !!richKind;
     const content = d.content || '';
     const big = content.length > 400000;
@@ -1725,7 +1725,7 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
     let html;
     if (!LOCAL) {   // PC 연결 모드: PC가 서식을 그려 준다(데스크톱 서식 보기와 같은 것)
       const j = await api('/api/notes/rendered?path=' + encodeURIComponent(relPath));
-      html = kind === 'docx' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${j.html}</body></html>`
+      html = kind === 'docx' || kind === 'hwp' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${j.html}</body></html>`
         : kind === 'ebook' ? `<!doctype html><html><head><meta charset="utf-8">${BOOK_CSS}</head><body><div class="bk-title">${esc(j.title || '')}</div>${j.author ? `<div class="bk-author">${esc(j.author)}</div>` : ''}${j.html}</body></html>`
         : '<!doctype html><html><head><meta charset="utf-8"></head><body>' + j.html + '</body></html>';
     } else {

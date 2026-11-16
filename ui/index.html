@@ -6773,9 +6773,9 @@
     // 휴대폰 앱에서 먼저 만든 것을 데스크톱에도(2026-11-13, 사용자: "모바일에만 있는 기능 데스크톱에도, 연동되게") —
     // 서식 보기 · 고른 글 상자(설명·요약·번역·뜻·묻기·웹·찾기·북마크·주석) · 🔖 북마크·💬 주석(/api/marks — 휴대폰 PC 연결 모드와 같은 데이터) · 🎧 녹음 파일로 노트
     // ==================================================================================================
-    const RICH_EXT = /\.(docx|epub|fb2|html?)$/i;
+    const RICH_EXT = /\.(docx|hwpx?|epub|fb2|html?)$/i;
     const isRichDoc = (d) => !!d && RICH_EXT.test(d.rel_path || d.file_name || '') && !d.language;
-    const richKindOf = (d) => /\.(epub|fb2)$/i.test(d?.rel_path || '') ? 'ebook' : /\.docx$/i.test(d?.rel_path || '') ? 'docx' : 'html';
+    const richKindOf = (d) => /\.(epub|fb2)$/i.test(d?.rel_path || '') ? 'ebook' : /\.(docx|hwpx?)$/i.test(d?.rel_path || '') ? 'docx' : 'html';   // 한글도 '문서 모양'(서버 hwp_render)
     const lsGet = (k, d = '') => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
     const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
     const richPref = (kind) => lsGet('hearth_view_' + kind, 'rich');
