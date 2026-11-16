@@ -2528,11 +2528,13 @@ function docThemeNext() {
   toast(n === 'dark' ? '🌙 문서를 어둡게' : '☀️ 문서를 밝게');
 }
 const docLand = () => ls.get('hearth_doc_land') === '1';
+const isLandNow = () => window.innerWidth > window.innerHeight;
 function syncDocLand() {
   const open = !$('docView').classList.contains('hidden') || !$('pdfView').classList.contains('hidden');
-  const want = open && docLand() ? 'land' : 'auto';
-  // 가로 = 전체 화면: 위 줄(제목·단추)도 숨겨 문서만 — 나가기는 뒤로 가기, 다시 바꾸기는 문서를 짧게 눌러 나오는 메뉴
-  ['docView', 'pdfView'].forEach(id => $(id) && $(id).classList.toggle('full', open && docLand() && !!(APP && APP.setOrient)));
+  // 가로 = 전체 화면: 메뉴로 가로를 켰거나(land — 앱이 돌림) 휴대폰을 직접 가로로 돌렸으면(full — 돌림은 그대로) 위 줄·막대를 숨겨 문서만.
+  // 나가기는 뒤로 가기, 다시 바꾸기는 문서를 짧게 눌러 나오는 메뉴
+  const want = !open ? 'auto' : docLand() ? 'land' : isLandNow() ? 'full' : 'auto';
+  ['docView', 'pdfView'].forEach(id => $(id) && $(id).classList.toggle('full', want !== 'auto' && !!(APP && APP.setOrient)));
   docThemeLabel();
   if (syncDocLand.last === want) return; syncDocLand.last = want;
   if (APP && APP.setOrient) try { APP.setOrient(want); } catch (e) {}
@@ -2540,9 +2542,13 @@ function syncDocLand() {
 function docLandToggle() {
   if (!(APP && APP.setOrient)) return toast(APP ? '가로 보기는 새 앱(v1.17)에서 됩니다 — 🔔 앱 업데이트' : '가로 보기는 휴대폰 앱에서 됩니다(브라우저에선 휴대폰을 돌리세요)', 3200);
   ls.set('hearth_doc_land', docLand() ? '0' : '1'); syncDocLand.last = null; syncDocLand();
+  if (docLand()) setTimeout(() => {   // 가로로 못 돌렸으면 까닭을 알린다(진단용)
+    if (!isLandNow()) { let v = ''; try { v = JSON.parse(APP.appInfo()).versionName; } catch (e) {} toast(`⚠ 화면을 가로로 돌리지 못했어요(앱 v${v || '?'}) — 휴대폰을 직접 가로로 돌려도 전체 화면이 됩니다`, 4500); }
+  }, 1500);
   toast(docLand() ? '⟲ 가로 전체 화면 — 모든 문서(끄려면 문서를 짧게 눌러 메뉴에서)' : '⟲ 가로 전체 화면을 껐습니다', 3200);
 }
 (() => {
+  window.addEventListener('resize', () => syncDocLand());   // 휴대폰을 직접 돌렸을 때
   const mo = new MutationObserver(() => syncDocLand());
   mo.observe($('docView'), { attributes: true, attributeFilter: ['class'] }); mo.observe($('pdfView'), { attributes: true, attributeFilter: ['class'] });
   setTimeout(applyDocTheme, 0);
