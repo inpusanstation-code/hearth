@@ -1525,7 +1525,7 @@ async function openDoc(path, back) {
         <button class="btn" onclick="askAbout()">💬 이 문서에 묻기</button>
         <button class="btn hidden" id="mkBtn" onclick="marksSheet()">🔖</button>
         ${isHtml || isPdf ? '' : `<button class="btn${mdZoom() === 1 ? ' hidden' : ''}" id="mdZoomVal" onclick="setMdZoom(1)" title="누르면 100%로">${Math.round(mdZoom() * 100)}%</button>`}
-        ${isPdf ? `<button class="btn" data-src="${esc(pdfSrc(d))}" data-t="${esc(d.title || d.file_name)}" onclick="ls.set('hearth_pdf_view', 'pdf'); openPdf(this.dataset.src, this.dataset.t)">📄 원본 PDF</button>` : ''}
+        ${isPdf ? `<button class="btn" data-src="${esc(pdfSrc(d))}" data-t="${esc(d.title || d.file_name)}" onclick="ls.set('hearth_pdf_view2', 'pdf'); openPdf(this.dataset.src, this.dataset.t)">📄 원본 PDF</button>` : ''}
         ${LOCAL && d.uri ? `<button class="btn" data-u="${esc(d.uri)}" data-m="${isPdf ? 'application/pdf' : ''}" onclick="APP.openFile(this.dataset.u, this.dataset.m)">${isPdf ? '다른 앱으로' : '📄 원본 열기'}</button>` : ''}
         ${(d.backlinks || []).length ? `<button class="btn" onclick="document.getElementById('bl').scrollIntoView({behavior:'smooth'})">🔗 역링크 ${d.backlinks.length}</button>` : ''}
       </div>
@@ -1544,7 +1544,7 @@ async function openDoc(path, back) {
     TAP.doc = { path: d.rel_path || '', title: d.title || d.file_name, text: content, backlinks: d.backlinks || [], uri: d.uri || '' };
     refreshMarks();
     // PDF는 원본 보기가 기본(사용자 요청). '📝 글로'를 누르면 다음 PDF부터 글로 연다
-    if (isPdf && !back && ls.get('hearth_pdf_view') !== 'text') openPdf(pdfSrc(d), d.title || d.file_name, true);
+    if (isPdf && !back && ls.get('hearth_pdf_view2') !== 'text') openPdf(pdfSrc(d), d.title || d.file_name, true);
     applyMdZoom();
     if (d.language) colorCode(d.language);
     if (isHtml) showHtml(d.uri, ls.get('hearth_l_view_' + richKind) !== 'text', richKind, d.rel_path, (L.files.get(d.rel_path) || {}).folder);
@@ -1957,7 +1957,7 @@ function closePdf() {
   if (!(history.state && history.state.pdf)) return hidePdf();
   if (PV.auto) { PV.closeDoc = true; history.go(-2); } else history.back();
 }
-function pdfAsText() { ls.set('hearth_pdf_view', 'text'); PV.auto = false; toast('📝 PDF를 글로 봅니다 — 다음 PDF도 글로 열고, [📄 원본 PDF]로 돌아옵니다'); closePdf(); }
+function pdfAsText() { ls.set('hearth_pdf_view2', 'text'); PV.auto = false; toast('📝 PDF를 글로 봅니다 — 다음 PDF도 글로 열고, [📄 원본 PDF]로 돌아옵니다'); closePdf(); }
 (() => {
   const box = $('pdfPages');
   let raf = 0;
