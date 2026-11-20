@@ -3034,19 +3034,24 @@ async function urlImportPick() {
 function claudeLinkSheet(url, title) {
   return new Promise(res => {
     actResolve = res;
-    openAct(`<div class="ttl">claude.ai 링크</div><div class="sub">claude.ai 대화·결과물은 Claude 안에서만 그려져서 Hearth가 내용을 받아 올 수는 없어요.<br>대신 이렇게 할 수 있어요:</div>
-      <button class="act" onclick="closeAct('web')">🌍 휴대폰 브라우저로 보기</button>
-      <button class="act" onclick="closeAct('note')">🔖 링크를 노트로 남기기 <span class="hint" style="margin:0">(받은 문서 — 나중에 눌러 열기·검색)</span></button>
+    const inApp = !!(APP && APP.openInApp);
+    openAct(`<div class="ttl">claude.ai 링크</div><div class="sub">claude.ai 결과물은 파일로 받아 올 수는 없지만 Hearth 안 전체 화면에서 바로 볼 수 있어요.</div>
+      ${inApp ? `<button class="act" onclick="closeAct('app')">▶ 앱 안에서 보기</button>` : ''}
+      <button class="act" onclick="closeAct('note')">🔖 링크를 노트로 남기고 보기 <span class="hint" style="margin:0">(받은 문서 — 나중에 눌러 다시 열기·검색)</span></button>
+      <button class="act" onclick="closeAct('web')">🌍 휴대폰 브라우저로</button>
+      ${inApp ? '' : '<div class="sub">앱 안에서 보기는 새 앱(v1.22)에서 돼요.</div>'}
       <button class="act cancel" onclick="closeAct(null)">취소</button>`);
   }).then(async v => {
     if (v === 'web') { if (APP && APP.openExternal) APP.openExternal(url); else window.open(url, '_blank', 'noopener'); return; }
+    if (v === 'app') { APP.openInApp(url); return; }
     if (v !== 'note') return;
     const name = (title || '').replace(/[\\/:*?"<>|\r\n\t]+/g, ' ').trim().slice(0, 60) || ('Claude 결과물 ' + new Date().toISOString().slice(0, 10));
-    const body = `---\nsource: ${url}\ntags: [claude링크]\n---\n# ${name}\n\n[🔗 claude.ai에서 열기](${url})\n\n- 저장: ${new Date().toLocaleString('ko-KR')}\n- 내용은 Claude 안에서만 보입니다. 결과물 HTML을 내려받아 넣으면 Hearth에서 실행해서 볼 수 있어요.\n`;
+    const body = `---\nsource: ${url}\ntags: [claude링크]\n---\n# ${name}\n\n[🔗 claude.ai에서 열기](${url})\n\n- 저장: ${new Date().toLocaleString('ko-KR')}\n- 위 링크를 누르면 Hearth 안에서 열립니다(새 앱 v1.22~). 결과물 HTML을 내려받아 넣어 두면 파일로도 볼 수 있어요.\n`;
     try {
       if (LOCAL && !localFolders().length) throw new Error('먼저 ⚙ 설정에서 휴대폰 폴더를 고르세요.');
       const r = await api('/api/notes', { method: 'POST', json: { file_name: `받은 문서/${name}.md`, content: body } });
       toast('🔖 링크를 노트로 남겼어요', 2500);
+      if (APP && APP.openInApp) { APP.openInApp(url); setTimeout(() => openDoc(r.rel_path), 800); return; }   // 바로 보고, 돌아오면 그 노트
       if (LOCAL) { await localSync(false); for (let i = 0; i < 40 && !L.files.has(r.rel_path); i++) { await new Promise(z => setTimeout(z, 250)); if (i % 8 === 7) await localSync(false); } }
       openDoc(r.rel_path);
     } catch (e) { if (!(e instanceof NeedPair)) askSheet('남기지 못했어요', esc(e.message || String(e)), '닫기'); }

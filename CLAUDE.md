@@ -247,7 +247,7 @@
 - **🔗 링크로 가져오기**(2026-11-20): 탐색기 위 [🔗 링크]·팔레트 → `#urlModal`(클립보드의 주소를 미리 채움) → `POST /api/notes/import-url {url}`(이 PC만): requests로 받아(60MB까지) 기본 볼트 `받은 문서/<제목>.확장자`
   (HTML은 `<title>`, 그 밖은 주소의 파일 이름 · 형식은 확장자 → content-type, 같은 내용이면 다시 쓰지 않음) + 색인 → 화면이 그 문서를 연다.
   HTML엔 `<base href=원래 주소>`(+ 가져온 곳 주석)를 끼워 그 사이트의 CSS·그림이 그대로 — `doc_render`가 문서의 http(s) base를 보면 asset 경로 대신 그 주소를 base로. 봇 확인 화면만 오면 이유를 오류로.
-  **claude.ai 링크는 받지 않는다**(서버는 400 + 안내 — 화면은 보내기 전에 걸러 `urlClaudeChoices`: [🌍 브라우저로 보기] · 이름 칸 + [🔖 링크를 노트로 남기기](`POST /api/notes` → `받은 문서/<이름>.md`, 머리말 source·#claude링크 + 열기 링크, 휴대폰 `claudeLinkSheet`와 같은 꼴)): `/chat/`은 로그인 뒤, `/public/artifacts/`도 빈 SPA 틀(Cloudflare)이고 내용은 Claude 내부 API로 그려진다 → 결과물을 내려받아 [📤 가져오기].
+  **claude.ai 링크는 받지 않는다**(서버는 400 + 안내 — 화면은 보내기 전에 걸러 `urlClaudeChoices`: [▶ Hearth 창에서 보기](`POST /api/open-link` — claude.ai·claude.com https만, `webview.create_window(url)` 따로 창, 창이 없으면 기본 브라우저; 노트 속 claude.ai 링크 클릭도 가로채 같은 창 `openClaudeLink`) · 이름 칸 + [🔖 링크를 노트로 남기기](`POST /api/notes` → `받은 문서/<이름>.md`, 머리말 source·#claude링크 + 열기 링크, 휴대폰 `claudeLinkSheet`와 같은 꼴)): `/chat/`은 로그인 뒤, `/public/artifacts/`도 빈 SPA 틀(Cloudflare)이고 내용은 Claude 내부 API로 그려진다 → 결과물을 내려받아 [📤 가져오기].
   시험: 로컬 사이트 HTML(상대 CSS 색이 서식 보기에 적용·실행 단추)·PDF·claude.ai 거절·ftp 거절.
   **휴대폰도**(2026-11-20, 문서 탭 [🔗 링크] · v1.21부터 다른 앱에서 공유 → Hearth): PC 연결 모드는 이 API(`mobile_link.ALLOWED`에 넣음 — 기기 토큰은 문지기가 확인), 휴대폰 모드는 앱 v1.20 `UrlImport.kt`. HTML 머리 주석에 시각을 넣지 않는다(다시 가져와도 같은 파일).
 - **claude.ai 화면을 Ctrl+S로 저장한 HTML**(2026-11-20, 사용자: 공개 결과물 링크를 Ctrl+S → Hearth에선 빈 틀, **브라우저에선 잘 됨**): 결과물은 열 때 claude.ai 스크립트가 불러오므로

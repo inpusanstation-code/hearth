@@ -856,6 +856,33 @@ def note_import_url(request: Request, req: ImportUrlRequest):
             "has_script": ext == ".html" and bool(re.search(rb"<script\b", body, re.I))}
 
 
+class OpenLinkRequest(BaseModel):
+    url: str
+
+
+@app.post("/api/open-link")
+def open_link_window(request: Request, req: OpenLinkRequest):
+    """🔗 claude.ai 결과물 링크를 Hearth 창(따로 띄운 창 — 앱 화면과 다른 출처라 노트·키 API를 못 읽음)으로 연다(2026-11-20, 사용자: "굳이 브라우저로 돌려야 하나").
+    창이 없으면(서버만 켠 경우) 기본 브라우저. 이 PC 화면에서만."""
+    import webbrowser
+    from urllib.parse import urlparse
+    if mobile_link.needs_token(request.scope):
+        raise HTTPException(403, "이 PC에서만")
+    url = (req.url or "").strip()
+    host = (urlparse(url).hostname or "").lower()
+    if not url.startswith("https://") or not any(host == h or host.endswith("." + h) for h in ("claude.ai", "claude.com")):
+        raise HTTPException(400, "claude.ai 링크만 Hearth 창으로 엽니다.")
+    if WINDOW is not None:
+        try:
+            import webview
+            RUN_WINDOWS.append(webview.create_window("🔗 Claude 결과물 — Hearth", url=url, width=1280, height=860, min_size=(480, 360), zoomable=True))
+            return {"ok": True, "where": "window"}
+        except Exception as e:
+            print(f"[WARN] link window failed, opening in browser: {e}")
+    webbrowser.open(url)
+    return {"ok": True, "where": "browser"}
+
+
 @app.post("/api/open-external")
 def open_external(request: Request, req: OpenExternalRequest):
     """Windows 탐색기에서 '연결 프로그램 → Hearth'로 연 파일. 이 PC의 Hearth.exe만(휴대폰 ALLOWED에 없음 + loopback만)"""
