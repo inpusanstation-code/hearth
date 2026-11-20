@@ -233,6 +233,10 @@ class NoteParser:
         if cur:
             units.append(cur)
         cost = lambda a, b: self._cost("\n".join(lines[a:b + 1]))
+        self._prefetch_costs(["\n".join(lines[a:b + 1]) for a, b in units])
+        long_units = [(a, b) for a, b in units if cost(a, b) > self._budget]
+        if long_units:
+            self._prefetch_costs([lines[i] for a, b in long_units for i in range(a, b + 1)])
         sized = []
         for a, b in units:
             c = cost(a, b)
@@ -347,39 +351,69 @@ class NoteParser:
                 cls._tok = None
         return cls._tok
 
+    _cost_memo: Dict[str, int] = {}   # 글 → 토큰 수(같은 글을 여러 번 잰다: 짧은 조각 합치기 등)
+    _COST_MEMO_MAX = 50_000   # 문단 글을 열쇠로 두므로 너무 크게 두지 않는다(묶음마다 비움 — prefetch_docs)
+
     def _cost(self, text: str) -> int:
+        c = NoteParser._cost_memo.get(text)
+        if c is not None:
+            return c
         tok = self._tokenizer()
         if tok is not None:
-            return len(tok.encode(text, add_special_tokens=False).ids)
-        # 어림: 한글·영문 글자 0.37, 숫자·기호 0.9 토큰쯤
-        letters = len(re.findall(r"[가-힣A-Za-z]", text))
-        others = len(re.findall(r"[^\s가-힣A-Za-z]", text))
-        return int(letters * 0.37 + others * 0.9) + 1
+            c = len(tok.encode(text, add_special_tokens=False).ids)
+        else:
+            # 어림: 한글·영문 글자 0.37, 숫자·기호 0.9 토큰쯤
+            letters = len(re.findall(r"[가-힣A-Za-z]", text))
+            others = len(re.findall(r"[^\s가-힣A-Za-z]", text))
+            c = int(letters * 0.37 + others * 0.9) + 1
+        self._remember(text, c)
+        return c
 
-    def _units(self, text: str) -> List[tuple]:
-        """(시작, 끝, 토큰 수) — 문단(빈 줄로 나뉨) 단위. 너무 긴 문단은 문장으로, 너무 긴 문장은 잘게 자른다"""
-        out = []
-        for m in re.finditer(r"\S(?:.*?\S)?(?=\n\s*\n|\s*\Z)", text, re.DOTALL):
-            s0, e0 = m.start(), m.end()
-            c = self._cost(text[s0:e0])
-            if c <= self._budget:
-                out.append((s0, e0, c))
-                continue
-            pos = s0
-            for sm in self.SENTENCE_END.finditer(text, s0, e0):
-                end = sm.start() if sm.start() > pos else sm.end()
-                if end > pos:
-                    out.extend(self._fit(text, pos, end))
-                    pos = sm.end()
-            if pos < e0:
-                out.extend(self._fit(text, pos, e0))
-        return [u for u in out if u[1] > u[0]]
+    @staticmethod
+    def _remember(text: str, c: int) -> None:
+        if len(NoteParser._cost_memo) >= NoteParser._COST_MEMO_MAX:
+            NoteParser._cost_memo.clear()
+        NoteParser._cost_memo[text] = c
 
-    def _fit(self, text: str, start: int, end: int) -> List[tuple]:
-        """한 문장이 예산을 넘으면 글자 수 비율로 잘게(공백에서 자르려 애쓴다)"""
-        c = self._cost(text[start:end])
-        if c <= self._budget:
-            return [(start, end, c)]
+    def _prefetch_costs(self, texts: List[str]) -> None:
+        """토큰 수를 한꺼번에 잰다(토크나이저의 묶음 처리 — 여러 코어, 부르는 몫이 한 번). 하나씩 재면 문서 하나에 수백 번 불러
+        조각 나누기 시간의 99%가 토크나이저였다(글 850만 자 14.2초, 2026-11-20). 결과는 하나씩 잰 것과 같다"""
+        tok = self._tokenizer()
+        if tok is None:
+            return
+        memo = NoteParser._cost_memo
+        todo = list(dict.fromkeys(t for t in texts if t not in memo))
+        if not todo:
+            return
+        enc = getattr(tok, "encode_batch_fast", None) or tok.encode_batch
+        for s in range(0, len(todo), 4096):
+            part = todo[s:s + 4096]
+            for t, e in zip(part, enc(part, add_special_tokens=False)):
+                self._remember(t, len(e.ids))
+
+    def prefetch_docs(self, texts: List[str]) -> None:
+        """색인 묶음(문서 10개 안팎)의 문단 토큰 수를 한 번에 — 짧은 문서는 문단이 몇 개뿐이라 문서마다 묶으면 코어가 논다.
+        문단은 원문 그대로 자른 것이라 조각 나누기의 문단과 대부분 같다(다르면 그때 잰다 — 결과는 같다)"""
+        NoteParser._cost_memo.clear()   # 앞 묶음의 문단은 다시 쓸 일이 거의 없다(메모리만)
+        self._prefetch_costs([t[a:b] for t in texts if t for a, b in self._paragraphs(t)])
+
+    def _paragraphs(self, text: str) -> List[tuple]:
+        return [(m.start(), m.end()) for m in re.finditer(r"\S(?:.*?\S)?(?=\n\s*\n|\s*\Z)", text, re.DOTALL)]
+
+    def _sentences(self, text: str, s0: int, e0: int) -> List[tuple]:
+        """예산을 넘는 문단을 문장 구간으로(끝 문장 포함)"""
+        out, pos = [], s0
+        for sm in self.SENTENCE_END.finditer(text, s0, e0):
+            end = sm.start() if sm.start() > pos else sm.end()
+            if end > pos:
+                out.append((pos, end))
+                pos = sm.end()
+        if pos < e0:
+            out.append((pos, e0))
+        return out
+
+    def _fit_cuts(self, text: str, start: int, end: int, c: int) -> List[tuple]:
+        """예산을 넘는 문장(토큰 c개)을 글자 수 비율로 자른 구간들(공백에서 자르려 애쓴다)"""
         step = max(40, int((end - start) * self._budget / c * 0.9))
         out, i = [], start
         while i < end:
@@ -388,9 +422,45 @@ class NoteParser:
                 sp = text.rfind(" ", i + step // 2, j)
                 if sp > i:
                     j = sp
-            out.append((i, j, self._cost(text[i:j])))
+            out.append((i, j))
             i = j
         return out
+
+    def _units(self, text: str) -> List[tuple]:
+        """(시작, 끝, 토큰 수) — 문단(빈 줄로 나뉨) 단위. 너무 긴 문단은 문장으로, 너무 긴 문장은 잘게 자른다.
+        단계마다(문단 → 문장 → 잘게) 토큰 수를 묶어서 먼저 잰다"""
+        paras = self._paragraphs(text)
+        self._prefetch_costs([text[a:b] for a, b in paras])
+        long_paras = [(a, b) for a, b in paras if self._cost(text[a:b]) > self._budget]
+        sents = {pb: self._sentences(text, *pb) for pb in long_paras}
+        self._prefetch_costs([text[a:b] for ss in sents.values() for a, b in ss])
+        cuts = {}
+        for ss in sents.values():
+            for a, b in ss:
+                c = self._cost(text[a:b])
+                if c > self._budget:
+                    cuts[(a, b)] = self._fit_cuts(text, a, b, c)
+        self._prefetch_costs([text[i:j] for cs in cuts.values() for i, j in cs])
+        out = []
+        for a, b in paras:
+            if (a, b) not in sents:
+                out.append((a, b, self._cost(text[a:b])))
+                continue
+            for sa, sb in sents[(a, b)]:
+                if (sa, sb) in cuts:
+                    out.extend((i, j, self._cost(text[i:j])) for i, j in cuts[(sa, sb)])
+                else:
+                    out.append((sa, sb, self._cost(text[sa:sb])))
+        return [u for u in out if u[1] > u[0]]
+
+    def _fit(self, text: str, start: int, end: int) -> List[tuple]:
+        """한 문장이 예산을 넘으면 글자 수 비율로 잘게(공백에서 자르려 애쓴다)"""
+        c = self._cost(text[start:end])
+        if c <= self._budget:
+            return [(start, end, c)]
+        cs = self._fit_cuts(text, start, end, c)
+        self._prefetch_costs([text[i:j] for i, j in cs])
+        return [(i, j, self._cost(text[i:j])) for i, j in cs]
 
     def _chunk_spans(self, text: str) -> List[tuple]:
         """문단·문장 단위를 토큰 예산 안쪽으로 모은다. 다음 조각은 앞 조각의 마지막 문장(60토큰 이내)부터 — 경계 문맥이 끊기지 않게"""
@@ -414,6 +484,7 @@ class NoteParser:
     def _merge_small(self, pieces: List[tuple]) -> List[tuple]:
         """짧은 조각(그림만 있는 쪽·제목뿐인 절 등)은 다음 조각 앞에 붙인다(넘치면 앞 조각에, 마지막이면 앞 조각에)"""
         limit = int(self._budget)
+        self._prefetch_costs([t.strip() for _, t in pieces])
         out, carry = [], None
         join = lambda h1, h2: h1 if h1 == h2 else f"{h1} · {h2}"
         for header, text in pieces:
