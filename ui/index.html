@@ -1912,6 +1912,11 @@
       const saved = localStorage.getItem('hearth_theme') || localStorage.getItem('obsidian_rag_theme') || 'dark';   // 예전 저장 이름도 읽는다
       document.documentElement.setAttribute('data-theme', saved);
       document.getElementById('themeIcon').innerText = saved === 'dark' ? '🌙' : '☀️';
+      syncTitlebar(saved);
+    }
+    // 창 제목 줄(Windows가 그림)도 같은 색으로 — 서버가 DWM으로 칠한다(win_titlebar.py, 다른 OS는 아무 일 없음)
+    function syncTitlebar(theme) {
+      fetch('/api/ui/titlebar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme }) }).catch(() => {});
     }
 
     function toggleTheme() {
@@ -1920,6 +1925,7 @@
       document.documentElement.setAttribute('data-theme', next);
       localStorage.setItem('hearth_theme', next);
       document.getElementById('themeIcon').innerText = next === 'dark' ? '🌙' : '☀️';
+      syncTitlebar(next);
       if (activeMainTab === 'graph') drawKnowledgeGraph();
     }
 
@@ -4079,7 +4085,7 @@
         pv.innerHTML = xlBar('rich') + '<iframe id="xlFrame" sandbox="allow-same-origin" style="width:100%;border:0;display:block;background:#fff;border-radius:8px"></iframe>';
         const fr = document.getElementById('xlFrame');
         const fit = () => { try { fr.style.height = (fr.contentDocument.documentElement.scrollHeight + 4) + 'px'; } catch (_) {} };
-        fr.onload = () => { fit(); setTimeout(fit, 300); try { fr.contentDocument.querySelectorAll('img').forEach(im => im.addEventListener('load', fit)); new ResizeObserver(fit).observe(fr.contentDocument.body); } catch (_) {} };
+        fr.onload = () => { fit(); setTimeout(fit, 300); hookFrameDrag(fr); try { fr.contentDocument.querySelectorAll('img').forEach(im => im.addEventListener('load', fit)); new ResizeObserver(fit).observe(fr.contentDocument.body); } catch (_) {} };
         fr.srcdoc = j.html;
         const sh = j.sheets || [];
         const imgs = sh.reduce((a, x) => a + (x.images || 0), 0);
@@ -6630,34 +6636,51 @@
       }
     }
 
+    // 오른쪽 버튼 끌기 — 앱 화면과 문서 상자(iframe: 엑셀·한글·워드·전자책·HTML 모양) 모두 같은 처리(2026-11-20, 사용자: "엑셀이나 다른 문서를 볼 때도 우클릭 브라우징").
+    // 상자 안의 마우스는 상자 문서에만 와서 예전엔 끌기가 안 됐다 → 상자 문서에도 같은 처리를 걸고, 좌표는 바깥 화면 기준(상자 위치 + 상자 안 좌표)으로 바꿔 넘긴다.
+    function dsDown(target, y, e) {
+      if (e.button !== 2 || (appSettings.drag_scroll || 'follow') === 'off') return;
+      if (target.closest && target.closest('#knowledgeGraphCanvas')) return;   // 그래프는 왼쪽 버튼으로 끌어 옮긴다
+      const el = scrollableAt(target) || mainScroller();
+      if (!el) return;
+      Object.assign(DS, { el, y, lastY: y, acc: 0, moved: false });
+      e.preventDefault();  // 끄는 동안 글자가 선택되지 않게(이미 고른 선택은 그대로)
+    }
+    function dsMove(y, buttons) {
+      if (!DS.el) return;
+      if (!(buttons & 2)) { DS.el = null; document.body.classList.remove('drag-scrolling'); return; }
+      if (!DS.moved && Math.abs(y - DS.y) < 4) return;
+      if (!DS.moved) { DS.moved = true; DS.lastY = DS.y; document.body.classList.add('drag-scrolling'); }
+      const dir = (appSettings.drag_scroll || 'follow') === 'follow' ? 1 : -1;
+      DS.acc += dir * (y - DS.lastY) * (+appSettings.drag_scroll_speed || 1.5);
+      DS.lastY = y;
+      const step = Math.trunc(DS.acc);  // 소수점은 모아 뒀다가 다음에 쓴다
+      if (step) { DS.acc -= step; scrollChain(DS.el, step); }
+    }
+    function dsUp(e) {
+      if (e.button !== 2 || !DS.el) return;
+      DS.eatMenu = DS.moved;
+      DS.el = null;
+      document.body.classList.remove('drag-scrolling');
+    }
+    function dsMenu(e) { if (DS.eatMenu) { e.preventDefault(); DS.eatMenu = false; } }
     function setupMouseGestureBrowsing() {
-      document.addEventListener('mousedown', (e) => {
-        if (e.button !== 2 || (appSettings.drag_scroll || 'follow') === 'off') return;
-        if (e.target.closest('#knowledgeGraphCanvas')) return;   // 그래프는 왼쪽 버튼으로 끌어 옮긴다
-        const el = scrollableAt(e.target) || mainScroller();
-        if (!el) return;
-        Object.assign(DS, { el, y: e.clientY, lastY: e.clientY, acc: 0, moved: false });
-        e.preventDefault();  // 끄는 동안 글자가 선택되지 않게(이미 고른 선택은 그대로)
-      });
-      document.addEventListener('mousemove', (e) => {
-        if (!DS.el) return;
-        if (!(e.buttons & 2)) { DS.el = null; document.body.classList.remove('drag-scrolling'); return; }
-        if (!DS.moved && Math.abs(e.clientY - DS.y) < 4) return;
-        if (!DS.moved) { DS.moved = true; DS.lastY = DS.y; document.body.classList.add('drag-scrolling'); }
-        const dir = (appSettings.drag_scroll || 'follow') === 'follow' ? 1 : -1;
-        DS.acc += dir * (e.clientY - DS.lastY) * (+appSettings.drag_scroll_speed || 1.5);
-        DS.lastY = e.clientY;
-        const step = Math.trunc(DS.acc);  // 소수점은 모아 뒀다가 다음에 쓴다
-        if (step) { DS.acc -= step; scrollChain(DS.el, step); }
-      });
-      document.addEventListener('mouseup', (e) => {
-        if (e.button !== 2 || !DS.el) return;
-        DS.eatMenu = DS.moved;
-        DS.el = null;
-        document.body.classList.remove('drag-scrolling');
-      });
-      document.addEventListener('contextmenu', (e) => { if (DS.eatMenu) { e.preventDefault(); DS.eatMenu = false; } });
+      document.addEventListener('mousedown', (e) => dsDown(e.target, e.clientY, e));
+      document.addEventListener('mousemove', (e) => dsMove(e.clientY, e.buttons));
+      document.addEventListener('mouseup', dsUp);
+      document.addEventListener('contextmenu', dsMenu);
       window.addEventListener('blur', () => { DS.el = null; document.body.classList.remove('drag-scrolling'); });
+    }
+    // 문서 상자(iframe)에도 끌기를 건다 — 상자를 불러올 때마다(onload) 부른다
+    function hookFrameDrag(fr) {
+      let d; try { d = fr.contentDocument; } catch (_) { return; }
+      if (!d || d.__hearthDrag) return;
+      d.__hearthDrag = true;
+      const top = () => fr.getBoundingClientRect().top;
+      d.addEventListener('mousedown', (e) => dsDown(fr, e.clientY + top(), e));
+      d.addEventListener('mousemove', (e) => dsMove(e.clientY + top(), e.buttons));
+      d.addEventListener('mouseup', dsUp);
+      d.addEventListener('contextmenu', dsMenu);
     }
 
     function updateGestureSummaryUi() {
@@ -6750,7 +6773,7 @@
     // 버튼마다 따로 달지 않고 한 곳에서: 버튼을 누른 직후 시작된 서버 요청이 0.4초 넘게 걸리면
     // 그 버튼에 도는 표시(.is-busy)를 달고, 위쪽 알약(#topWorkPill)에 "⏳ 버튼 이름 · n초"를 띄운다. 끝나면 걷는다.
     // 화면이 저절로 보내는 요청(상태 확인·목록 새로고침 등)은 버튼과 묶지 않는다.
-    const BUSY_IGNORE = /\/api\/(status|ai\/wait|ui-state|notes\/similar|links|chats(\?|$)|tags|graph)/;
+    const BUSY_IGNORE = /\/api\/(status|ai\/wait|ui-state|ui\/titlebar|notes\/similar|links|chats(\?|$)|tags|graph)/;
     let lastPressed = { btn: null, t: 0 };
     const busyJobs = new Map();   // id → { label, t0, btn }
     let busySeq = 0, busyTimer = null;
@@ -6915,6 +6938,7 @@ img{filter:var(--bk-img,none)}</style>`;
         const fr = richFrame();
         fr.onload = () => {
           applyBookLook(); fitRichFrame(); setTimeout(fitRichFrame, 400); setTimeout(fitRichFrame, 1500);
+          hookFrameDrag(fr);
           try {
             const cd = fr.contentDocument;
             cd.querySelectorAll('img').forEach(im => im.addEventListener('load', fitRichFrame));
@@ -7248,12 +7272,21 @@ img{filter:var(--bk-img,none)}</style>`;
     }
     // claude.ai 링크(휴대폰과 같게): 내용은 Claude 안에서만 그려져 받을 수 없다 → 브라우저로 보기 / 링크를 노트로 남기기
     // claude.ai 링크는 Hearth 창으로(/api/open-link — 앱 화면과 떨어진 창). 노트 속 claude.ai 링크를 눌러도(아래 클릭 가로채기)
-    async function openClaudeLink(url) {
+    // 결과물이 뜨면 창 왼쪽 아래 [⬇ Hearth에 저장](save면 저절로 저장) → 볼트 '받은 문서/'에 HTML(claude_save.py) → hearthClaudeSaved
+    async function openClaudeLink(url, save = false) {
       try {
-        const r = await fetch('/api/open-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+        const r = await fetch('/api/open-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, save }) });
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
-      } catch (e) { window.open(url, '_blank', 'noopener'); }
+        if (save) showToast('🔗 Hearth 창에서 결과물이 뜨면 받은 문서에 저장합니다', 'success');
+      } catch (e) { if (save) showToast('저장하지 못했습니다: ' + e.message, 'error'); else window.open(url, '_blank', 'noopener'); }
     }
+    // 링크 창에서 저장했을 때(서버 _claude_save_now → evaluate_js) — 같은 저장은 한 번만, 목록을 새로 받고 그 문서를 연다
+    window.hearthClaudeSaved = (r) => {
+      if (!r || !r.path || window.__claudeSavedId === r.id) return;
+      window.__claudeSavedId = r.id;
+      showToast(`⬇ '${r.title || r.name}'을(를) 받은 문서에 저장했습니다 — 인터넷 없이 ▶ 실행해서 보기`, 'success');
+      Promise.resolve(refreshStatusAndNotes(false)).finally(() => openNoteByTitleOrPath(r.path, true, true));
+    };
     document.addEventListener('click', (e) => {
       const a = e.target.closest && e.target.closest('a[href]');
       if (!a || !/^https:\/\/([\w-]+\.)*claude\.(ai|com)\//i.test(a.getAttribute('href') || '')) return;
@@ -7262,12 +7295,14 @@ img{filter:var(--bk-img,none)}</style>`;
     function urlClaudeChoices(url) {
       const msg = document.getElementById('urlMsg'); msg.style.color = '';
       const def = 'Claude 결과물 ' + new Date().toISOString().slice(0, 10);
-      msg.innerHTML = `<div class="rich-warn" style="margin-top:0">claude.ai 결과물은 파일로 받아 올 수는 없지만 Hearth 창에서 바로 볼 수 있어요.
-        <div class="mt-2 flex gap-2 flex-wrap items-center"><button class="rich-seg on" id="ucWeb">▶ Hearth 창에서 보기</button>
+      const isArt = /^https:\/\/(www\.)?claude\.(ai|com)\/(code\/)?(artifact|public\/artifacts)\//i.test(url);
+      msg.innerHTML = `<div class="rich-warn" style="margin-top:0">claude.ai 링크는 Hearth 창에서 바로 볼 수 있어요.${isArt ? ' 결과물은 볼트에 저장해 두면 다음부터 링크 없이·인터넷 없이 볼 수 있어요(창 왼쪽 아래 [⬇ Hearth에 저장]으로도).' : ''}
+        <div class="mt-2 flex gap-2 flex-wrap items-center">${isArt ? '<button class="rich-seg on" id="ucSave">⬇ 볼트에 저장하고 보기</button>' : ''}<button class="rich-seg${isArt ? '' : ' on'}" id="ucWeb">▶ Hearth 창에서 보기</button>
         <input id="ucTitle" class="px-2 py-1 rounded-md text-xs border flex-1 min-w-[10rem]" style="background: var(--bg-base); border-color: var(--border-subtle);" value="${escapeHtml(def)}" title="노트 이름">
         <button class="rich-seg" id="ucNote">🔖 링크를 노트로 남기기</button></div>
-        <div class="mt-1 text-[0.72rem] opacity-70">결과물 자체(HTML)를 두려면 브라우저에서 열어 Ctrl+S로 저장한 뒤 [📤 가져오기] → ▶ 실행해서 보기.</div></div>`;
+        <div class="mt-1 text-[0.72rem] opacity-70">저장한 결과물은 '받은 문서'에 HTML로 — ▶ 실행해서 보기로 움직이는 부분까지(바깥 라이브러리도 파일 안에 넣음, Google 글꼴만 인터넷).</div></div>`;
       document.getElementById('ucWeb').onclick = () => { openClaudeLink(url); urlClose(); };
+      if (isArt) document.getElementById('ucSave').onclick = () => { openClaudeLink(url, true); urlClose(); document.getElementById('urlInput').value = ''; };
       document.getElementById('ucNote').onclick = async () => {
         const name = (document.getElementById('ucTitle').value || def).replace(/[\\/:*?"<>|\r\n\t]+/g, ' ').trim().slice(0, 60) || def;
         const content = `---\nsource: ${url}\ntags: [claude링크]\n---\n# ${name}\n\n[🔗 claude.ai에서 열기](${url})\n\n- 저장: ${new Date().toLocaleString('ko-KR')}\n- 위 링크를 누르면 Hearth 창에서 열립니다. 결과물 HTML을 받아 넣어 두면 파일로도 볼 수 있어요.\n`;

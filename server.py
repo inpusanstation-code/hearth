@@ -4,6 +4,8 @@ import json
 import re
 from pathlib import Path
 import threading
+import time
+import win_titlebar
 import uuid
 from typing import Any, List, Dict, Optional
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
@@ -757,6 +759,7 @@ def note_run_html(request: Request, req: RunHtmlRequest):
             RUN_WINDOWS[:] = [w for w in RUN_WINDOWS if getattr(w, "gui", True)]
             w = webview.create_window(f"▶ {target.name} — Hearth", url=url, width=1280, height=820,
                                       min_size=(480, 360), text_select=True, zoomable=True)
+            win_titlebar.follow(w)
             RUN_WINDOWS.append(w)
             return {"ok": True, "where": "window"}
         except Exception as e:
@@ -856,13 +859,132 @@ def note_import_url(request: Request, req: ImportUrlRequest):
             "has_script": ext == ".html" and bool(re.search(rb"<script\b", body, re.I))}
 
 
+class TitlebarRequest(BaseModel):
+    theme: str
+
+
+@app.post("/api/ui/titlebar")
+def ui_titlebar(request: Request, req: TitlebarRequest):
+    """창 제목 줄 색을 화면 테마(dark|light)에 맞춘다 — Windows만(win_titlebar.py), 이 PC 화면에서만"""
+    if mobile_link.needs_token(request.scope):
+        raise HTTPException(403, "이 PC에서만")
+    if req.theme not in ("dark", "light"):
+        raise HTTPException(400, "dark 또는 light")
+    return {"ok": True, "windows": win_titlebar.apply_all(req.theme)}
+
+
 class OpenLinkRequest(BaseModel):
     url: str
+    save: bool = False   # ⬇ 결과물이 뜨면 바로 볼트에 저장(claude.ai 결과물)
+
+
+# ---------- ⬇ claude.ai 결과물을 볼트에 (claude_save.py, 휴대폰 앱 v1.23과 같은 방식) ----------
+# 링크 창(claude.ai 화면)의 iframe#frame-content src = 결과물 상자 주소(로그인 없이 받힘)를 evaluate_js로 읽어
+# 왼쪽 위에 [⬇ Hearth에 저장] 단추를 끼운다. 단추 → 창의 js_api.save() → claude_save.save_to_vault → 본 창이 그 문서를 연다.
+_CLAUDE_BTN_JS = r"""(function(){if(document.getElementById('hearth-save'))return 1;var b=document.createElement('button');b.id='hearth-save';
+b.textContent='\u2B07 Hearth\uC5D0 \uC800\uC7A5';b.title='\uACB0\uACFC\uBB3C HTML\uC744 Hearth \uBCFC\uD2B8(\uBC1B\uC740 \uBB38\uC11C)\uC5D0 \uC800\uC7A5 \u2014 \uC778\uD130\uB137 \uC5C6\uC774 \u25B6 \uC2E4\uD589\uD574\uC11C \uBCF4\uAE30';
+var st=b.style;st.position='fixed';st.left='12px';st.bottom='14px';st.zIndex='2147483647';st.padding='8px 14px';st.borderRadius='999px';
+st.border='1px solid rgba(255,255,255,.35)';st.background='#1e6b52';st.color='#fff';st.font='600 13px system-ui,sans-serif';st.cursor='pointer';st.boxShadow='0 2px 10px rgba(0,0,0,.35)';
+b.addEventListener('click',function(){if(b.disabled)return;b.disabled=true;b.textContent='\u23F3 \uC800\uC7A5\uD558\uB294 \uC911\u2026';
+var api=window.pywebview&&window.pywebview.api;if(!api||!api.save){b.textContent='\u26A0 \uC800\uC7A5 \uC548 \uB428';return;}
+api.save().then(function(r){b.disabled=false;b.textContent=r&&r.ok?'\u2705 \uC800\uC7A5\uB428 \u00B7 \uBC1B\uC740 \uBB38\uC11C':'\u26A0 '+((r&&r.error)||'\uC2E4\uD328')+' \u2014 \uB2E4\uC2DC';},
+function(e){b.disabled=false;b.textContent='\u26A0 '+e+' \u2014 \uB2E4\uC2DC';});});
+document.body.appendChild(b);return 1;})()"""
+
+
+# 링크 창마다 상태(창·원래 링크·상자 주소)는 api 객체 밖 표에 둔다 — pywebview는 JS가 부른 이름을 getattr로 따라가므로
+# (밑줄 이름도) api에 창 객체를 붙여 두면 claude.ai 화면이 그 창의 기능을 부를 수 있다. api에는 save와 열쇠 문자열만.
+_CLAUDE_LINKS: Dict[str, Dict[str, Any]] = {}
+
+
+class _ClaudeLinkApi:
+    """링크 창의 window.pywebview.api — 이 창이 보고 있는 결과물만 저장한다(인자 없음, 상자 주소는 서버가 창에서 다시 읽음)"""
+    def __init__(self, key: str):
+        self._key = key
+
+    def save(self):
+        st = _CLAUDE_LINKS.get(self._key)
+        return _claude_save_now(st) if st else {"ok": False, "error": "창을 다시 열어 주세요"}
+
+
+def _claude_frame_of(st: Dict[str, Any]) -> str:
+    import claude_save
+    try:
+        src = st["window"].evaluate_js(claude_save.PROBE_JS) or ""
+    except Exception:
+        src = ""
+    if claude_save.is_frame_doc(src):
+        st["frame"] = src
+    return st.get("frame", "")
+
+
+def _claude_save_now(st: Dict[str, Any]) -> Dict[str, Any]:
+    import claude_save
+    if not st["lock"].acquire(blocking=False):
+        return {"ok": False, "error": "저장하는 중"}
+    try:
+        frame = _claude_frame_of(st)
+        if not frame:
+            return {"ok": False, "error": "결과물이 아직 뜨지 않았어요"}
+        vault = get_active_local_vault_dir(load_settings())
+        r = claude_save.save_to_vault(vault, frame, st["source"], RECEIVED_DIR)
+        sync_manager._notes_cache = None
+        request_sync()
+        req = {"id": uuid.uuid4().hex[:12], "path": r["path"], "name": r["name"], "title": r["title"], "claude": True}
+        w = WINDOW
+        if w is not None:
+            try:
+                w.evaluate_js(f"window.hearthClaudeSaved && window.hearthClaudeSaved({json.dumps(req, ensure_ascii=False)})")
+            except Exception:
+                pass
+        return {"ok": True, **r}
+    except Exception as e:
+        print(f"[WARN] claude save failed: {e}")
+        return {"ok": False, "error": str(e)[:200]}
+    finally:
+        st["lock"].release()
+
+
+def _claude_watch(key: str, auto: bool) -> None:
+    """링크 창: 결과물이 뜰 때까지(약 5분) 상자 주소를 찾고 저장 단추를 끼운다(화면이 다시 그려져 단추가 사라지면 다시). auto면 한 번 저장"""
+    import claude_save
+    st = _CLAUDE_LINKS.get(key)
+    if not st:
+        return
+    w = st["window"]
+    saved = False
+    try:
+        for i in range(240):
+            time.sleep(0.5 if i < 120 else 2)
+            if st["closed"]:
+                return
+            try:
+                src = w.evaluate_js(claude_save.PROBE_JS) or ""
+            except Exception:
+                continue
+            if not claude_save.is_frame_doc(src):
+                continue
+            st["frame"] = src
+            try:
+                w.evaluate_js(_CLAUDE_BTN_JS)
+            except Exception:
+                pass
+            if auto and not saved:
+                saved = True
+                time.sleep(1.0)
+                try:   # 단추를 눌러 저장 — 단추 글(⏳ → ✅)도 함께 바뀐다
+                    w.evaluate_js("(function(){var b=document.getElementById('hearth-save');if(b)b.click();})()")
+                except Exception:
+                    _claude_save_now(st)
+    finally:
+        if st["closed"]:
+            _CLAUDE_LINKS.pop(key, None)
 
 
 @app.post("/api/open-link")
 def open_link_window(request: Request, req: OpenLinkRequest):
     """🔗 claude.ai 결과물 링크를 Hearth 창(따로 띄운 창 — 앱 화면과 다른 출처라 노트·키 API를 못 읽음)으로 연다(2026-11-20, 사용자: "굳이 브라우저로 돌려야 하나").
+    결과물이 뜨면 창 왼쪽 아래 [⬇ Hearth에 저장](save면 저절로) — 볼트 '받은 문서/'에 HTML로, 인터넷 없이 ▶ 실행해서 보기.
     창이 없으면(서버만 켠 경우) 기본 브라우저. 이 PC 화면에서만."""
     import webbrowser
     from urllib.parse import urlparse
@@ -875,10 +997,22 @@ def open_link_window(request: Request, req: OpenLinkRequest):
     if WINDOW is not None:
         try:
             import webview
-            RUN_WINDOWS.append(webview.create_window("🔗 Claude 결과물 — Hearth", url=url, width=1280, height=860, min_size=(480, 360), zoomable=True))
+            key = uuid.uuid4().hex
+            w = webview.create_window("🔗 Claude 결과물 — Hearth", url=url, width=1280, height=860, min_size=(480, 360),
+                                      zoomable=True, js_api=_ClaudeLinkApi(key))
+            win_titlebar.follow(w)
+            st = _CLAUDE_LINKS[key] = {"window": w, "source": url, "frame": "", "lock": threading.Lock(), "closed": False}
+            try:
+                w.events.closed += lambda: st.update(closed=True)
+            except Exception:
+                pass
+            RUN_WINDOWS.append(w)
+            threading.Thread(target=_claude_watch, args=(key, req.save), daemon=True).start()
             return {"ok": True, "where": "window"}
         except Exception as e:
             print(f"[WARN] link window failed, opening in browser: {e}")
+    if req.save:
+        raise HTTPException(400, "결과물 저장은 Hearth 창에서만 됩니다(서버만 켠 상태).")
     webbrowser.open(url)
     return {"ok": True, "where": "browser"}
 
