@@ -47,6 +47,9 @@
   header h1 { font-size: 1.05rem; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--tx3); flex: none; }
   .dot.on { background: var(--ok); } .dot.off { background: var(--bad); } .dot.busy { background: var(--warn); }
+  /* 오른쪽 위 연결 상태: 점 + 짧은 글(사용자: "신호등 점이 무슨 뜻인지 모르겠다") — 누르면 자세한 뜻 */
+  .conn { display: inline-flex; align-items: center; gap: 5px; flex: none; border: 0; background: none; padding: 4px 2px; font: inherit; font-size: .72rem; color: var(--tx2); white-space: nowrap; }
+  .conn.off { color: var(--bad); }
   .hbtn { background: none; border: 0; padding: 6px 8px; border-radius: 8px; font-size: 1.1rem; }
   .hbtn:active { background: var(--bg3); }
   #updBtn { position: relative; }
@@ -396,7 +399,7 @@
     <img class="logo" src="/hearth.svg" alt="" />
     <h1 id="hdrTitle">Hearth</h1>
     <button class="hbtn hidden" id="updBtn" onclick="updBtnClick()" aria-label="앱 업데이트 확인" title="앱 업데이트 확인">🔔<i id="updBadge" class="hidden"></i></button>
-    <span class="dot" id="connDot" title="연결 상태"></span>
+    <button class="conn" id="connPill" onclick="toast($('connDot').title || '연결 상태', 3000)" aria-label="연결 상태"><span class="dot" id="connDot" title="연결 상태"></span><span id="connLbl"></span></button>
   </header>
   <div id="banner" class="hidden"></div>
   <div id="updBar" class="hidden"></div>
@@ -903,7 +906,9 @@ const TAB_ORDER = ['ask', 'chats', 'notes', 'memo', 'link'];
 let status = null, wasOff = false;
 function setConn(s) {
   const d = $('connDot'); d.className = 'dot ' + s;
-  d.title = LOCAL ? ({ busy: '휴대폰에서 색인하는 중' }[s] || '휴대폰 모드') : ({ on: 'PC와 연결됨', off: 'PC에 닿지 않음', busy: 'PC가 색인하는 중' }[s] || '');
+  d.title = LOCAL ? ({ busy: '휴대폰에서 문서를 색인하는 중 — 끝나면 초록' }[s] || '휴대폰 모드 — 이 휴대폰 폴더로 찾고 답합니다') : ({ on: 'PC Hearth와 연결됨', off: 'PC에 닿지 않음 — PC의 Hearth가 켜져 있는지 확인', busy: 'PC가 문서를 색인하는 중 (연결됨)' }[s] || '');
+  $('connLbl').textContent = LOCAL ? ({ busy: '색인 중' }[s] || '휴대폰') : ({ on: 'PC 연결', off: 'PC 끊김', busy: 'PC 색인 중' }[s] || '');
+  $('connPill').className = 'conn ' + s;
   if (s === 'off') {
     wasOff = true; showBanner('⚠ PC에 닿지 않습니다 — PC의 Hearth가 켜져 있는지 확인하세요. 다시 닿으면 저절로 이어집니다.', true);
     if (APP) APP.reconnect();   // 앱: 기억한 다른 주소(같은 Wi-Fi ↔ Tailscale)로 찾아가 본다
@@ -3417,7 +3422,7 @@ function applyLocalUi() {
   $('memoSave').textContent = '💾 휴대폰에 저장';
   $('memoFolderLbl').parentElement.innerHTML = '고른 폴더 안 <b>Hearth 메모</b> 폴더에 .md로 저장하고 바로 색인합니다.';
   $('upCard').classList.add('hidden');
-  $('connDot').title = '휴대폰 모드';
+  $('connDot').title = '휴대폰 모드 — 이 휴대폰 폴더로 찾고 답합니다'; $('connLbl').textContent = '휴대폰';
 }
 function renderLink() {
   psRender();

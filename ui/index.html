@@ -1252,7 +1252,7 @@
               </div>
 
               <div>
-                <label class="block text-xs font-medium text-sec mb-1">로컬 볼트 경로 (비워두면 기본 <code class="text-violet-400">data/vault_cache</code> 사용)</label>
+                <label class="block text-xs font-medium text-sec mb-1">기본 볼트 경로 <span class="text-mut font-normal">(비워 두면 Hearth 기본 볼트 <code class="text-violet-400">data/vault_cache</code> — 앱이 만든 노트·받은 문서가 저장되는 곳)</span></label>
                 <div class="flex gap-2">
                   <input
                     id="set_local_vault_path"
@@ -1264,7 +1264,8 @@
                     📁 폴더 선택
                   </button>
                 </div>
-                <p class="text-[0.6875rem] text-mut mt-1">기본 볼트: 앱에서 만든 노트·정리본·링크 메모가 여기에 저장됩니다.</p>
+                <p class="text-[0.6875rem] text-mut mt-1">앱에서 만든 노트·정리본·링크 메모, 🔗 링크·claude.ai에서 받은 문서(받은 문서/), 휴대폰 메모·파일, 녹음 메모가 여기에 저장되고 색인됩니다. 이름은 cache지만 캐시가 아닙니다.</p>
+                <div id="vaultActual" class="text-[0.6875rem] mt-1.5"></div>
               </div>
 
               <!-- 추가 자료 소스: 읽기만 하고 답에 쓴다 -->
@@ -1912,6 +1913,11 @@
       const saved = localStorage.getItem('hearth_theme') || localStorage.getItem('obsidian_rag_theme') || 'dark';   // 예전 저장 이름도 읽는다
       document.documentElement.setAttribute('data-theme', saved);
       document.getElementById('themeIcon').innerText = saved === 'dark' ? '🌙' : '☀️';
+      syncTitlebar(saved);
+    }
+    // 창 제목 줄(Windows가 그림)도 같은 색으로 — 서버가 DWM으로 칠한다(win_titlebar.py, 다른 OS는 아무 일 없음)
+    function syncTitlebar(theme) {
+      fetch('/api/ui/titlebar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme }) }).catch(() => {});
     }
 
     function toggleTheme() {
@@ -1920,6 +1926,7 @@
       document.documentElement.setAttribute('data-theme', next);
       localStorage.setItem('hearth_theme', next);
       document.getElementById('themeIcon').innerText = next === 'dark' ? '🌙' : '☀️';
+      syncTitlebar(next);
       if (activeMainTab === 'graph') drawKnowledgeGraph();
     }
 
@@ -2336,6 +2343,8 @@
         const notesData = await notesRes.json();
 
         appSettings = statusData.settings || {};
+        vaultInfo = statusData.vault_info || null;
+        renderVaultActual();
         allNotes = notesData.notes || [];
         buildNoteIndex();
         allTags = notesData.tags || [];
@@ -6081,7 +6090,36 @@
     let cloudModelsFetchTimer = null;
     let currentCloudModelsList = [];
 
+    // 설정 화면 볼트 칸 아래: 지금 실제로 색인하는 폴더(서버가 알려 줌) — 칸이 비어 보여도 실제 값·문서 수·넓은 폴더 경고(2026-11-20, 사용자: "추가 소스도 없는데 9만 개 색인")
+    let vaultInfo = null, settingsFormFilled = false;
+    function renderVaultActual() {
+      const box = document.getElementById('vaultActual');
+      if (!box || !vaultInfo) return;
+      // 경고는 어느 폴더에 대한 것인지 이름을 붙여 그 줄 바로 아래에(예전엔 기본 볼트 줄 아래 붙어 기본 볼트 경고로 읽혔다)
+      const warn = (who, w, idx) => w ? `<div class="mt-1 px-2 py-1 rounded-md" style="background: rgba(224,163,58,.12); border: 1px solid rgba(224,163,58,.45); color: var(--accent-amber)">⚠ <b>${escapeHtml(who)}</b>: ${escapeHtml(w)}`
+        + (idx >= 0 ? ` <button type="button" onclick="focusExtraSource(${idx})" class="underline ml-1">이 소스 고치기 ↓</button>` : '') + `</div>` : '';
+      const row = (label, path, extra) => `<div class="mt-0.5 flex gap-1.5 items-baseline"><span class="shrink-0 text-mut">${label}</span><code class="font-mono text-violet-300 break-all">${escapeHtml(path)}</code>${extra || ''}</div>`;
+      const srcs = vaultInfo.sources || [];
+      const srcHtml = srcs.map(s => {
+        const idx = (typeof extraSourcesDraft === 'undefined' ? [] : extraSourcesDraft).findIndex(d => (d.path || '') === s.path);
+        return row(`📦 자료 소스 '${escapeHtml(s.name)}'`, s.path, ' <span class="text-mut">(읽기 전용)</span>') + warn(`자료 소스 '${s.name}'`, s.warn, idx);
+      }).join('');
+      box.innerHTML = `<div class="text-sec font-medium">지금 색인하는 폴더${vaultInfo.total_files ? ` <span class="text-mut font-normal">· 문서 ${Number(vaultInfo.total_files).toLocaleString()}개</span>` : ''}</div>`
+        + row('🏠 기본 볼트', vaultInfo.path, vaultInfo.is_default ? ' <span class="text-mut">(Hearth 기본 볼트)</span>' : '') + warn('기본 볼트', vaultInfo.warn, -1)
+        + srcHtml;
+    }
+    // 경고의 [이 소스 고치기] → 자료 소스 목록의 그 줄로 굴리고 반짝
+    function focusExtraSource(i) {
+      const row = document.getElementById('extraSourcesList')?.children[i];
+      if (!row) return;
+      row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      row.style.transition = 'box-shadow .3s'; row.style.boxShadow = '0 0 0 2px var(--accent-amber)';
+      setTimeout(() => { row.style.boxShadow = ''; }, 1800);
+    }
+
     function fillSettingsForm() {
+      settingsFormFilled = true;
+      renderVaultActual();
       SETTINGS_FIELDS.forEach(key => {
         const el = document.getElementById(`set_${key}`);
         if (!el || appSettings[key] === undefined) return;
@@ -6244,6 +6282,12 @@
       btn.innerText = '저장 및 적용 중...';
 
       try {
+        // 설정을 아직 못 받았으면(색인으로 서버가 바쁠 때 등) 빈 칸을 그대로 저장하면 볼트·AI 설정이 기본값으로 돌아간다 → 막고 다시 받기
+        if (!settingsFormFilled || !appSettings || !Object.keys(appSettings).length) {
+          await refreshStatusAndNotes(true);
+          if (!settingsFormFilled || !Object.keys(appSettings).length) throw new Error('설정을 아직 불러오지 못했습니다 — 잠시 뒤 다시 저장해 주세요(빈 값으로 덮어쓰지 않게 멈췄습니다).');
+          throw new Error('설정을 방금 다시 불러왔습니다 — 칸을 확인한 뒤 한 번 더 저장해 주세요.');
+        }
         const payload = collectSettingsForm();
         const res = await fetch('/api/settings', {
           method: 'POST',
@@ -6463,6 +6507,7 @@
           <button type="button" onclick="extraSourcesDraft.splice(${i}, 1); renderExtraSources()" class="text-mut hover:text-rose-400 text-xs shrink-0" title="목록에서 빼기(폴더의 파일은 그대로)">✕</button>
         </div>`).join('')
         : '<div class="text-[0.6875rem] text-mut px-1">아직 없습니다.</div>';
+      renderVaultActual();   // 경고의 [이 소스 고치기]가 가리킬 줄 번호를 맞춤
     }
     async function addExtraSource() {
       try {
@@ -6767,7 +6812,7 @@
     // 버튼마다 따로 달지 않고 한 곳에서: 버튼을 누른 직후 시작된 서버 요청이 0.4초 넘게 걸리면
     // 그 버튼에 도는 표시(.is-busy)를 달고, 위쪽 알약(#topWorkPill)에 "⏳ 버튼 이름 · n초"를 띄운다. 끝나면 걷는다.
     // 화면이 저절로 보내는 요청(상태 확인·목록 새로고침 등)은 버튼과 묶지 않는다.
-    const BUSY_IGNORE = /\/api\/(status|ai\/wait|ui-state|notes\/similar|links|chats(\?|$)|tags|graph)/;
+    const BUSY_IGNORE = /\/api\/(status|ai\/wait|ui-state|ui\/titlebar|notes\/similar|links|chats(\?|$)|tags|graph)/;
     let lastPressed = { btn: null, t: 0 };
     const busyJobs = new Map();   // id → { label, t0, btn }
     let busySeq = 0, busyTimer = null;

@@ -7,6 +7,7 @@ import logging
 import re
 import struct
 import zipfile
+import datetime as _dt
 import zlib
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -345,6 +346,13 @@ def _extract_docx(path: Path) -> str:
         from docx.text.paragraph import Paragraph
 
         doc = docx.Document(str(path))
+        # 스타일 이름은 한 번만 표로 — p.style은 문단마다 스타일 목록 전체를 훑어(문단 3천 개 문서에서 글 뽑기의 2/3)
+        style_by_id = {}
+        for st in doc.styles:
+            try:
+                style_by_id[st.style_id] = (st.name or "").lower()
+            except Exception:
+                pass
         for child in doc.element.body.iterchildren():
             if isinstance(child, CT_P):
                 p = Paragraph(child, doc)
@@ -352,7 +360,8 @@ def _extract_docx(path: Path) -> str:
                 if not txt:
                     continue
                 para_count += 1
-                style_name = (p.style.name if p.style else "").lower()
+                sid = child.style   # 문단의 pStyle 값(없으면 None = 기본 문단 스타일)
+                style_name = style_by_id.get(sid, "") if sid else ""
                 if "heading 1" in style_name or "제목 1" in style_name or style_name == "title":
                     parts.append(f"\n# {txt}\n")
                 elif "heading 2" in style_name or "제목 2" in style_name:
@@ -623,53 +632,93 @@ def _extract_xlsx(path: Path) -> str:
             logger.warning(f"xlrd로 열지 못해 글자만 훑습니다 ({path.name}): {exc}")
             return _extract_legacy_ole_office(path)
 
-    import openpyxl
-
-    wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
+    sheets = None
+    try:
+        sheets = _xlsx_sheets_calamine(path)
+    except Exception as exc:
+        logger.info(f"calamine으로 못 읽어 openpyxl로 ({path.name}): {exc}")
+    if sheets is None:
+        import openpyxl
+        wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
+        try:
+            sheets = [(name, [list(r) for r in wb[name].iter_rows(values_only=True)]) for name in wb.sheetnames]
+        finally:
+            wb.close()
     sheet_blocks: List[str] = []
     total_rows = 0
 
-    try:
-        for sheet_name in wb.sheetnames:
-            ws = wb[sheet_name]
-            rows: List[List[str]] = []
-            for row_idx, row in enumerate(ws.iter_rows(values_only=True)):
-                str_row = [
-                    "" if cell is None else str(cell).strip()
-                    for cell in row[:40]
-                ]
-                while str_row and str_row[-1] == "":
-                    str_row.pop()
-                if any(str_row):
-                    rows.append(str_row)
+    for sheet_name, sheet_rows in sheets:
+        rows: List[List[str]] = []
+        for row in sheet_rows:
+            str_row = [
+                "" if cell is None else str(cell).strip()
+                for cell in row[:40]
+            ]
+            while str_row and str_row[-1] == "":
+                str_row.pop()
+            if any(str_row):
+                rows.append(str_row)
 
-            if not rows:
-                continue
+        if not rows:
+            continue
 
-            total_rows += len(rows)
-            sheet_blocks.append(f"## [시트: {sheet_name}]")
-            header = rows[0]
-            data_rows = rows[1:]
-            if not data_rows:
-                sheet_blocks.append(_format_markdown_table([header]))
-                continue
+        total_rows += len(rows)
+        sheet_blocks.append(f"## [시트: {sheet_name}]")
+        header = rows[0]
+        data_rows = rows[1:]
+        if not data_rows:
+            sheet_blocks.append(_format_markdown_table([header]))
+            continue
 
-            chunk_size = 50
-            for idx in range(0, len(data_rows), chunk_size):
-                batch = data_rows[idx : idx + chunk_size]
-                if len(data_rows) > chunk_size:
-                    sheet_blocks.append(f"### {sheet_name} (행 {idx + 1} ~ {idx + len(batch)})")
-                sheet_blocks.append(_format_markdown_table([header] + batch))
-                sheet_blocks.append("")
-    finally:
-        wb.close()
+        chunk_size = 50
+        for idx in range(0, len(data_rows), chunk_size):
+            batch = data_rows[idx : idx + chunk_size]
+            if len(data_rows) > chunk_size:
+                sheet_blocks.append(f"### {sheet_name} (행 {idx + 1} ~ {idx + len(batch)})")
+            sheet_blocks.append(_format_markdown_table([header] + batch))
+            sheet_blocks.append("")
 
     return _wrap_with_frontmatter(
         path.stem,
         "XLSX",
         "\n\n".join(sheet_blocks),
-        {"sheets": len(wb.sheetnames), "rows": total_rows},
+        {"sheets": len(sheets), "rows": total_rows},
     )
+
+
+def _calamine_value(v):
+    """calamine 값을 openpyxl(data_only)과 같은 꼴로 — 추출 글이 한 글자라도 달라지면 임베딩 캐시를 못 써 다시 계산한다.
+    정수는 1.0이 아니라 1, 날짜만 있는 칸은 자정 datetime, 빈 칸은 None"""
+    if v == "" or v is None:
+        return None
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, float) and v.is_integer() and abs(v) < 2 ** 53:
+        return int(v)
+    if isinstance(v, _dt.date) and not isinstance(v, _dt.datetime):
+        return _dt.datetime(v.year, v.month, v.day)
+    return v
+
+
+def _xlsx_sheets_calamine(path: Path):
+    """python-calamine(Rust로 짠 엑셀 읽기, 미리 빌드된 휠)으로 시트마다 행 — openpyxl보다 약 5배 빠르다(3만 행 1.37초 → 0.25초).
+    없거나 못 읽으면 None/예외 → openpyxl로"""
+    try:
+        from python_calamine import CalamineWorkbook
+    except ImportError:
+        return None
+    wb = CalamineWorkbook.from_path(str(path))
+    out = []
+    try:
+        for name in wb.sheet_names:
+            rows = wb.get_sheet_by_name(name).to_python(skip_empty_area=False)
+            out.append((name, [[_calamine_value(v) for v in r[:40]] for r in rows]))
+    finally:
+        try:
+            wb.close()
+        except Exception:
+            pass
+    return out
 
 
 # =====================================================================

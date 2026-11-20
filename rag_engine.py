@@ -3,7 +3,6 @@ import json
 import re
 import threading
 import time
-import chromadb
 import httpx
 import numpy as np
 from openai import OpenAI
@@ -11,6 +10,7 @@ from openai import OpenAI
 import llm
 import model_setup
 import keyword_index
+import vector_store
 import prompts
 from config import CHROMA_DB_DIR, AppSettings, load_settings, save_settings
 from note_parser import NoteParser
@@ -37,6 +37,8 @@ def provider_label(settings: AppSettings) -> str:
 
 
 INDEX_INFO_FILE = CHROMA_DB_DIR / "hearth_index.json"
+VECTOR_DB_FILE = CHROMA_DB_DIR / "hearth_vectors.sqlite"   # 조각 저장소(vector_store) — 폴더 이름은 예전 그대로
+UPSERT_ROWS = 4000   # ChromaDB에 한 번에 넣는 조각 수(묶음 하나는 대개 이보다 작다 — 아주 긴 문서만 나눠 넣는다)
 
 
 def embed_signature(settings: AppSettings) -> str:
@@ -75,8 +77,25 @@ class HybridRAGEngine:
         self._vec: Optional[Dict[str, Any]] = None     # 정확 검색용 벡터 전체(메모리, 색인이 바뀌면 비움)
         self.progress: Dict[str, Any] = {"file": "", "i": 0, "n": 0}
         self.parser = NoteParser()
-        self.chroma_client = chromadb.PersistentClient(path=str(CHROMA_DB_DIR))
-        self.collection = self._get_or_create_collection()
+        # 조각 저장소: ChromaDB 대신 SQLite 표 하나(vector_store.py — 왜인지는 그 파일 머리). 예전 ChromaDB 색인은 처음 한 번 옮긴다
+        self.collection = vector_store.VectorStore(VECTOR_DB_FILE)
+        if self.collection.recovered:   # 상한 저장소를 새로 만듦 — 색인 기록은 '다 했다'로 남아 있으니 전체 재색인으로
+            self.collection.set_info("migrated", "1")
+            self._stamp("store-recovered")
+        if not self.collection.info("migrated"):
+            t = time.time()
+            try:
+                n = vector_store.migrate_from_chroma(
+                    self.collection, CHROMA_DB_DIR,
+                    on_progress=lambda i, total: print(f"[조각 저장소] 예전 ChromaDB 색인 옮기는 중 {i}/{total}"))
+                if n:
+                    print(f"[조각 저장소] 예전 ChromaDB 색인 조각 {n}개를 옮김({time.time() - t:.1f}초)")
+            except Exception as e:
+                # 옮기지 못하면 빈 저장소로 — 다음 색인이 처음부터 만든다(임베딩 캐시가 있어 계산은 대부분 건너뜀)
+                print(f"[조각 저장소] 예전 색인을 옮기지 못함 — 다시 색인합니다: {e}")
+                self.collection.clear()
+                self.collection.set_info("migrated", "1")
+                self._stamp("migration-failed")   # 지금 설정과 다르게 → 다음 색인이 전체 재색인(색인 기록은 '다 했다'로 남아 있으므로)
         try:
             self._cached_chunk_count = self.collection.count()
         except Exception:
@@ -99,13 +118,6 @@ class HybridRAGEngine:
             INDEX_INFO_FILE.write_text(json.dumps({"embed": sig}), encoding="utf-8")
         except Exception:
             pass
-
-    def _get_or_create_collection(self):
-        with self._lock:
-            return self.chroma_client.get_or_create_collection(
-                name="obsidian_vault",
-                metadata={"hnsw:space": "cosine"},
-            )
 
     def _get_all(self, include: List[str], page: int = 5000) -> Dict[str, Any]:
         """모든 조각을 나눠 읽는다 — 한 번에 get()하면 조각이 수만 개일 때 ChromaDB가 'too many SQL variables'로 실패한다
@@ -171,11 +183,7 @@ class HybridRAGEngine:
             n = self._harvest_to_cache()
             if n:
                 print(f"[임베딩 캐시] 재색인 전에 조각 {n}개의 벡터를 보관")
-            try:
-                self.chroma_client.delete_collection("obsidian_vault")
-            except Exception:
-                pass
-            self.collection = self._get_or_create_collection()
+            self.collection.clear()
             keyword_index.clear()
             self._cached_chunk_count = 0
             self._paths = None
@@ -579,6 +587,9 @@ class HybridRAGEngine:
                 return []
 
     def apply_sync_events(self, events: List[SyncedFileEvent]) -> Dict[str, int]:
+        """묶음(문서 10개 안팎)을 색인한다. ChromaDB·키워드 색인은 묶음 전체를 **한 번에** 쓴다 —
+        예전엔 문서마다 get·delete·upsert·count를 따로 불렀는데, ChromaDB는 부를 때마다 드는 몫이 커서
+        (색인이 커질수록 한 번에 수백 ms) 임베딩을 빼도 문서 하나에 0.3초 가까이 걸렸다(2026-11-20 측정)."""
         upserted_files = 0
         deleted_files = 0
         total_chunks = 0
@@ -586,80 +597,71 @@ class HybridRAGEngine:
             self._paths = None
             self._vec = None
         self.progress = {"file": "", "i": 0, "n": len(events)}   # 화면 진행 표시(지금 색인하는 문서·몇 번째)
-        parsed = []   # (사건, 조각 id, 글, 메타) — 다 나눈 뒤 한꺼번에 임베딩
+        parsed = []      # (사건, 조각 id, 글, 메타) — 다 나눈 뒤 한꺼번에 임베딩
+        drop_ids = []    # 색인에서 지울 문서(지운 문서·조각이 없는 문서)
+        # 묶음 문서들을 한꺼번에 나눈다(note_parser.parse_many — 토큰 재기를 묶음 전체로 모아 토크나이저를 크게 한 번씩)
+        self.parser.new_batch()
+        ups = [ev for ev in events if ev.action != "delete"]
+        chunk_lists = dict(zip((id(ev) for ev in ups), self.parser.parse_many([
+            dict(file_id=ev.file_id, file_name=ev.file_name, raw_content=ev.content,
+                 source_provider=ev.provider, rel_path=ev.rel_path or ev.file_name) for ev in ups])))
 
         for ev in events:
             self.progress["file"] = ev.rel_path or ev.file_name
             if ev.action == "delete":
-                keyword_index.delete_file(ev.file_id)
-                with self._lock:
-                    try:
-                        self.collection.delete(where={"file_id": ev.file_id})
-                        self._cached_chunk_count = self.collection.count()
-                    except Exception:
-                        pass
+                drop_ids.append(ev.file_id)
                 deleted_files += 1
                 continue
-
-            chunks = self.parser.parse_markdown(
-                file_id=ev.file_id,
-                file_name=ev.file_name,
-                raw_content=ev.content,
-                source_provider=ev.provider,
-                rel_path=ev.rel_path or ev.file_name,
-            )
+            chunks = chunk_lists[id(ev)]
             if not chunks:
-                keyword_index.delete_file(ev.file_id)
-                with self._lock:
-                    try:
-                        self.collection.delete(where={"file_id": ev.file_id})
-                    except Exception:
-                        pass
+                drop_ids.append(ev.file_id)
                 continue
-
             # 파일당 조각 상한은 없앴다(예전 300개) — 긴 문서의 뒷부분이 검색에서 빠지면 RAG 의미가 없다(사용자 지적)
-            self._harvest_to_cache({"file_id": ev.file_id})   # 고친 문서: 바뀌지 않은 문단의 벡터는 그대로 쓴다
             parsed.append((ev, [c.chunk_id for c in chunks], [c.text for c in chunks], [c.metadata for c in chunks]))
 
-        # 묶음(문서 10개 안팎)의 조각을 한꺼번에 벡터로 — 문서마다 따로 하면 짧은 문서는 몇 조각뿐이라 GPU가 놀았다
+        up_ids = [ev.file_id for ev, _, _, _ in parsed]
+        if up_ids:
+            # 고친 문서: 바뀌지 않은 문단의 벡터는 그대로 쓴다(지우기 전에 캐시로)
+            self._harvest_to_cache({"file_id": {"$in": up_ids}})
+
+        # 묶음의 조각을 한꺼번에 벡터로 — 문서마다 따로 하면 짧은 문서는 몇 조각뿐이라 GPU가 놀았다
+        all_ids = [i for _, ids, _, _ in parsed for i in ids]
         all_docs = [d for _, _, docs, _ in parsed for d in docs]
+        all_metas = [m for _, _, _, metas in parsed for m in metas]
         all_vecs = self._embed_passages(all_docs) if all_docs else []
-        pos = 0
-        for ev, ids, documents, metadatas in parsed:
-            self.progress["file"] = ev.rel_path or ev.file_name
-            embeddings = all_vecs[pos:pos + len(documents)] if all_vecs is not None else None
-            pos += len(documents)
-            with self._lock:
+
+        with self._lock:
+            gone = drop_ids + up_ids
+            for k in range(0, len(gone), 500):
                 try:
-                    self.collection.delete(where={"file_id": ev.file_id})
+                    self.collection.delete(where={"file_id": {"$in": gone[k:k + 500]}})
                 except Exception:
                     pass
+            for k in range(0, len(all_ids), UPSERT_ROWS):
+                sl = slice(k, k + UPSERT_ROWS)
+                part = dict(ids=all_ids[sl], documents=all_docs[sl], metadatas=all_metas[sl])
+                if all_vecs is not None:
+                    part["embeddings"] = all_vecs[sl]
                 try:
-                    if embeddings is not None:
-                        self.collection.upsert(ids=ids, documents=documents, metadatas=metadatas, embeddings=embeddings)
-                    else:
-                        self.collection.upsert(ids=ids, documents=documents, metadatas=metadatas)
+                    self.collection.upsert(**part)
                 except Exception as e:
                     if "dimension" in str(e).lower():
                         print(f"[RAG] 임베딩 차원 변경 감지, 컬렉션 재생성 후 재시도: {e}")
                         self.reset_collection()
-                        if embeddings is not None:
-                            self.collection.upsert(ids=ids, documents=documents, metadatas=metadatas, embeddings=embeddings)
-                        else:
-                            self.collection.upsert(ids=ids, documents=documents, metadatas=metadatas)
+                        self.collection.upsert(**part)
                     else:
                         raise
-                try:
-                    self._cached_chunk_count = self.collection.count()
-                except Exception:
-                    pass
+            try:
+                self._cached_chunk_count = self.collection.count()
+            except Exception:
+                pass
 
-            keyword_index.add(ev.file_id, ids, documents)
+        # 키워드 색인은 뒤 스레드가(GPU 임베딩·다음 묶음과 겹쳐서) — 찾기·개수 확인은 다 쓸 때까지 기다린다(keyword_index.flush)
+        keyword_index.replace_files_later(drop_ids, [(ev.file_id, ids, docs) for ev, ids, docs, _ in parsed])
+        for ev, ids, _, _ in parsed:
             upserted_files += 1
             total_chunks += len(ids)
-            self.progress["i"] += 1
-            time.sleep(0.01)
-
+        self.progress["i"] = len(parsed)
         self.progress["file"] = ""
         return {
             "upserted_files": upserted_files,
@@ -953,9 +955,10 @@ class HybridRAGEngine:
     _kw_building = False
 
     def _keyword_search(self, q_terms: List[set], limit: int) -> List[str]:
-        """키워드 색인에서 찾기. 색인이 조각 수와 안 맞으면(예전 판에서 올라옴) 뒤에서 다시 만들고 이번엔 건너뛴다"""
+        """키워드 색인에서 찾기. 색인이 조각 수와 안 맞거나(예전 판에서 올라옴) 지난번 뒤에서 쓰던 중 꺼졌으면(needs_rebuild)
+        뒤에서 다시 만들고 이번엔 건너뛴다"""
         n = self._cached_chunk_count
-        if n and abs(keyword_index.count() - n) > max(5, n // 100):
+        if n and (keyword_index.needs_rebuild() or abs(keyword_index.count() - n) > max(5, n // 100)):
             self._start_keyword_rebuild()
             return []
         return keyword_index.search(q_terms, limit)

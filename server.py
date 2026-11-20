@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 import threading
 import time
+import win_titlebar
 import uuid
 from typing import Any, List, Dict, Optional
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
@@ -20,8 +21,8 @@ import link_store
 import mobile_link
 import llm
 import prompts
-from config import DATA_DIR, AppSettings, SECRET_FIELDS, load_settings, save_settings, get_active_local_vault_dir, vault_missing
-from cloud_sync import CloudSyncManager, SyncedFileEvent
+from config import BASE_DIR, DATA_DIR, VAULT_CACHE_DIR, AppSettings, SECRET_FIELDS, load_settings, save_settings, get_active_local_vault_dir, vault_missing
+from cloud_sync import CloudSyncManager, SyncedFileEvent, extra_sources
 from document_extractor import SUPPORTED_EXTENSIONS, read_document_content
 from rag_engine import HybridRAGEngine, embed_signature, provider_label
 import rag_engine as rag_engine_module
@@ -130,6 +131,9 @@ def _on_model_ready():
     request_sync(False)
 
 
+_note_count_at = {"t": 0.0}   # 색인 중 문서 수를 마지막으로 센 시각(scheduled_sync_job)
+
+
 def scheduled_sync_job(force_full: bool = False):
     global last_sync_summary
     acquired = sync_lock.acquire(blocking=force_full)
@@ -156,8 +160,12 @@ def scheduled_sync_job(force_full: bool = False):
             _index_dirty["v"] = True
         else:
             last_sync_summary["total_db_chunks"] = rag_engine.get_chunk_count()
-        notes = sync_manager.list_local_notes()
-        last_sync_summary["note_count"] = len(notes)
+        # 문서 수(화면이 목록을 다시 받을지 보는 값) — 색인 묶음마다 문서 목록 전체를 만들면(파일마다 stat·캐시 확인) 묶음 수 × 볼트 크기로 늘었다
+        # (6천 문서: 한 번 0.2초 × 묶음 600 = 2분, 1만 9천이면 20분 넘게). 색인이 이어지는 동안엔 15초에 한 번만, 끝나면 바로
+        now = time.time()
+        if not getattr(sync_manager, "pending_local_count", 0) or now - _note_count_at["t"] >= 15:
+            last_sync_summary["note_count"] = len(sync_manager.list_local_notes())
+            _note_count_at["t"] = now
         last_sync_summary["pending_files"] = getattr(sync_manager, "pending_local_count", 0)
         last_sync_summary["total_files"] = getattr(sync_manager, "total_local_count", 0)
         last_sync_summary["last_sync_time"] = sync_manager.state.get("last_sync_time", "방금 전")
@@ -557,6 +565,39 @@ def _live_work() -> Dict[str, Any]:
             "indexing_file": sync_manager.current_file, "opening_file": sync_manager.fg_worker.current}
 
 
+def _folder_warning(p: Path) -> str:
+    """색인 폴더로 너무 넓거나 Hearth 폴더를 품은 곳이면 이유(설정 화면 경고), 괜찮으면 ''"""
+    try:
+        r = p.expanduser().resolve()
+    except OSError:
+        return ""
+    app = BASE_DIR.resolve()
+    if r == r.parent:
+        return "드라이브 맨 위 폴더입니다 — 드라이브의 모든 문서를 색인합니다."
+    try:
+        if r == Path.home().resolve():
+            return "사용자 폴더 전체입니다 — 문서·다운로드·바탕 화면·프로그램 폴더까지 모두 색인합니다."
+    except Exception:
+        pass
+    if r == app:
+        return "Hearth 앱 폴더 자체입니다 — 앱 코드까지 색인합니다(data 폴더는 건너뜀). 문서 폴더를 따로 고르세요."
+    if app.is_relative_to(r):
+        return "Hearth 앱 폴더를 품은 폴더입니다 — 앱 폴더 안(캐시·대화)은 건너뛰지만, 그 옆 다른 폴더·프로그램까지 모두 색인합니다."
+    return ""
+
+
+def _vault_info(settings: AppSettings, vault_dir: Path) -> Dict[str, Any]:
+    """설정 화면: 실제로 색인하는 폴더(기본 볼트 + 켠 자료 소스)와 경고 — 칸이 비어 보여도 실제 값을 알 수 있게"""
+    try:
+        is_default = vault_dir.resolve() == VAULT_CACHE_DIR.resolve()
+    except OSError:
+        is_default = False
+    srcs = [{"name": s["name"], "path": s["path"], "warn": _folder_warning(Path(s["path"]))}
+            for s in extra_sources(settings) if s["enabled"]]
+    return {"path": str(vault_dir), "is_default": is_default, "warn": _folder_warning(vault_dir),
+            "sources": srcs, "total_files": getattr(sync_manager, "total_local_count", 0)}
+
+
 @app.get("/api/status")
 def get_status():
     settings = load_settings()
@@ -577,6 +618,7 @@ def get_status():
         "work": _live_work(),
         "vault_missing": vault_missing(settings),
         "missing_folders": sync_manager.missing_folders,
+        "vault_info": _vault_info(settings, vault_dir),
         "keys": keystore.status(),
         "keyring": keystore.available(),
         "default_system_prompt": prompts.DEFAULT_RAG_SYSTEM,
@@ -758,6 +800,7 @@ def note_run_html(request: Request, req: RunHtmlRequest):
             RUN_WINDOWS[:] = [w for w in RUN_WINDOWS if getattr(w, "gui", True)]
             w = webview.create_window(f"▶ {target.name} — Hearth", url=url, width=1280, height=820,
                                       min_size=(480, 360), text_select=True, zoomable=True)
+            win_titlebar.follow(w)
             RUN_WINDOWS.append(w)
             return {"ok": True, "where": "window"}
         except Exception as e:
@@ -855,6 +898,20 @@ def note_import_url(request: Request, req: ImportUrlRequest):
         request_sync()
     return {"ok": True, "path": dest.relative_to(vault).as_posix(), "name": dest.name, "url": r.url,
             "has_script": ext == ".html" and bool(re.search(rb"<script\b", body, re.I))}
+
+
+class TitlebarRequest(BaseModel):
+    theme: str
+
+
+@app.post("/api/ui/titlebar")
+def ui_titlebar(request: Request, req: TitlebarRequest):
+    """창 제목 줄 색을 화면 테마(dark|light)에 맞춘다 — Windows만(win_titlebar.py), 이 PC 화면에서만"""
+    if mobile_link.needs_token(request.scope):
+        raise HTTPException(403, "이 PC에서만")
+    if req.theme not in ("dark", "light"):
+        raise HTTPException(400, "dark 또는 light")
+    return {"ok": True, "windows": win_titlebar.apply_all(req.theme)}
 
 
 class OpenLinkRequest(BaseModel):
@@ -984,6 +1041,7 @@ def open_link_window(request: Request, req: OpenLinkRequest):
             key = uuid.uuid4().hex
             w = webview.create_window("🔗 Claude 결과물 — Hearth", url=url, width=1280, height=860, min_size=(480, 360),
                                       zoomable=True, js_api=_ClaudeLinkApi(key))
+            win_titlebar.follow(w)
             st = _CLAUDE_LINKS[key] = {"window": w, "source": url, "frame": "", "lock": threading.Lock(), "closed": False}
             try:
                 w.events.closed += lambda: st.update(closed=True)

@@ -330,6 +330,8 @@ def main():
         )
         # 본 창을 닫으면 끝(▶ 실행해서 보기 창이 남아 있어도 — 남으면 webview.start가 안 끝나 보이지 않게 남는다)
         window.events.closed += lambda: os._exit(0)
+        import win_titlebar   # 제목 줄 색을 화면 테마에 맞춤(Windows) — 화면이 테마를 바꾸면 /api/ui/titlebar
+        win_titlebar.follow(window)
         webview.start(boot, window, private_mode=False, storage_path=str(WEBVIEW_STORAGE_DIR),
                       icon=str(APP_ICON) if APP_ICON.exists() else None)
     except Exception as e:
