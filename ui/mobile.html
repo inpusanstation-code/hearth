@@ -1737,7 +1737,7 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
     } else {
     const r = await fetch('/file?u=' + encodeURIComponent(uri));
     const buf = await r.arrayBuffer();
-    html = kind === 'sheet' ? await xlsxHtml(buf)
+    html = kind === 'sheet' ? await xlsxHtmlCached(uri, buf)
       : kind === 'docx' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${await docxHtml(buf, true)}</body></html>`
       : kind === 'hwp' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${extOf(relPath) === 'hwpx' ? await hwpxHtml(buf) : await hwpHtml(buf)}</body></html>`
       : kind === 'ebook' ? await ebookHtml(buf, extOf(relPath))
@@ -3875,6 +3875,16 @@ table.xl td{border:1px solid #e3e3e3;padding:1px 3px;overflow:hidden;vertical-al
 table.xl td>div{overflow:hidden;white-space:pre}table.xl td.w>div{white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
 table.xl td.sp{overflow:visible}table.xl td.sp>div{position:relative;z-index:1}table.xl td.pc{overflow:visible}
 img.pic{position:absolute;z-index:2;max-width:none;box-shadow:0 1px 4px rgba(0,0,0,.18)}</style>`;
+// 같은 파일(주소·크기)을 이번에 다시 열면 그려 둔 것을 그대로(그림 blob 주소도 앱을 끌 때까지 살아 있다) — 사용자: "열리기까지 오래 걸린다"
+const XL_CACHE = new Map();
+async function xlsxHtmlCached(uri, buf) {
+  const k = uri + '|' + buf.byteLength;
+  if (XL_CACHE.has(k)) return XL_CACHE.get(k);
+  const h = await xlsxHtml(buf);
+  XL_CACHE.set(k, h);
+  if (XL_CACHE.size > 6) XL_CACHE.delete(XL_CACHE.keys().next().value);
+  return h;
+}
 async function xlsxHtml(buf) {
   await loadScript('/lib/xlsx.full.min.js');
   const z = XLSX.CFB.read(new Uint8Array(buf), { type: 'array' });

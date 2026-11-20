@@ -502,6 +502,8 @@
   읽기 좋게: 잘릴 글(오른쪽 칸이 차 있음·줄바꿈 칸)은 줄을 바꿔 행이 늘어나고, 오른쪽이 비면 다음 찬 칸 앞까지만 넘친다(겹쳐 쓰지 않게). 25만 칸 넘으면 앞부분만.
   `doc_render.render` kind `sheet`(문서 전체 HTML + sheets 정보), 화면 `renderXlRich`: [📊 문서 모양 | 🧮 표](기억 `hearth_xl_view`, 표 = 예전 `sheet_view`), 스크립트 막은 iframe(높이 맞춤), 시트 여럿이면 시트 단추 → 그 시트로. 휴대폰 PC 연결 모드도 같은 API.
   사용자 파일(366행·그림 30개) 0.4초·2.9MB.
+  **빨리 열기**(사용자: "열리기까지 너무 오래 걸린다" — 1만 9천 문서 색인 중이라 서버 프로세스 안 그리기가 색인과 GIL을 다퉜다): `/api/notes/rendered`는 따로 도는 작업 프로세스(`ExtractWorker("render")`, op `render`가 결과를 JSON 파일로)에서 그리고,
+  `doc_render.render_cached`가 `data/render_cache/sha1(판|경로|수정 시각|크기).json`에 기억해 다시 열면 그 파일을 그대로 보낸다(최근 60개). 처음 0.6초 → 다시 0.008초. 모든 서식 보기(엑셀·한글·워드·전자책·HTML)에 같은 길.
 - **표 문서 보기**(xlsx·xlsm·xls·csv·tsv의 읽기 모드): `sheet_view.py` + `/api/notes/sheet?path&sheet&offset&limit`(300행씩) → 엑셀처럼
   시트 탭·열 글자(A, B…)·행 번호, 열 글자 줄·첫 행(머리, 끌 수 있음 `hearth_sheet_header`)·행 번호는 굴려도 붙어 있다(`#notePreviewBody.sheet-mode`의 `.sheet-scroll` 안에서 굴림 —
   끌기 스크롤도 된다). 숫자 칸은 오른쪽 맞춤, 아래로 굴리면 300행씩 더(`onSheetScroll`). 긴 글이 많은 시트(칸 평균 30자 넘음 — 번역 문장 쌍 등)는 줄바꿈으로 시작

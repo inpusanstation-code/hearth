@@ -3,6 +3,8 @@ DOCX(mammoth — 제목·굵게·목록·표·그림) · EPUB(차례대로 장�
 돌려주는 HTML은 화면이 스크립트를 막은 상자(iframe sandbox)에 넣는다. 위험한 것(script·on…=·javascript:)은 여기서도 걷는다.
 """
 import base64
+import json
+import os
 import posixpath
 import re
 import xml.etree.ElementTree as ET
@@ -158,6 +160,39 @@ def fb2_markdown(path: Path) -> str:
             continue
         out.append(("## " + txt) if el.name.startswith("h") else (("> " + txt) if el.name == "blockquote" else txt))
     return (f"저자: {author}\n\n" if author else "") + "\n\n".join(out)
+
+
+RENDER_VERSION = 1   # 그리는 방식을 바꾸면 올린다(예전 그림 캐시를 버림)
+RENDER_CACHE_KEEP = 60
+
+
+def render_cached(path: Path, rel_path: str, cache_dir: Path, worker=None) -> Path:
+    """그린 결과(JSON 파일)의 경로 — 같은 파일(경로·수정 시각·크기)이면 다시 그리지 않는다(2026-11-20, 사용자: "엑셀이 열리기까지 오래 걸린다").
+    worker(ExtractWorker)가 있으면 그 프로세스에서 그린다 — 색인 중에도 서버 프로세스와 다투지 않게"""
+    import hashlib
+    st = path.stat()
+    key = hashlib.sha1(f"{RENDER_VERSION}|{path.resolve()}|{st.st_mtime_ns}|{st.st_size}".encode("utf-8")).hexdigest()
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    out = cache_dir / f"{key}.json"
+    if out.exists() and out.stat().st_size > 0:
+        try:
+            os.utime(out, None)   # 최근에 쓴 것으로(정리할 때 남게)
+        except OSError:
+            pass
+        return out
+    tmp = cache_dir / f"{key}.{os.getpid()}.tmp"
+    if worker is not None:
+        worker.render(path, rel_path, tmp)
+    else:
+        tmp.write_text(json.dumps(render(path, rel_path), ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, out)
+    try:   # 오래 안 본 것부터 지워 RENDER_CACHE_KEEP개만
+        files = sorted(cache_dir.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
+        for f in files[RENDER_CACHE_KEEP:]:
+            f.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return out
 
 
 def render(path: Path, rel_path: str) -> dict:

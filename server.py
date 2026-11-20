@@ -7,7 +7,7 @@ import threading
 import uuid
 from typing import Any, List, Dict, Optional
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel
 from apscheduler.schedulers.background import BackgroundScheduler
 import uvicorn
@@ -976,6 +976,9 @@ def update_restart():
     return {"ok": True}
 
 
+_render_worker = None
+
+
 @app.get("/api/notes/rendered")
 def note_rendered(path: str = Query(...)):
     """서식 보기(DOCX·EPUB·FB2·HTML) — doc_render. 화면은 스크립트를 막은 상자에 넣는다"""
@@ -986,8 +989,14 @@ def note_rendered(path: str = Query(...)):
         raise HTTPException(status_code=404, detail=str(e))
     if target.suffix.lower() not in doc_render.RICH_EXTS or not target.is_file():
         raise HTTPException(status_code=404, detail="서식 보기를 지원하지 않는 문서입니다.")
-    try:
-        return doc_render.render(target, path)
+    try:   # 따로 도는 작업 프로세스에서 그리고(색인과 다투지 않게), 한 번 그린 건 파일로 기억해 다시 열면 바로
+        global _render_worker
+        if _render_worker is None:
+            from extract_worker import ExtractWorker
+            from config import LOGS_DIR
+            _render_worker = ExtractWorker("render", DATA_DIR / "extracted_cache", LOGS_DIR)
+        out = doc_render.render_cached(target, path, DATA_DIR / "render_cache", _render_worker)
+        return Response(content=out.read_bytes(), media_type="application/json")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"서식을 그리지 못했습니다: {e}")
 

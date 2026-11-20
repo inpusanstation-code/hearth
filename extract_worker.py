@@ -64,15 +64,22 @@ class ExtractWorker:
                 pass
         self.proc = None
 
+    def render(self, path: Path, rel: str, out: Path, timeout: float = 120) -> None:
+        """서식 보기를 이 작업 프로세스에서 그려 out(JSON)에 쓴다 — 서버 프로세스(색인과 같은 GIL)를 붙잡지 않게"""
+        self._call({"op": "render", "path": str(path), "rel": rel, "out": str(out)}, path, timeout)
+
     def extract(self, path: Path, timeout: float) -> str:
         """그 문서의 글(마크다운). 시간 제한을 넘기면 TimeoutError, 작업 프로세스가 죽으면 RuntimeError"""
+        return self._call({"path": str(path)}, path, timeout)
+
+    def _call(self, req: dict, path: Path, timeout: float) -> str:
         with self.lock:
             if self.proc is None or self.proc.poll() is not None:
                 self._start()
             self.seq += 1
             self.current = str(path)
             try:
-                self.proc.stdin.write((json.dumps({"id": self.seq, "path": str(path)}) + "\n").encode("ascii"))
+                self.proc.stdin.write((json.dumps({**req, "id": self.seq}) + "\n").encode("ascii"))
                 self.proc.stdin.flush()
                 deadline = time.time() + timeout
                 while True:
@@ -112,8 +119,14 @@ def _serve(cache_dir: str):
         except ValueError:
             continue
         try:
-            content = read_document_content(Path(req["path"]))
-            msg = {"id": req.get("id"), "ok": True, "content": content}
+            if req.get("op") == "render":   # 서식 보기(엑셀·한글·워드…)를 그려 파일로 — 큰 HTML을 줄로 넘기지 않게
+                import doc_render
+                data = doc_render.render(Path(req["path"]), req.get("rel", ""))
+                Path(req["out"]).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                msg = {"id": req.get("id"), "ok": True, "content": ""}
+            else:
+                content = read_document_content(Path(req["path"]))
+                msg = {"id": req.get("id"), "ok": True, "content": content}
         except Exception as e:
             msg = {"id": req.get("id"), "ok": False, "error": f"{type(e).__name__}: {e}"}
         out.write((json.dumps(msg, ensure_ascii=True) + "\n").encode("ascii"))
