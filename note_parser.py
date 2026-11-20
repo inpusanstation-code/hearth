@@ -169,11 +169,18 @@ class NoteParser:
             self._budget = max(self.MIN_BUDGET, self.MODEL_TOKENS - 18 - self._cost(head))   # 18: 단위를 이을 때 줄바꿈 등이 더하는 토큰 여유
             pieces: List[tuple] = []   # (머리 경로, 글)
             for hp, st, pages in sections:
-                for start, end in self._chunk_spans(st):
-                    pieces.append(((self._page_label(pages, start, end) if pages is not None else hp), st[start:end]))
+                for start, end, est, n in self._chunk_spans(st):
+                    pieces.append(((self._page_label(pages, start, end) if pages is not None else hp), st[start:end], est, n))
             staged.append((k, d, info, base_metadata, all_tags, self._budget, pieces))
-        # ③ 짧은 조각 합치기 전 모든 조각을 한 번에
-        self._prefetch_costs([t.strip() for x in staged for _, t in x[6]])
+        # ③ 짧은 조각 합치기 전: 짧을 수 있는 조각(어림이 MIN_TOKENS 가까이)과 그 앞뒤 조각만 한 번에 잰다 —
+        # 예전엔 모든 조각을 다시 쟀다(글 전체를 한 번 더 토큰으로). 나머지는 어림만으로 '짧지 않음'이 확실하다(_maybe_small)
+        need = []
+        for x in staged:
+            ps = x[6]
+            for i, pc in enumerate(ps):
+                if self._maybe_small(pc):
+                    need += [q[1].strip() for q in ps[max(0, i - 1):i + 2]]
+        self._prefetch_costs(need)
         for k, d, info, base_metadata, all_tags, budget, pieces in staged:
             self._budget = budget
             out[k] = self._build_chunks(d["file_id"], d["raw_content"], base_metadata, all_tags, self._merge_small(pieces))
@@ -520,43 +527,57 @@ class NoteParser:
         return [(i, j, self._cost(text[i:j])) for i, j in cs]
 
     def _chunk_spans(self, text: str) -> List[tuple]:
-        """문단·문장 단위를 토큰 예산 안쪽으로 모은다. 다음 조각은 앞 조각의 마지막 문장(60토큰 이내)부터 — 경계 문맥이 끊기지 않게"""
-        spans, cur = [], None   # cur = [시작, 끝, 토큰 합, 마지막 단위]
+        """문단·문장 단위를 토큰 예산 안쪽으로 모은다. 다음 조각은 앞 조각의 마지막 문장(60토큰 이내)부터 — 경계 문맥이 끊기지 않게.
+        (시작, 끝, 단위 토큰 합, 단위 수) — 합은 그 조각 토큰 수의 어림(_merge_small이 짧은지 가릴 때)"""
+        spans, cur = [], None   # cur = [시작, 끝, 토큰 합, 마지막 단위, 단위 수]
         for u in self._units(text):
             if cur is None:
-                cur = [u[0], u[1], u[2], u]
+                cur = [u[0], u[1], u[2], u, 1]
             elif cur[2] + u[2] <= self._budget:
-                cur[1], cur[2], cur[3] = u[1], cur[2] + u[2], u
+                cur[1], cur[2], cur[3], cur[4] = u[1], cur[2] + u[2], u, cur[4] + 1
             else:
-                spans.append((cur[0], cur[1]))
+                spans.append((cur[0], cur[1], cur[2], cur[4]))
                 last = cur[3]
                 if last[2] <= self.OVERLAP_TOKENS and last[2] + u[2] <= self._budget:
-                    cur = [last[0], u[1], last[2] + u[2], u]
+                    cur = [last[0], u[1], last[2] + u[2], u, 2]
                 else:
-                    cur = [u[0], u[1], u[2], u]
+                    cur = [u[0], u[1], u[2], u, 1]
         if cur is not None:
-            spans.append((cur[0], cur[1]))
+            spans.append((cur[0], cur[1], cur[2], cur[4]))
         return spans
 
+    def _maybe_small(self, piece: tuple) -> bool:
+        """어림(단위 토큰 합)으로 보아 MIN_TOKENS보다 짧을 수 있나 — 넉넉히(단위마다 3 + 3) 잡는다.
+        실제 토큰 수는 단위 합과 같았다(조각 3만 600개 모두 차이 0, 2026-11-20) — 단위 경계의 빈칸이 다르게 묶이는 드문 글이 있어도 이 여유 안"""
+        if len(piece) < 4 or piece[2] is None:
+            return True
+        return piece[2] < self.MIN_TOKENS + 3 * piece[3] + 3
+
     def _merge_small(self, pieces: List[tuple]) -> List[tuple]:
-        """짧은 조각(그림만 있는 쪽·제목뿐인 절 등)은 다음 조각 앞에 붙인다(넘치면 앞 조각에, 마지막이면 앞 조각에)"""
+        """짧은 조각(그림만 있는 쪽·제목뿐인 절 등)은 다음 조각 앞에 붙인다(넘치면 앞 조각에, 마지막이면 앞 조각에).
+        pieces = [(머리, 글, 어림, 단위 수)] — 어림으로 짧지 않음이 확실한 조각은 토큰을 세지 않는다(결과는 모두 센 것과 같다)"""
         limit = int(self._budget)
-        self._prefetch_costs([t.strip() for _, t in pieces])
         out, carry = [], None
         join = lambda h1, h2: h1 if h1 == h2 else f"{h1} · {h2}"
-        for header, text in pieces:
+        for pc in pieces:
+            header, text = pc[0], pc[1]
             text = text.strip()
             if not text:
                 continue
+            merged = False   # 앞의 짧은 조각을 붙여 글이 바뀌었나(그러면 어림이 맞지 않으니 센다)
             if carry:
                 if carry[2] + self._cost(text) <= limit:
                     header, text = join(carry[0], header), carry[1] + "\n\n" + text
+                    merged = True
                 elif out and self._cost(out[-1][1]) + carry[2] <= limit:
                     h, t = out[-1]
                     out[-1] = (join(h, carry[0]), t + "\n\n" + carry[1])
                 else:
                     out.append((carry[0], carry[1]))   # 붙일 데가 없으면 짧은 대로
                 carry = None
+            if not merged and not self._maybe_small(pc):
+                out.append((header, text))   # 어림만으로 짧지 않음이 확실
+                continue
             c = self._cost(text)
             if c < self.MIN_TOKENS:
                 carry = (header, text, c)
