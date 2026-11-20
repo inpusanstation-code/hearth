@@ -200,6 +200,26 @@ def _anchor(img) -> Optional[Tuple[int, int, int, int, int, int]]:
     return None
 
 
+def _text_px(text: str, font) -> float:
+    """글이 한 줄로 차지할 폭 어림(px) — 넘치기·줄바꿈을 정하는 데만 쓴다"""
+    try:
+        sz = float(font.sz) if font is not None and font.sz else 11.0
+    except Exception:
+        sz = 11.0
+    em = sz * 96 / 72
+    w = 0.0
+    for line in text.split("\n"):
+        lw = 0.0
+        for ch in line:
+            o = ord(ch)
+            wide = (0x1100 <= o <= 0x11FF or 0x2E80 <= o <= 0xA4CF or 0xAC00 <= o <= 0xD7A3 or 0xF900 <= o <= 0xFAFF or 0xFF00 <= o <= 0xFF60)
+            lw += em * (0.92 if wide else 0.28 if ch in " .,:;'|!il()" else 0.62 if ch.isupper() else 0.55 if ch.isdigit() else 0.5)
+        w = max(w, lw)
+    if font is not None and font.b:
+        w *= 1.06
+    return w
+
+
 def _sheet_html(ws, theme: Dict[int, str], idx: int) -> Tuple[str, Dict]:
     from openpyxl.utils import get_column_letter
     max_r, max_c = ws.max_row or 0, ws.max_column or 0
@@ -215,7 +235,7 @@ def _sheet_html(ws, theme: Dict[int, str], idx: int) -> Tuple[str, Dict]:
                 lo = hi = column_index_from_string(key)
             except Exception:
                 continue
-        for c in range(lo, min(hi, max(max_c, lo) + 0) + 1):
+        for c in range(lo, min(hi, max(max_c, lo) + 64) + 1):   # 그림이 데이터 밖 열까지 걸칠 수 있어 조금 더
             if d.hidden:
                 hidden_cols.add(c)
             if d.width is not None and d.customWidth is not False:
@@ -233,12 +253,16 @@ def _sheet_html(ws, theme: Dict[int, str], idx: int) -> Tuple[str, Dict]:
         w, h = an[4], an[5]
         if w is None:   # 두 칸 고정: 끝 칸까지 크기를 잰다(아래에서 열 너비·행 높이로)
             w = h = None
-        imgs.append({"r": r + 1, "c": c + 1, "x": an[2], "y": an[3], "w": w, "h": h, "to": an[6:] if len(an) > 6 else None, "src": uri})
+        to = an[6:] if len(an) > 6 else None
+        imgs.append({"r": r + 1, "c": c + 1, "x": an[2], "y": an[3], "w": w, "h": h, "to": to, "src": uri})
         max_r = max(max_r, r + 1); max_c = max(max_c, c + 1)
+        if to:   # 끝 칸까지 표를 늘린다 — 안 그러면 그림이 표 밖으로 나가 다음 시트와 겹친다
+            max_r = max(max_r, to[0] + 1); max_c = max(max_c, to[1] + 1)
     # 끝의 빈 열 걷기(서식만 있는 열이 수천 개인 파일)
     def col_used(c):
         return any(ws.cell(r, c).value is not None for r in range(1, min(max_r, 2000) + 1))
-    while max_c > 1 and not col_used(max_c) and not any(i["c"] == max_c for i in imgs):
+    img_c = max([i["c"] if not i["to"] else i["to"][1] + 1 for i in imgs] or [0])
+    while max_c > 1 and max_c > img_c and not col_used(max_c):
         max_c -= 1
     truncated = False
     if max_r * max(max_c, 1) > MAX_CELLS:
@@ -255,7 +279,7 @@ def _sheet_html(ws, theme: Dict[int, str], idx: int) -> Tuple[str, Dict]:
     for im in imgs:
         if im["w"] is None and im["to"]:
             tr, tc, tx, ty = im["to"]
-            w = sum(colpx.get(c, 0) for c in range(im["c"], tc + 1)) - im["x"] + tx
+            w = sum(colpx.get(c, _col_px(default_w)) for c in range(im["c"], tc + 1)) - im["x"] + tx
             h = sum(row_px(r) for r in range(im["r"], tr + 1)) - im["y"] + ty
             im["w"], im["h"] = max(8, w), max(8, h)
     by_cell: Dict[Tuple[int, int], List[Dict]] = {}
@@ -342,25 +366,55 @@ def _sheet_html(ws, theme: Dict[int, str], idx: int) -> Tuple[str, Dict]:
                 css += ";text-align:right"
             cls = []
             sp_w = 0
+            sp_ml = 0
             if text:
                 if wrap:
                     cls.append("w")
                 else:
                     # 오른쪽 칸이 비어 있으면 엑셀처럼 넘쳐 보이게, 차 있으면 잘리지 않게 줄바꿈(읽기 좋게)
                     nxt = c + cs
-                    free = nxt <= max_c and (r, nxt) not in covered and ws.cell(r, nxt).value is None and not is_num
-                    cls.append("sp" if free and cs == 1 else "w")
-                    if free and cs == 1:   # 엑셀처럼 다음 '찬 칸' 앞까지만 넘친다(겹쳐 쓰지 않게)
-                        avail, k = colpx[c] - 6, nxt
-                        while k <= max_c and (r, k) not in covered and ws.cell(r, k).value is None and (r, k) not in span:
-                            avail += colpx[k]; k += 1
-                        sp_w = avail
+                    own = sum(colpx.get(k, 0) for k in range(c, c + cs)) - 6
+                    fits = _text_px(text, cell.font) <= own * 1.05   # 어림이라 조금 너그럽게
+                    h_al = (a.horizontal if a is not None else None) or "general"
+                    def empty(k):
+                        return 1 <= k <= max_c and (r, k) not in covered and (r, k) not in span and ws.cell(r, k).value is None
+                    def run(k, step):   # k부터 한쪽으로 이어지는 빈 칸 폭
+                        t = 0
+                        while empty(k):
+                            t += colpx[k]; k += step
+                        return t
+                    if fits:
+                        # 들어간다고 어림한 글 — 띄어쓰기 없는 짧은 글(IOC→PLC)·옆이 빈 글은 글꼴 차이로 몇 px 넘쳐도 자르지 않고, 옆이 차 있으면 정말 넘칠 때만 줄바꿈(겹쳐 쓰지 않게)
+                        cls.append("ft" if not any(ch.isspace() for ch in text) or empty(c + cs) and (h_al not in ("center", "centerContinuous") or empty(c - 1)) else "w")
+                    elif is_num:
+                        cls.append("w")
+                    elif h_al in ("general", "left", "fill"):
+                        right = run(c + cs, 1)
+                        if right:   # 엑셀처럼 다음 '찬 칸' 앞까지만 넘친다(겹쳐 쓰지 않게)
+                            cls.append("sp"); sp_w = own + right
+                        else:
+                            cls.append("w")
+                    elif h_al == "right":
+                        left = run(c - 1, -1)
+                        if left:    # 오른쪽 맞춤 글은 왼쪽 빈 칸으로 넘친다
+                            cls.append("sp"); sp_w = own + left; sp_ml = -left
+                        else:
+                            cls.append("w")
+                    elif h_al in ("center", "centerContinuous"):
+                        side = min(run(c - 1, -1), run(c + cs, 1))
+                        if side:    # 가운데 맞춤 글은 양쪽 빈 칸으로 고르게
+                            cls.append("sp"); sp_w = own + 2 * side; sp_ml = -side
+                        else:
+                            cls.append("w")
+                    else:
+                        cls.append("w")
             inner = html.escape(text).replace("\n", "<br>")
             pics = ""
             for im in by_cell.get((r, c), []):
                 pics += (f'<img class="pic" src="{im["src"]}" style="left:{im["x"]}px;top:{im["y"]}px;width:{im["w"]}px;height:{im["h"]}px" alt="">')
+            cls = [x for x in cls if x]
             klass = f' class="{" ".join(cls)}"' if cls else ""
-            div_style = f' style="width:{sp_w}px"' if "sp" in cls else ""
+            div_style = (f' style="width:{sp_w}px' + (f';margin-left:{sp_ml}px' if sp_ml else "") + '"') if "sp" in cls else ""
             row_cells.append(f'<td{attrs}{klass} style="{css}">{pics}<div{div_style}>{inner}</div></td>' if pics or inner
                              else f'<td{attrs} style="{css}"></td>')
         out.append(f'<tr style="height:{hpx}px">' + "".join(row_cells) + "</tr>")
@@ -381,7 +435,7 @@ table.xl{border-collapse:collapse;table-layout:fixed;background:#fff}
 table.xl td{border:1px solid #e3e3e3;padding:1px 3px;overflow:hidden;vertical-align:bottom;font-size:inherit;line-height:1.3;position:relative}
 table.xl td>div{overflow:hidden;white-space:pre;}
 table.xl td.w>div{white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
-table.xl td.sp{overflow:visible}
+table.xl td.sp,table.xl td.ft,table.xl td.ft>div{overflow:visible}
 table.xl td.sp>div{overflow:hidden;text-overflow:clip;position:relative;z-index:1}
 table.xl td:has(img.pic){overflow:visible}
 img.pic{position:absolute;z-index:2;max-width:none;box-shadow:0 1px 4px rgba(0,0,0,.18)}
