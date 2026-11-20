@@ -6824,8 +6824,9 @@ img{filter:var(--bk-img,none)}</style>`;
           + BOOK_THEMES.map(x => `<button class="bk-sw${x.id === t ? ' on' : ''}" data-bk="${x.id}" onclick="setBookTheme('${x.id}')" title="${x.name}" style="background:${x.bg};color:${x.fg}">가</button>`).join('');
       }
       if (rich && kind === 'html' && richCache.get(currentNoteDetail?.rel_path)?.claude_shell)
-        return h + `</div><div class="rich-warn">⚠ <b>claude.ai 화면을 저장한 파일이라 결과물이 빠져 있습니다.</b> Ctrl+S는 바깥 틀(제목 줄·공유 단추)만 저장하고, 결과물은 다른 주소에서 그려지는 상자라 들어가지 않아요.<br>
-          → Claude 대화에서 그 결과물을 열고 <b>⋯(또는 ⬇) → 내려받기</b>, 또는 <b>코드 보기 &lt;/&gt; → 복사</b>해 메모장에 붙여 <code>.html</code>로 저장한 뒤 그 파일을 넣어 주세요.</div>`;
+        return h + `</div><div class="rich-warn">⚙ <b>claude.ai에서 저장한 화면입니다.</b> 결과물은 열 때 스크립트가 불러와서, 스크립트를 막는 이 보기에서는 빈 틀만 보여요.
+          <div class="mt-2 flex gap-2 flex-wrap"><button class="rich-seg on" onclick="runHtml(currentNoteDetail.rel_path)">▶ 실행해서 보기</button><button class="rich-seg" onclick="runHtml(currentNoteDetail.rel_path, true)">🌍 브라우저로</button></div>
+          <div class="mt-1 text-[0.72rem] opacity-70">인터넷이 있어야 보이고(claude.ai에서 불러옴), 글이 거의 없어 검색·AI 답에는 쓰이지 않습니다.</div></div>`;
       if (rich && kind === 'html' && richCache.get(currentNoteDetail?.rel_path)?.has_script)
         h += `<span class="rich-gap"></span><button class="rich-seg on" onclick="runHtml(currentNoteDetail.rel_path)" title="스크립트까지 실제로 돌려 새 창에서 봅니다(앱과 떨어진 창 — 노트·키에 닿지 못함)">▶ 실행해서 보기</button>`
           + `<button class="rich-seg" onclick="runHtml(currentNoteDetail.rel_path, true)" title="기본 브라우저로 엽니다">🌍 브라우저로</button>`
