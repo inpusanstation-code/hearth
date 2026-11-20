@@ -624,6 +624,7 @@
   `doc_render.render` kind `slides`(문서 전체 HTML) · `RICH_EXTS`에 .pptx · 화면 `RICH_EXT`·`richKindOf` → 'slides', [🖼 슬라이드 모양 | 📝 뽑은 글] — **원본이 기본**(`hearth_view_slides`, 처음엔 rich). 휴대폰 PC 연결 모드도 같은 API(`richKind` '.pptx': 'slides').
   옆 흰 세로 막대(사용자 지적): 상자(iframe) 자체의 스크롤 막대였다 — 슬라이드는 폭에 따라 커지는데(cqw·aspect-ratio) 높이는 켤 때·창 크기 바뀔 때만 맞춰, 칸 폭이 바뀌면(탐색기·정보 칸 여닫기) 넘쳤다.
   → `fitRichFrame`이 상자 안 세로 굴림을 끄고(바깥 칸이 굴림 — 재는 동안 막대가 폭을 줄이지도 않게), 상자 폭이 바뀌면 `ResizeObserver`로 다시 맞춤(모든 서식 보기).
+  바탕(사용자: "원본 보기인데 다크 모드 효과가 불필요"): 슬라이드 사이 바탕을 앱 테마와 상관없이 어두운 회색(#2a2a2e)으로 칠했다 → 밝은 회색(#e9e9ec)·옅은 그림자, 슬라이드 안 색은 덱 그대로. `RENDER_VERSION` 3(그림 캐시 버림). 휴대폰은 이미 슬라이드를 문서 어둡게(뒤집기)에서 뺐다.
   시험: python-pptx로 만든 덱(제목·부제목·글머리 단계·굵게·도형·그림·표·묶음)·pptxgenjs 덱(마스터 배경·띠·바닥글·쪽 번호·어두운 배경·차트·표), 화면에서 열면 슬라이드 모양이 기본. **실제 PowerPoint로 만든 복잡한 덱은 아직.**
 - **표 문서 보기**(xlsx·xlsm·xls·csv·tsv의 읽기 모드): `sheet_view.py` + `/api/notes/sheet?path&sheet&offset&limit`(300행씩) → 엑셀처럼
   시트 탭·열 글자(A, B…)·행 번호, 열 글자 줄·첫 행(머리, 끌 수 있음 `hearth_sheet_header`)·행 번호는 굴려도 붙어 있다(`#notePreviewBody.sheet-mode`의 `.sheet-scroll` 안에서 굴림 —

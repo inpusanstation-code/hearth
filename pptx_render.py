@@ -540,11 +540,11 @@ def _text_styles(master: Optional[ET.Element], c_theme, sw: int) -> Dict:
 
 
 CSS = """<style>
-html,body{margin:0;background:#2a2a2e;font-family:"Pretendard Variable",-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+html,body{margin:0;background:#e9e9ec;color-scheme:light;font-family:"Pretendard Variable",-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif}
 .deck{padding:14px;display:flex;flex-direction:column;gap:16px;align-items:center}
 .sw{width:100%;max-width:1280px}
-.no{color:#aaa;font-size:12px;margin:0 0 4px 2px}
-.slide{position:relative;width:100%;overflow:hidden;container-type:inline-size;background:#fff;color:#000;box-shadow:0 2px 14px rgba(0,0,0,.45);border-radius:3px}
+.no{color:#666;font-size:12px;margin:0 0 4px 2px}
+.slide{position:relative;width:100%;overflow:hidden;container-type:inline-size;background:#fff;color:#000;box-shadow:0 1px 6px rgba(0,0,0,.18);border-radius:3px}
 .sh{position:absolute;box-sizing:border-box;display:flex;overflow:hidden}
 img.sh{display:block}
 .ln{position:absolute;box-sizing:border-box}
