@@ -622,6 +622,8 @@
   레이아웃·마스터의 장식 도형(자리 표시자 빼고, `showMasterSp`)·테마 색(schemeClr + lumMod/lumOff/tint/shade)·자리 표시자 위치·글 모양 상속(레이아웃 → 마스터 `txStyles`, lstStyle의 algn·buNone).
   차트는 그림 대신 "📊 제목 · 종류" + 계열·값 표(`_chart`), SmartArt는 글만, 숨긴 슬라이드는 "숨김" 표시. 예전 .ppt(바이너리)는 그리지 못한다(뽑은 글만).
   `doc_render.render` kind `slides`(문서 전체 HTML) · `RICH_EXTS`에 .pptx · 화면 `RICH_EXT`·`richKindOf` → 'slides', [🖼 슬라이드 모양 | 📝 뽑은 글] — **원본이 기본**(`hearth_view_slides`, 처음엔 rich). 휴대폰 PC 연결 모드도 같은 API(`richKind` '.pptx': 'slides').
+  옆 흰 세로 막대(사용자 지적): 상자(iframe) 자체의 스크롤 막대였다 — 슬라이드는 폭에 따라 커지는데(cqw·aspect-ratio) 높이는 켤 때·창 크기 바뀔 때만 맞춰, 칸 폭이 바뀌면(탐색기·정보 칸 여닫기) 넘쳤다.
+  → `fitRichFrame`이 상자 안 세로 굴림을 끄고(바깥 칸이 굴림 — 재는 동안 막대가 폭을 줄이지도 않게), 상자 폭이 바뀌면 `ResizeObserver`로 다시 맞춤(모든 서식 보기).
   시험: python-pptx로 만든 덱(제목·부제목·글머리 단계·굵게·도형·그림·표·묶음)·pptxgenjs 덱(마스터 배경·띠·바닥글·쪽 번호·어두운 배경·차트·표), 화면에서 열면 슬라이드 모양이 기본. **실제 PowerPoint로 만든 복잡한 덱은 아직.**
 - **표 문서 보기**(xlsx·xlsm·xls·csv·tsv의 읽기 모드): `sheet_view.py` + `/api/notes/sheet?path&sheet&offset&limit`(300행씩) → 엑셀처럼
   시트 탭·열 글자(A, B…)·행 번호, 열 글자 줄·첫 행(머리, 끌 수 있음 `hearth_sheet_header`)·행 번호는 굴려도 붙어 있다(`#notePreviewBody.sheet-mode`의 `.sheet-scroll` 안에서 굴림 —
