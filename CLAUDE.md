@@ -223,7 +223,7 @@
   앱용 코드는 `window.AndroidApp`이 있을 때만 돈다(앱 저장소·`pcPaired`·`reconnect`·`hearthBack`·`hearthUpdate`·📲 앱 업데이트 카드).
 - **⬇ claude.ai 결과물을 휴대폰에 저장**(2026-11-20, 앱 v1.23): 앱 안 창이 결과물 상자(`<uuid>.frame.claudeusercontent.com/_f/…?__frame_v=…` — 로그인 없이 받힘)를 받아
   claude.ai 실행 틀(`<!-- frame-runtime -->…`)을 빼고 CDN 스크립트·CSS를 넣어 `받은 문서/<제목>.html`로(자세한 건 hearth-mobile CLAUDE.md, `ClaudeSave.kt`). 이 저장소엔 같은 `ui/mobile.html`만 맞춤(휴대폰 모드 기능이라 PC 쪽 API 변경 없음).
-  데스크톱도 같은 방식(pywebview 창에서 상자 주소를 알아내 받기)으로 만들 수 있다 — 아직 안 함.
+  데스크톱도 같은 방식 → 아래 '⬇ claude.ai 결과물을 볼트에'.
 - 휴대폰 화면이 새 API를 쓰면 `mobile_link.ALLOWED`에도 넣는다(아니면 휴대폰에서 403).
 - **📲 휴대폰 폴더 → PC**(2026-11-13, 사용자: "폰에서는 PC 걸 볼 수 있는데 PC에서는 폰 걸 못 본다" — 휴대폰 모드 폴더의 문서는 휴대폰에만 있었다): 휴대폰 앱 v1.14(`PhoneSync.kt`)가 보낸다.
   `GET|PUT|DELETE /api/mobile/phone-files?path=`(+`&mtime=` 휴대폰 수정 시각을 그대로 `os.utime`) · `POST /api/mobile/phone-files/done`(색인 `request_sync`) — 기기 토큰만(`_phone_root`: 그 기기 이름 폴더 `볼트/휴대폰 문서/<기기 이름>/`),
@@ -255,6 +255,15 @@
   **claude.ai 링크는 받지 않는다**(서버는 400 + 안내 — 화면은 보내기 전에 걸러 `urlClaudeChoices`: [▶ Hearth 창에서 보기](`POST /api/open-link` — claude.ai·claude.com https만, `webview.create_window(url)` 따로 창, 창이 없으면 기본 브라우저; 노트 속 claude.ai 링크 클릭도 가로채 같은 창 `openClaudeLink`) · 이름 칸 + [🔖 링크를 노트로 남기기](`POST /api/notes` → `받은 문서/<이름>.md`, 머리말 source·#claude링크 + 열기 링크, 휴대폰 `claudeLinkSheet`와 같은 꼴)): `/chat/`은 로그인 뒤, `/public/artifacts/`도 빈 SPA 틀(Cloudflare)이고 내용은 Claude 내부 API로 그려진다 → 결과물을 내려받아 [📤 가져오기].
   시험: 로컬 사이트 HTML(상대 CSS 색이 서식 보기에 적용·실행 단추)·PDF·claude.ai 거절·ftp 거절.
   **휴대폰도**(2026-11-20, 문서 탭 [🔗 링크] · v1.21부터 다른 앱에서 공유 → Hearth): PC 연결 모드는 이 API(`mobile_link.ALLOWED`에 넣음 — 기기 토큰은 문지기가 확인), 휴대폰 모드는 앱 v1.20 `UrlImport.kt`. HTML 머리 주석에 시각을 넣지 않는다(다시 가져와도 같은 파일).
+- **⬇ claude.ai 결과물을 볼트에**(2026-11-20, 사용자: "데스크톱도 같은 방식으로" — 휴대폰 v1.23과 같은 규칙, `claude_save.py`): 결과물은 상자 `<uuid>.frame.claudeusercontent.com/_f/<판>/?__frame_v=…`에 그려지고
+  그 문서 = 실행 틀(`<!-- frame-runtime -->…`) + 결과물 HTML, 주소는 로그인 없이 받힌다. pywebview는 요청을 가로챌 수 없어서 **링크 창(claude.ai 화면)에서 `iframe#frame-content`의 src를 `evaluate_js`(`PROBE_JS`)로 읽는다**(상자 안은 다른 출처라 못 읽어도 src는 읽힘).
+  `/api/open-link {url, save}` → 창 + `_claude_watch`(0.5초마다 약 5분: 주소를 찾으면 왼쪽 아래 [⬇ Hearth에 저장] 단추를 끼움 `_CLAUDE_BTN_JS` — style은 CSSOM으로(CSP), 다시 그려져 사라지면 다시; save면 한 번 눌러 줌)
+  → 단추 = 창의 `js_api` `_ClaudeLinkApi.save()`(인자 없음 — 주소는 서버가 창에서 다시 읽음) → `claude_save.save_to_vault`: 실행 틀 빼기 · CDN `<script src>`(모듈 빼고)·`<link stylesheet>` 글 안에 넣기(Google 글꼴만 링크) ·
+  HTML이 상대 경로로 가리키는 파일(여러 파일 결과물)은 같은 상자 폴더에서 받아 `받은 문서/<제목>/index.html`과 함께(상자 폴더 밖·`_`로 시작하는 경로 뺌), 아니면 `받은 문서/<제목>.html`(같은 내용이면 다시 안 씀, 다르면 "(2)") · 머리 주석에 원래 링크
+  → 본 창 `hearthClaudeSaved({id,path,name,title})`(목록 새로 받고 그 문서 열기 → ▶ 실행해서 보기). **창 상태는 `_CLAUDE_LINKS` 표에** — pywebview는 JS가 부른 이름을 밑줄 이름까지 getattr로 따라가므로 api 객체에 창을 붙이면 claude.ai 화면이 그 창 기능을 부를 수 있다.
+  화면: 링크 창 claude.ai 선택지(`urlClaudeChoices`)에 결과물 링크면 [⬇ 볼트에 저장하고 보기](`openClaudeLink(url, true)`). 창이 없으면(서버만) save는 400.
+  시험: 실제 claude.ai 결과물 화면(Playwright)에서 PROBE → 단추 끼우기 → 누르기 → ✅ + 볼트에 파일, 저장본은 three.js를 넣어 인터넷을 막고 3D까지(휴대폰 판과 같은 결과), 여러 파일 흉내(CSS·JS·그림 + `../` 거름), 서버 `save()` → 본 창 알림, 화면 버튼 → `{url, save:true}`.
+  **실제 Windows WebView2 창(js_api가 claude.ai 화면에 붙는지·evaluate_js·단추)은 아직.**
 - **claude.ai 화면을 Ctrl+S로 저장한 HTML**(2026-11-20, 사용자: 공개 결과물 링크를 Ctrl+S → Hearth에선 빈 틀, **브라우저에선 잘 됨**): 결과물은 열 때 claude.ai 스크립트가 불러오므로
   스크립트를 막는 서식 보기에선 빈 틀. `doc_render`가 `claude_shell`(claudeusercontent·assets-proxy.anthropic·"사용자가 생성한 것으로 검증되지 않았습니다")을 알려 주면
   보기 줄 아래 주황 안내 `.rich-warn` + 큰 [▶ 실행해서 보기]·[🌍 브라우저로](인터넷이 필요할 수 있음 — 오프라인으로 되는지는 확인 못 함, 글이 거의 없어 검색에는 안 쓰임). (처음엔 '결과물이 빠졌다'고 잘못 안내했다.)
