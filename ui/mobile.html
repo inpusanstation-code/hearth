@@ -1522,7 +1522,7 @@ async function openDoc(path, back) {
     $('docTitle').textContent = d.title || d.file_name;
     const isPdf = d.ext === '.pdf';
     const richKind = LOCAL && d.uri ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.hwp': 'hwp', '.hwpx': 'hwp', '.epub': 'ebook', '.mobi': 'ebook', '.azw': 'ebook', '.azw3': 'ebook', '.fb2': 'ebook', '.xlsx': 'sheet', '.xlsm': 'sheet', '.pptx': 'slides', '.ppsx': 'slides' })[d.ext]
-      : !LOCAL ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.hwp': 'hwp', '.hwpx': 'hwp', '.epub': 'ebook', '.fb2': 'ebook', '.xlsx': 'sheet', '.xlsm': 'sheet' })[d.ext] || '' : '';   // PC 연결 모드: PC가 그려 준다(/api/notes/rendered)
+      : !LOCAL ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.hwp': 'hwp', '.hwpx': 'hwp', '.epub': 'ebook', '.fb2': 'ebook', '.xlsx': 'sheet', '.xlsm': 'sheet', '.pptx': 'slides' })[d.ext] || '' : '';   // PC 연결 모드: PC가 그려 준다(/api/notes/rendered)
     const isHtml = !!richKind;
     const content = d.content || '';
     const big = content.length > 400000;
@@ -1541,7 +1541,7 @@ async function openDoc(path, back) {
         ${LOCAL && d.uri ? `<button class="btn" data-u="${esc(d.uri)}" data-m="${isPdf ? 'application/pdf' : ''}" onclick="APP.openFile(this.dataset.u, this.dataset.m)">${isPdf ? '다른 앱으로' : '📄 원본 열기'}</button>` : ''}
         ${(d.backlinks || []).length ? `<button class="btn" onclick="document.getElementById('bl').scrollIntoView({behavior:'smooth'})">🔗 역링크 ${d.backlinks.length}</button>` : ''}
       </div>
-      ${isHtml ? `<div class="filters" style="margin-bottom:8px"><button class="seg on" id="hvHtml" onclick="htmlMode(true)">${richKind === 'docx' || richKind === 'hwp' ? '📄 문서 모양' : richKind === 'sheet' ? '📊 엑셀 모양' : richKind === 'slides' ? '📽 슬라이드' : richKind === 'ebook' ? '📖 책 모양' : '🌐 HTML로 보기'}</button><button class="seg" id="hvText" onclick="htmlMode(false)">📝 글만</button><button class="seg hidden" id="hzVal" onclick="setHtmlZoom(1)" title="두 손가락으로 늘리고 줄인 크기 — 누르면 100%로">100%</button>
+      ${isHtml ? `<div class="filters" style="margin-bottom:8px"><button class="seg on" id="hvHtml" onclick="htmlMode(true)">${richKind === 'docx' || richKind === 'hwp' ? '📄 문서 모양' : richKind === 'sheet' ? '📊 엑셀 모양' : richKind === 'slides' ? '🖼 슬라이드 모양' : richKind === 'ebook' ? '📖 책 모양' : '🌐 HTML로 보기'}</button><button class="seg" id="hvText" onclick="htmlMode(false)">📝 글만</button><button class="seg hidden" id="hzVal" onclick="setHtmlZoom(1)" title="두 손가락으로 늘리고 줄인 크기 — 누르면 100%로">100%</button>
           ${richKind === 'ebook' ? `<span style="width:8px;flex:none"></span><button class="seg" data-bfs onclick="bookFont(-1)" aria-label="글자 작게">가−</button><span class="seg" data-bfs id="bfsVal" style="pointer-events:none">${bookFs()}</span><button class="seg" data-bfs onclick="bookFont(1)" aria-label="글자 크게">가+</button>` : ''}
           ${richKind === 'html' ? `<span style="width:8px;flex:none"></span><button class="seg" data-fit="fit" onclick="setHtmlFit('fit')">↔ 맞춤</button><button class="seg" data-fit="read" onclick="setHtmlFit('read')">📖 읽기</button><button class="seg" data-fit="orig" onclick="setHtmlFit('orig')">원래 크기</button>` : ''}</div>
         ${richKind === 'ebook' ? `<div class="filters bk-themes" data-bfs style="margin:-2px 0 8px">${BOOK_THEMES.map(t => `<button class="bk-sw" data-bk-theme="${t.id}" onclick="setBookTheme('${t.id}')" title="${esc(t.name)}" style="background:${t.bg};color:${t.fg}"><b>가</b><span>${esc(t.name)}</span></button>`).join('')}</div>` : ''}
@@ -1738,7 +1738,7 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
     if (!LOCAL) {   // PC 연결 모드: PC가 서식을 그려 준다(데스크톱 서식 보기와 같은 것)
       const j = await api('/api/notes/rendered?path=' + encodeURIComponent(relPath));
       if (kind === 'html' && (j.claude_shell || j.has_script)) showRunBar('', relPath, !!j.claude_shell);   // PC 문서는 여기서 못 돌린다 — 안내만
-      html = kind === 'sheet' ? j.html   // 엑셀은 PC가 문서 전체(서식 포함)를 준다
+      html = kind === 'sheet' || kind === 'slides' ? j.html   // 엑셀·슬라이드(PPTX)는 PC가 문서 전체(서식 포함)를 준다
         : kind === 'docx' || kind === 'hwp' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${j.html}</body></html>`
         : kind === 'ebook' ? `<!doctype html><html><head><meta charset="utf-8">${BOOK_CSS}</head><body><div class="bk-title">${esc(j.title || '')}</div>${j.author ? `<div class="bk-author">${esc(j.author)}</div>` : ''}${j.html}</body></html>`
         : '<!doctype html><html><head><meta charset="utf-8"></head><body>' + j.html + '</body></html>';

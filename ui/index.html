@@ -6886,9 +6886,9 @@
     // 휴대폰 앱에서 먼저 만든 것을 데스크톱에도(2026-11-13, 사용자: "모바일에만 있는 기능 데스크톱에도, 연동되게") —
     // 서식 보기 · 고른 글 상자(설명·요약·번역·뜻·묻기·웹·찾기·북마크·주석) · 🔖 북마크·💬 주석(/api/marks — 휴대폰 PC 연결 모드와 같은 데이터) · 🎧 녹음 파일로 노트
     // ==================================================================================================
-    const RICH_EXT = /\.(docx|hwpx?|epub|fb2|html?)$/i;
+    const RICH_EXT = /\.(docx|hwpx?|pptx|epub|fb2|html?)$/i;   // pptx: 슬라이드 모양(서버 pptx_render) — 원본 보기가 기본
     const isRichDoc = (d) => !!d && RICH_EXT.test(d.rel_path || d.file_name || '') && !d.language;
-    const richKindOf = (d) => /\.(epub|fb2)$/i.test(d?.rel_path || '') ? 'ebook' : /\.(docx|hwpx?)$/i.test(d?.rel_path || '') ? 'docx' : 'html';   // 한글도 '문서 모양'(서버 hwp_render)
+    const richKindOf = (d) => /\.(epub|fb2)$/i.test(d?.rel_path || '') ? 'ebook' : /\.pptx$/i.test(d?.rel_path || '') ? 'slides' : /\.(docx|hwpx?)$/i.test(d?.rel_path || '') ? 'docx' : 'html';   // 한글도 '문서 모양'(서버 hwp_render)
     const lsGet = (k, d = '') => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
     const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
     const richPref = (kind) => lsGet('hearth_view_' + kind, 'rich');
@@ -6913,7 +6913,7 @@ img{filter:var(--bk-img,none)}</style>`;
     const richFrame = () => document.getElementById('richFrame');
     function richBarHtml(kind, rich) {
       const seg = (on, label, fn, tip = '') => `<button class="rich-seg${on ? ' on' : ''}" onclick="${fn}" title="${tip}">${label}</button>`;
-      const name = kind === 'docx' ? '📄 문서 모양' : kind === 'ebook' ? '📖 책 모양' : '🌐 HTML 모양';
+      const name = kind === 'docx' ? '📄 문서 모양' : kind === 'slides' ? '🖼 슬라이드 모양' : kind === 'ebook' ? '📖 책 모양' : '🌐 HTML 모양';
       let h = `<div class="rich-bar">${seg(rich, name, `setRichView('${kind}','rich')`, '원본의 제목·표·그림 모양 그대로')}${seg(!rich, '📝 뽑은 글', `setRichView('${kind}','text')`, '색인·찾기에 쓰는 글(링크·태그 걸기)')}`;
       if (rich && kind === 'ebook') {
         const t = lsGet('hearth_book_theme', 'white');
@@ -6969,9 +6969,9 @@ img{filter:var(--bk-img,none)}</style>`;
         const wrap = pv.querySelector('.rich-wrap'); if (!wrap) return;
         if (r.error) { wrap.innerHTML = `<div class="text-xs text-rose-300 py-4">⚠ ${escapeHtml(r.error)} — [📝 뽑은 글]로 보세요.</div>`; return; }
         pv.querySelector('.rich-bar').outerHTML = richBarHtml(kind, true);
-        const head = kind === 'ebook' ? BOOK_CSS + (r.title ? '' : '') : kind === 'docx' ? DOC_CSS : (r.base ? `<base href="${escapeHtml(/^https?:/i.test(r.base) ? r.base : location.origin + r.base)}">` : '') + '<style>html{-webkit-text-size-adjust:100%}</style>';
+        const head = kind === 'slides' ? '' : kind === 'ebook' ? BOOK_CSS + (r.title ? '' : '') : kind === 'docx' ? DOC_CSS : (r.base ? `<base href="${escapeHtml(/^https?:/i.test(r.base) ? r.base : location.origin + r.base)}">` : '') + '<style>html{-webkit-text-size-adjust:100%}</style>';
         const body = kind === 'ebook' ? `<div class="bk-title">${escapeHtml(r.title || d.title || '')}</div>${r.author ? `<div class="bk-author">${escapeHtml(r.author)}</div>` : ''}${r.html}` : r.html;
-        const html = kind === 'html' ? (/<head[^>]*>/i.test(r.html) ? r.html.replace(/<head[^>]*>/i, m => m + head) : head + r.html)
+        const html = kind === 'slides' ? r.html : kind === 'html' ? (/<head[^>]*>/i.test(r.html) ? r.html.replace(/<head[^>]*>/i, m => m + head) : head + r.html)
           : `<!doctype html><html><head><meta charset="utf-8">${head}</head><body>${body}</body></html>`;
         wrap.innerHTML = `<iframe id="richFrame" data-kind="${kind}" sandbox="allow-same-origin" referrerpolicy="no-referrer" title="문서 모양"></iframe>`;
         const fr = richFrame();
