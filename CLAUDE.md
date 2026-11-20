@@ -280,6 +280,17 @@
 - 없앤 중복: 도구 줄의 '이 문서로 질문'·'보기 좋게 정리'·'AI 분석·정리' 단추, 메타 줄 오른쪽 6개(문서에 묻기·확인 문제·핵심요약·학습노트화·표·데이터분석·정리본 .md 저장) — 모두 AI 메뉴로,
   읽기 칸 머리 `#readSwitch`와 정리 칸 머리의 [📄 추출 원문 | ✨ AI 정리본] 두 벌 — 보기 단추로(정리 칸의 상태·멈춤·이어서·💾 정리본 저장은 그대로). 메타 줄은 형식·출처·태그·링크·칩·최근 수정만.
 
+## 🪟 Windows '연결 프로그램'에 Hearth (2026-11-20, 사용자: "윈도우 연결된 프로그램 목록에 뜨도록")
+- `Hearth.exe`(폴더 맨 위, 46KB, 저장소에 올림): `launcher/hearth_launcher.c` + `launcher/hearth.rc`(아이콘 hearth.ico·이름 "Hearth" 판 정보 — 목록에 Python이 아니라 Hearth로 뜨게).
+  같은 폴더 `.venv\Scripts\pythonw.exe start.py <인자>`를 켠다, .venv가 없으면 run.bat(새 콘솔). 다시 만들기(리눅스 MinGW):
+  `x86_64-w64-mingw32-windres launcher/hearth.rc -O coff -o hearth_res.o && x86_64-w64-mingw32-gcc -municode -mwindows -Os -s launcher/hearth_launcher.c hearth_res.o -o Hearth.exe`.
+- `win_assoc.py`: 켤 때마다 뒤에서 HKCU에 등록(관리자 권한 없음, 바뀐 게 있을 때만 쓰고 `SHChangeNotify`) — ProgID `Hearth.Document`(열기 = `"Hearth.exe" "%1"`), `Applications\Hearth.exe`(FriendlyAppName·SupportedTypes),
+  `EXTS`(pdf·hwp·hwpx·docx·doc·xlsx·xls·csv·tsv·pptx·md·txt·epub·fb2·mobi·html·rtf) `.확장자\OpenWithProgids`. **기본 앱은 바꾸지 않는다** — 사용자가 '항상 이 앱으로'를 고를 때만.
+- `start.py`: 남은 인자 중 있는 파일 = 열 파일. Hearth가 이미 켜져 있으면 `/api/open-external`로 넘기고 창을 더 띄우지 않는다, 아니면 켜고 서버가 준비되면 넘긴다(`server.WINDOW = window`).
+- `POST /api/open-external {path}`(이 PC만 — loopback·휴대폰 포트 아님, ALLOWED에 없음): 볼트·자료 소스 안이면 그 경로, 밖이면 기본 볼트 `받은 문서/`에 복사(같은 파일이면 다시 쓰지 않음, 이름이 겹치면 "이름 (2)") + 색인.
+  창을 앞으로(restore·show·잠깐 on_top) + `evaluate_js(hearthOpenExternal)`, 30초 동안 `/api/status`의 `open_request`로도(막 뜬 창) → 화면 `hearthOpenExternal`(id로 한 번만) → `openNoteByTitleOrPath`.
+- 시험(리눅스): 엔드포인트(복사·같은 파일 다시·볼트 안·없는 파일 404·형식 400·다른 기기 401), 화면이 상태 확인으로 받은 문서를 엶. **실제 Windows 레지스트리·탐색기 목록·Hearth.exe 실행은 아직.**
+
 ## 대화 세션 (2026-10-27)
 - `chat_store.py`: `data/chats/<id>.json` 하나가 대화 하나. localStorage에 두지 않는다(포트가 바뀌면 브라우저 저장소가 바뀐다).
 - `/api/chat/stream`에 `chat_id`를 주면 서버가 끝날 때(멈춤·끊김 포함) 질문·답·출처를 저장하고, 이어 묻기 history도 저장된 대화에서 다시 조립한다.

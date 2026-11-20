@@ -188,6 +188,19 @@ def existing_hearth(host: str, port: int) -> bool:
         return False
 
 
+def post_open_external(url: str, path: str) -> bool:
+    """켜진 Hearth에 '이 파일을 열어라'(/api/open-external — 이 PC에서만 받는다)"""
+    try:
+        body = json.dumps({"path": str(Path(path).resolve())}).encode("utf-8")
+        req = urllib.request.Request(f"{url.rstrip('/')}/api/open-external", data=body, method="POST",
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status == 200
+    except Exception as e:
+        print(f"[WARN] Could not open {path} in Hearth: {e}")
+        return False
+
+
 LOADING_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
 body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#1e1e1e;color:#dadada;
 font-family:'Segoe UI','Malgun Gothic',sans-serif}
@@ -232,7 +245,9 @@ def main():
     )
     parser.add_argument("--host", default="127.0.0.1", help="바인딩 호스트 (서버 모드 시 0.0.0.0 권장)")
     parser.add_argument("--port", type=int, default=8765, help="서버 포트 번호")
-    args, _ = parser.parse_known_args()
+    args, rest = parser.parse_known_args()
+    # Windows '연결 프로그램 → Hearth'(Hearth.exe "파일")로 왔으면 그 파일을 연다
+    open_file = next((a for a in rest if not a.startswith("-") and Path(a).is_file()), None)
 
     ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     print(f"[{ts}] [INFO] Starting Hearth (app log: {APP_LOG_FILE}, error log: {ERROR_LOG_FILE})")
@@ -267,6 +282,14 @@ def main():
     require_webview2(APP_NAME)
 
     reuse = existing_hearth(args.host, args.port)
+    if reuse and open_file:
+        # 이미 켜져 있으면 창을 하나 더 띄우지 않고, 켜진 Hearth가 그 파일을 열고 앞으로 나온다
+        if post_open_external(f"http://127.0.0.1:{args.port}", open_file):
+            print(f"[INFO] Sent {open_file} to the running Hearth.")
+            return
+    if sys.platform == "win32":
+        import win_assoc   # 연결 프로그램 목록에 Hearth(HKCU, 관리자 권한 없이 — 켤 때마다 경로를 맞춤)
+        win_assoc.register_in_background(Path(__file__).resolve().parent)
     if reuse:
         actual_port = args.port
         print(f"[INFO] Hearth is already running on port {actual_port}. Opening a window to it instead of starting another copy.")
@@ -283,7 +306,12 @@ def main():
         print(f"[INFO] Waiting for local RAG server at {target_url} ...")
         if wait_for_server(target_url, timeout=120):
             print("[INFO] Server is ready! Loading the app screen...")
+            if not reuse:
+                import server as _srv
+                _srv.WINDOW = window
             window.load_url(target_url)
+            if open_file:
+                post_open_external(target_url, open_file)
         else:
             msg = SERVER_ERROR["text"] or "서버가 2분 안에 준비되지 않았습니다."
             print(f"[ERROR] Server not ready: {msg}")

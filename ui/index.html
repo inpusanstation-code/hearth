@@ -8082,10 +8082,24 @@ img{filter:var(--bk-img,none)}</style>`;
         const nc = data.sync?.note_count;
         if ((wasWorking && !working) || (lastNoteCount !== null && nc !== lastNoteCount)) refreshStatusAndNotes(false);
         lastNoteCount = nc;
+        if (data.open_request) hearthOpenExternal(data.open_request);
       } catch (_) {}
       wasWorking = working;
       setTimeout(pollStatus, working ? 1500 : 5000);
     }
+    // Windows 탐색기 '연결 프로그램 → Hearth'로 연 파일(서버 /api/open-external → evaluate_js 또는 상태 확인) — 같은 요청은 한 번만
+    function hearthOpenExternal(r) {
+      if (!r || !r.path) return;
+      let seen = '';
+      try { seen = sessionStorage.getItem('hearth_open_ext') || ''; } catch (_) {}
+      if (seen === r.id) return;
+      try { sessionStorage.setItem('hearth_open_ext', r.id); } catch (_) {}
+      if (r.copied && typeof showToast === "function") showToast(`📥 볼트 밖 파일이라 '받은 문서' 폴더에 복사해 열었습니다 — ${r.name}`);
+      const go = () => openNoteByTitleOrPath(r.path, true, true);
+      // 막 복사한 파일은 목록(10초 기억)에 아직 없을 수 있다 → 목록을 새로 받고 연다
+      if (r.copied && typeof refreshStatusAndNotes === "function") Promise.resolve(refreshStatusAndNotes(false)).finally(go); else go();
+    }
+    window.hearthOpenExternal = hearthOpenExternal;
     window.pollStatus = pollStatus;   // 동기화 버튼·설정 저장(바깥 함수)에서도 바로 다시 확인하게
     setTimeout(pollStatus, 1500);
   </script>

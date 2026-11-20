@@ -579,6 +579,8 @@ def get_status():
         "keys": keystore.status(),
         "keyring": keystore.available(),
         "default_system_prompt": prompts.DEFAULT_RAG_SYSTEM,
+        # 연결 프로그램으로 연 파일(30초 안) — 창이 막 뜬 때는 evaluate_js보다 화면이 늦게 준비되므로 여기서도 넘긴다
+        "open_request": OPEN_REQUEST if OPEN_REQUEST and datetime.now().timestamp() - OPEN_REQUEST.get("ts", 0) < 30 else None,
     }
 
 
@@ -664,6 +666,88 @@ def note_sheet(path: str = Query(...), sheet: int = Query(0, ge=0), offset: int 
 class RevealRequest(BaseModel):
     path: str
     folder: bool = False   # 폴더 줄에서: 그 폴더 자체를 연다
+
+
+# ---------- Windows '연결 프로그램'으로 연 파일 (win_assoc.py · Hearth.exe) ----------
+WINDOW = None          # start.py가 창을 만든 뒤 넣는다(앞으로 가져오기·화면에 바로 알리기)
+OPEN_REQUEST: Dict[str, Any] = {}
+RECEIVED_DIR = "받은 문서"
+
+
+class OpenExternalRequest(BaseModel):
+    path: str
+
+
+def _external_rel(src: Path, settings: AppSettings):
+    """볼트·자료 소스 안의 파일이면 그 앱 경로, 밖이면 기본 볼트 '받은 문서/'에 복사한 경로(같은 파일이면 다시 쓰지 않음)"""
+    import shutil
+    vault = get_active_local_vault_dir(settings)
+    sync_manager.refresh_sources(settings)
+    try:
+        return sync_manager._rel_of(src, vault), False
+    except ValueError:
+        pass
+    dest_dir = vault / RECEIVED_DIR
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / src.name
+    n = 2
+    while dest.exists():
+        try:
+            same = dest.stat().st_size == src.stat().st_size and dest.read_bytes() == src.read_bytes()
+        except OSError:
+            same = False
+        if same:
+            break
+        dest = dest_dir / f"{src.stem} ({n}){src.suffix}"
+        n += 1
+    if not dest.exists():
+        shutil.copy2(src, dest)
+        sync_manager._notes_cache = None
+        request_sync()
+    return dest.relative_to(vault).as_posix(), True
+
+
+def _focus_window(req: Dict[str, Any]) -> None:
+    w = WINDOW
+    if w is None:
+        return
+    try:
+        w.restore()
+    except Exception:
+        pass
+    try:
+        w.show()
+        w.on_top = True      # Windows는 다른 프로그램이 앞에 있으면 창을 앞으로 못 가져오게 한다 → 잠깐 맨 위로
+        threading.Timer(0.4, lambda: setattr(w, "on_top", False)).start()
+    except Exception:
+        pass
+    try:
+        w.evaluate_js(f"window.hearthOpenExternal && window.hearthOpenExternal({json.dumps(req, ensure_ascii=False)})")
+    except Exception:
+        pass
+
+
+@app.post("/api/open-external")
+def open_external(request: Request, req: OpenExternalRequest):
+    """Windows 탐색기에서 '연결 프로그램 → Hearth'로 연 파일. 이 PC의 Hearth.exe만(휴대폰 ALLOWED에 없음 + loopback만)"""
+    client = request.client.host if request.client else ""
+    if mobile_link.needs_token(request.scope) or not mobile_link._is_loopback(client):
+        raise HTTPException(403, "이 PC에서만")
+    src = Path(req.path.strip().strip('"')).expanduser()
+    if not src.is_file():
+        raise HTTPException(404, f"파일을 찾을 수 없습니다: {src}")
+    if src.suffix.lower() not in SUPPORTED_EXTENSIONS:
+        raise HTTPException(400, f"Hearth가 읽지 못하는 형식입니다: {src.suffix}")
+    try:
+        rel, copied = _external_rel(src, load_settings())
+    except OSError as e:
+        raise HTTPException(500, f"파일을 가져오지 못했습니다: {e}")
+    OPEN_REQUEST.clear()
+    OPEN_REQUEST.update({"id": uuid.uuid4().hex[:12], "path": rel, "name": src.name,
+                         "copied": copied,
+                         "ts": datetime.now().timestamp()})
+    threading.Thread(target=_focus_window, args=(dict(OPEN_REQUEST),), daemon=True).start()
+    return dict(OPEN_REQUEST)
 
 
 @app.post("/api/notes/reveal")
