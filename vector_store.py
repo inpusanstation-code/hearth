@@ -28,15 +28,39 @@ class VectorStore:
         self.path = Path(path)
         self._lock = threading.RLock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.recovered = False   # 상한 파일을 치우고 새로 만들었다 → rag_engine이 전체 재색인
+        try:
+            self._open()
+        except sqlite3.DatabaseError as e:
+            print(f"[조각 저장소] 파일이 상해 새로 만듭니다(전체 다시 색인): {e}")
+            try:
+                self._db.close()
+            except Exception:
+                pass
+            for suf in ("", "-wal", "-shm"):
+                f = self.path.with_name(self.path.name + suf)
+                try:
+                    if f.exists():
+                        f.replace(f.with_name(f.name + ".broken"))
+                except OSError:
+                    pass
+            self._open()
+            self.recovered = True
+
+    def _open(self) -> None:
         self._db = sqlite3.connect(str(self.path), check_same_thread=False, timeout=30)
         self._db.execute("PRAGMA journal_mode=WAL")
-        self._db.execute("PRAGMA synchronous=NORMAL")
+        # fsync 하지 않는다: 색인 묶음마다 커밋하는 시간의 대부분이 fsync였다(6천 문서 1.6초, Windows는 fsync가 더 비싸다).
+        # 앱이 꺼지는 것(창 닫기 = os._exit)엔 안전하다 — 쓴 것은 OS에 있다. 전원이 나가 파일이 상하면 위에서 치우고 새로 만들어
+        # 다시 색인한다(볼트에서 다시 만들 수 있는 색인이고, 임베딩 캐시가 있어 계산은 대부분 건너뛴다)
+        self._db.execute("PRAGMA synchronous=OFF")
         self._db.execute("CREATE TABLE IF NOT EXISTS v (n INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, fid TEXT, rel TEXT, "
                          "meta TEXT, vec BLOB, doc TEXT)")
         self._db.execute("CREATE INDEX IF NOT EXISTS v_fid ON v(fid)")
         self._db.execute("CREATE INDEX IF NOT EXISTS v_rel ON v(rel)")
         self._db.execute("CREATE TABLE IF NOT EXISTS info (key TEXT PRIMARY KEY, value TEXT)")
         self._db.commit()
+        self._db.execute("SELECT n FROM v LIMIT 1").fetchall()   # 상했는지 가볍게 확인
 
     # ---------- 기록 ----------
     def info(self, key: str) -> Optional[str]:

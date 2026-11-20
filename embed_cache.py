@@ -23,15 +23,53 @@ _lock = threading.Lock()
 _conn: Optional[sqlite3.Connection] = None
 
 
+_rows: Optional[int] = None   # 들어 있는 줄 수 어림(넣을 때마다 COUNT(*)로 표 전체를 세던 것 — 넘칠 듯할 때만 진짜로 센다)
+
+
+def _open() -> sqlite3.Connection:
+    DB_FILE.parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(str(DB_FILE), check_same_thread=False, timeout=30)
+    c.execute("PRAGMA journal_mode=WAL")
+    # fsync를 하지 않는다: 쓰는 시간의 대부분이 fsync였다(색인 묶음마다 커밋). 앱이 꺼지는 것엔 안전하고(글은 OS에 있다),
+    # 전원이 나가 파일이 상하면 버리고 새로 만든다(_reset) — 캐시라 잃는 건 다시 계산하는 시간뿐
+    c.execute("PRAGMA synchronous=OFF")
+    c.execute("CREATE TABLE IF NOT EXISTS v (k TEXT PRIMARY KEY, vec BLOB, used INTEGER)")
+    c.execute("SELECT 1 FROM v LIMIT 1").fetchall()
+    return c
+
+
+def _reset(why: Exception) -> None:
+    """상한 캐시 파일을 옆으로 치우고 새로"""
+    global _conn, _rows
+    print(f"[임베딩 캐시] 파일이 상해 새로 만듭니다: {why}")
+    try:
+        if _conn is not None:
+            _conn.close()
+    except Exception:
+        pass
+    _conn, _rows = None, None
+    for suf in ("", "-wal", "-shm"):
+        f = DB_FILE.with_name(DB_FILE.name + suf)
+        try:
+            if f.exists():
+                f.replace(f.with_name(f.name + ".broken"))
+        except OSError:
+            pass
+
+
 def _db() -> sqlite3.Connection:
     global _conn
     if _conn is None:
-        DB_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _conn = sqlite3.connect(str(DB_FILE), check_same_thread=False, timeout=30)
-        _conn.execute("PRAGMA journal_mode=WAL")
-        _conn.execute("PRAGMA synchronous=NORMAL")
-        _conn.execute("CREATE TABLE IF NOT EXISTS v (k TEXT PRIMARY KEY, vec BLOB, used INTEGER)")
+        try:
+            _conn = _open()
+        except sqlite3.DatabaseError as e:
+            _reset(e)
+            _conn = _open()
     return _conn
+
+
+def _broken(e: Exception) -> bool:
+    return isinstance(e, sqlite3.DatabaseError) and "malformed" in str(e).lower()
 
 
 def _key(name: str, text: str) -> str:
@@ -53,6 +91,9 @@ def get_many(name: str, texts: Sequence[str]) -> List[Optional[List[float]]]:
                 db.commit()
     except Exception as e:
         print(f"[임베딩 캐시] 읽기 실패: {e}")
+        if _broken(e):
+            with _lock:
+                _reset(e)
         return [None] * len(texts)
     return [np.frombuffer(found[k], dtype=np.float32).tolist() if k in found else None for k in keys]
 
@@ -61,14 +102,22 @@ def put_many(name: str, texts: Sequence[str], vecs: Sequence[Sequence[float]]) -
     rows = [(_key(name, t), np.asarray(v, dtype=np.float32).tobytes()) for t, v in zip(texts, vecs) if v is not None]
     if not rows:
         return
+    global _rows
     try:
         with _lock:
             db = _db()
+            if _rows is None:
+                _rows = db.execute("SELECT COUNT(*) FROM v").fetchone()[0]
             db.executemany("INSERT OR REPLACE INTO v (k, vec, used) VALUES (?, ?, strftime('%s','now'))", rows)
+            _rows += len(rows)   # 바꿔 쓴 줄도 더하므로 어림은 늘 실제 이상 — 넘칠 듯할 때만 진짜로 센다
+            if _rows > MAX_ROWS:
+                _rows = db.execute("SELECT COUNT(*) FROM v").fetchone()[0]
+                if _rows > MAX_ROWS:
+                    db.execute("DELETE FROM v WHERE k IN (SELECT k FROM v ORDER BY used LIMIT ?)", (_rows - int(MAX_ROWS * 0.9),))
+                    _rows = db.execute("SELECT COUNT(*) FROM v").fetchone()[0]
             db.commit()
-            n = db.execute("SELECT COUNT(*) FROM v").fetchone()[0]
-            if n > MAX_ROWS:
-                db.execute("DELETE FROM v WHERE k IN (SELECT k FROM v ORDER BY used LIMIT ?)", (n - int(MAX_ROWS * 0.9),))
-                db.commit()
     except Exception as e:
         print(f"[임베딩 캐시] 쓰기 실패: {e}")
+        if _broken(e):
+            with _lock:
+                _reset(e)

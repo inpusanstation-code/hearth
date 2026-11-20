@@ -28,23 +28,42 @@ _conn: Optional[sqlite3.Connection] = None
 def _db() -> sqlite3.Connection:
     global _conn
     if _conn is None:
-        DB_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _conn = sqlite3.connect(str(DB_FILE), check_same_thread=False, timeout=30)
-        _conn.execute("PRAGMA journal_mode=WAL")
-        _conn.execute("PRAGMA synchronous=NORMAL")
-        _conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS k USING fts5(cid UNINDEXED, fid UNINDEXED, body, "
-                      "tokenize='unicode61 remove_diacritics 2')")
-        _conn.execute("CREATE TABLE IF NOT EXISTS info (key TEXT PRIMARY KEY, value TEXT)")
-        # 조각 줄(rowid) → 문서. fid는 FTS 표에서 UNINDEXED라 'WHERE fid = ?' 지우기가 표 전체를 훑었다 —
-        # 색인이 커질수록 문서 하나 다시 넣기가 느려져 6천 문서 색인에서 89초(2026-11-20). 이 표로 그 문서 줄만 지운다
-        _conn.execute("CREATE TABLE IF NOT EXISTS kmap (rid INTEGER PRIMARY KEY, fid TEXT)")
-        _conn.execute("CREATE INDEX IF NOT EXISTS kmap_fid ON kmap(fid)")
-        if not _conn.execute("SELECT 1 FROM info WHERE key = 'kmap'").fetchone():   # 예전 색인: 한 번 채운다
-            _conn.execute("DELETE FROM kmap")
-            _conn.execute("INSERT INTO kmap (rid, fid) SELECT rowid, fid FROM k")
-            _conn.execute("INSERT OR REPLACE INTO info (key, value) VALUES ('kmap', '1')")
-            _conn.commit()
+        try:
+            _conn = _open()
+        except sqlite3.DatabaseError as e:
+            # 상한 파일(전원이 나간 뒤 등): 옆으로 치우고 새로 — 조각 수와 안 맞아 조각 저장소에서 다시 만든다(rag_engine._keyword_search)
+            print(f"[키워드 색인] 파일이 상해 새로 만듭니다: {e}")
+            for suf in ("", "-wal", "-shm"):
+                f = DB_FILE.with_name(DB_FILE.name + suf)
+                try:
+                    if f.exists():
+                        f.replace(f.with_name(f.name + ".broken"))
+                except OSError:
+                    pass
+            _conn = _open()
     return _conn
+
+
+def _open() -> sqlite3.Connection:
+    DB_FILE.parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(str(DB_FILE), check_same_thread=False, timeout=30)
+    c.execute("PRAGMA journal_mode=WAL")
+    # fsync 하지 않는다 — 쓰는 시간의 대부분이었다. 앱이 꺼지는 것엔 안전, 전원이 나가 상하면 위에서 새로 만든다(다시 만들 수 있는 색인)
+    c.execute("PRAGMA synchronous=OFF")
+    c.execute("CREATE VIRTUAL TABLE IF NOT EXISTS k USING fts5(cid UNINDEXED, fid UNINDEXED, body, "
+                  "tokenize='unicode61 remove_diacritics 2')")
+    c.execute("CREATE TABLE IF NOT EXISTS info (key TEXT PRIMARY KEY, value TEXT)")
+    # 조각 줄(rowid) → 문서. fid는 FTS 표에서 UNINDEXED라 'WHERE fid = ?' 지우기가 표 전체를 훑었다 —
+    # 색인이 커질수록 문서 하나 다시 넣기가 느려져 6천 문서 색인에서 89초(2026-11-20). 이 표로 그 문서 줄만 지운다
+    c.execute("CREATE TABLE IF NOT EXISTS kmap (rid INTEGER PRIMARY KEY, fid TEXT)")
+    c.execute("CREATE INDEX IF NOT EXISTS kmap_fid ON kmap(fid)")
+    if not c.execute("SELECT 1 FROM info WHERE key = 'kmap'").fetchone():   # 예전 색인: 한 번 채운다
+        c.execute("DELETE FROM kmap")
+        c.execute("INSERT INTO kmap (rid, fid) SELECT rowid, fid FROM k")
+        c.execute("INSERT OR REPLACE INTO info (key, value) VALUES ('kmap', '1')")
+        c.commit()
+    c.execute("SELECT 1 FROM k LIMIT 1").fetchall()   # 상했는지 가볍게 확인
+    return c
 
 
 def _delete_fids(db: sqlite3.Connection, fids: Sequence[str]) -> None:

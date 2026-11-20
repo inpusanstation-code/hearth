@@ -79,6 +79,9 @@ class HybridRAGEngine:
         self.parser = NoteParser()
         # 조각 저장소: ChromaDB 대신 SQLite 표 하나(vector_store.py — 왜인지는 그 파일 머리). 예전 ChromaDB 색인은 처음 한 번 옮긴다
         self.collection = vector_store.VectorStore(VECTOR_DB_FILE)
+        if self.collection.recovered:   # 상한 저장소를 새로 만듦 — 색인 기록은 '다 했다'로 남아 있으니 전체 재색인으로
+            self.collection.set_info("migrated", "1")
+            self._stamp("store-recovered")
         if not self.collection.info("migrated"):
             t = time.time()
             try:
