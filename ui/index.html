@@ -190,7 +190,8 @@
 
     /* 명령 팔레트 · 빠른 열기 */
     .palette-item { display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.8rem; border-radius: 6px; font-size: 0.82rem; cursor: pointer; color: var(--text-secondary); }
-    .palette-item.sel { background: var(--bg-hover); color: var(--text-primary); }
+    .palette-item.sel { background: color-mix(in srgb, var(--accent-primary) 22%, transparent); color: var(--text-primary); box-shadow: inset 3px 0 0 var(--accent-primary); }
+    #paletteInput.pal-in { box-shadow: inset 0 -2px 0 var(--accent-primary); }
     .palette-item mark { background: transparent; color: var(--accent-primary); font-weight: 700; }
     .palette-item .kbd { margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 0.68rem; color: var(--text-muted); }
 
@@ -1797,10 +1798,10 @@
   <!-- ===================== 명령 팔레트 (Ctrl+P) · 빠른 열기 (Ctrl+O) ===================== -->
   <div id="paletteModal" class="hidden fixed inset-0 z-[70] flex justify-center bg-black/40" onmousedown="if (event.target === this) { event.preventDefault(); closePalette(); }">
     <div class="mt-[12vh] w-full max-w-xl h-fit max-h-[60vh] flex flex-col rounded-xl border shadow-2xl overflow-hidden" style="background: var(--bg-elevated); border-color: var(--border-strong);">
-      <input id="paletteInput" autocomplete="off" oninput="renderPalette()" onkeydown="paletteKey(event)"
+      <input id="paletteInput" autocomplete="off" oninput="paletteSel = 0; renderPalette()" onkeydown="paletteKey(event)"
              class="w-full px-4 py-3 text-sm bg-transparent border-b outline-none" style="border-color: var(--border-subtle); color: var(--text-primary);" />
       <div id="paletteList" class="overflow-y-auto p-1.5"></div>
-      <div id="paletteHint" class="px-3 py-1.5 text-[0.6875rem] text-mut border-t" style="border-color: var(--border-subtle);">↑↓ 고르기 · Enter 실행 · Esc 닫기</div>
+      <div id="paletteHint" class="px-3 py-1.5 text-[0.6875rem] text-mut border-t" style="border-color: var(--border-subtle);">↑↓ 입력칸 ↔ 목록 오가기 · PgUp/PgDn · Enter 실행 · Esc 닫기</div>
     </div>
   </div>
 
@@ -7465,6 +7466,7 @@ img{filter:var(--bk-img,none)}</style>`;
       input.placeholder = { notes: '노트 이름이나 폴더로 찾기...', link: '이을 노트 찾기 (없는 이름이면 새 노트 링크)', tag: '태그 이름',
                             folder: '💡 범위에 넣을 폴더 찾기', scopetag: '💡 범위에 넣을 태그 찾기', scopedoc: '💡 범위에 넣을 문서 찾기' }[mode] || '명령 찾기...';
       document.getElementById('paletteModal').classList.remove('hidden');
+      paletteSel = 0;
       renderPalette();
       setTimeout(() => { input.focus(); input.select(); }, 0);
     }
@@ -7513,8 +7515,10 @@ img{filter:var(--bk-img,none)}</style>`;
         paletteItems = PALETTE_COMMANDS.filter(c => !words.length || hit(c.name.toLowerCase()))
           .map(c => ({ label: c.name, key: c.key, run: c.run }));
       }
-      paletteSel = Math.min(paletteSel, Math.max(0, paletteItems.length - 1));
-      if (!q) paletteSel = 0;
+      // paletteSel: -1 = 입력칸에 있음(목록은 고르지 않음), 0… = 목록의 그 줄. 글을 치면 0으로(oninput) — 예전엔 검색어가 비면
+      // 그릴 때마다 0으로 되돌려 ↑↓가 듣지 않았다(사용자 지적)
+      paletteSel = Math.max(-1, Math.min(paletteSel, paletteItems.length - 1));
+      document.getElementById('paletteInput').classList.toggle('pal-in', paletteSel < 0);
       const first = words[0] || '';
       document.getElementById('paletteList').innerHTML = paletteItems.length
         ? paletteItems.map((it, i) => `
@@ -7529,6 +7533,7 @@ img{filter:var(--bk-img,none)}</style>`;
       if (i === paletteSel) return;
       paletteSel = i;
       document.querySelectorAll('#paletteList .palette-item').forEach((el, j) => el.classList.toggle('sel', j === i));
+      document.getElementById('paletteInput').classList.remove('pal-in');
     }
     function runPaletteItem(i) {
       const it = paletteItems[i];
@@ -7536,16 +7541,21 @@ img{filter:var(--bk-img,none)}</style>`;
       if (it) it.run();
     }
     function paletteKey(e) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (e.isComposing) return;   // 한글 조합 중 ↑↓는 조합을 끝내는 데 쓰인다
+      const n = paletteItems.length;
+      const move = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
+      if (move !== undefined) {
         e.preventDefault();
-        const n = paletteItems.length;
         if (!n) return;
-        paletteSel = (paletteSel + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
+        // 입력칸(-1) → 첫 줄 … 마지막 줄 → 입력칸으로 한 바퀴. PgUp/PgDn은 8줄씩(끝에서 멈춤)
+        if (Math.abs(move) > 1) paletteSel = Math.max(0, Math.min(n - 1, Math.max(0, paletteSel) + move));
+        else paletteSel = paletteSel + move > n - 1 ? -1 : paletteSel + move < -1 ? n - 1 : paletteSel + move;
         renderPalette();
-        document.querySelector('#paletteList .palette-item.sel')?.scrollIntoView({ block: 'nearest' });
+        const el = document.querySelector('#paletteList .palette-item.sel');
+        if (el) el.scrollIntoView({ block: 'nearest' }); else document.getElementById('paletteList').scrollTop = 0;
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        runPaletteItem(paletteSel);
+        runPaletteItem(Math.max(0, paletteSel));   // 입력칸에서 Enter = 맨 위 줄
       } else if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();

@@ -313,6 +313,8 @@
   예전 머리글의 id(`headerLlmBadge`, `headerNoteCount`, `syncBtn` …)는 새 자리로 옮겨 그대로 쓴다.
 - 색은 Obsidian 기본 테마 값(`--bg-canvas` #1e1e1e, 강조 #8a5cf5). 밝은 테마는 Tailwind `text-*-200/300/400`을 진한 색으로 덮어쓴다.
 - 명령 팔레트 `PALETTE_COMMANDS`(Ctrl+P) · 노트 빠른 열기(Ctrl+O). 새 기능을 만들면 팔레트에도 넣는다.
+  팔레트 키보드(2026-11-20, 사용자: "Ctrl+P 메뉴를 화살표로 고를 수 없다" — 검색어가 비면 그릴 때마다 `paletteSel = 0`으로 되돌리던 버그): `paletteSel` -1 = 입력칸, 0… = 목록 줄.
+  ↑↓로 입력칸 → 첫 줄 … 마지막 줄 → 입력칸 한 바퀴, PgUp/PgDn 8줄, 입력칸에서 Enter = 맨 위 줄, 글을 치면 0(oninput), 한글 조합 중 ↑↓는 무시. 고른 줄은 보라 바탕 + 왼쪽 띠, 입력칸에 있으면 입력칸 밑줄(`.pal-in`).
 
 - 오른쪽 버튼 끌기 스크롤은 스타터 키트 `common.js`와 같은 방식(`setupMouseGestureBrowsing`, 8-B): 커서 아래 칸만 위아래로,
   4px 넘게 끌어야 시작, 안쪽 칸이 끝나면 바깥 칸으로, 끈 뒤엔 우클릭 메뉴를 먹는다. 설정 `drag_scroll`(follow|grab|off)·`drag_scroll_speed`(기본 1.5).
