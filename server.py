@@ -131,6 +131,9 @@ def _on_model_ready():
     request_sync(False)
 
 
+_note_count_at = {"t": 0.0}   # 색인 중 문서 수를 마지막으로 센 시각(scheduled_sync_job)
+
+
 def scheduled_sync_job(force_full: bool = False):
     global last_sync_summary
     acquired = sync_lock.acquire(blocking=force_full)
@@ -157,8 +160,12 @@ def scheduled_sync_job(force_full: bool = False):
             _index_dirty["v"] = True
         else:
             last_sync_summary["total_db_chunks"] = rag_engine.get_chunk_count()
-        notes = sync_manager.list_local_notes()
-        last_sync_summary["note_count"] = len(notes)
+        # 문서 수(화면이 목록을 다시 받을지 보는 값) — 색인 묶음마다 문서 목록 전체를 만들면(파일마다 stat·캐시 확인) 묶음 수 × 볼트 크기로 늘었다
+        # (6천 문서: 한 번 0.2초 × 묶음 600 = 2분, 1만 9천이면 20분 넘게). 색인이 이어지는 동안엔 15초에 한 번만, 끝나면 바로
+        now = time.time()
+        if not getattr(sync_manager, "pending_local_count", 0) or now - _note_count_at["t"] >= 15:
+            last_sync_summary["note_count"] = len(sync_manager.list_local_notes())
+            _note_count_at["t"] = now
         last_sync_summary["pending_files"] = getattr(sync_manager, "pending_local_count", 0)
         last_sync_summary["total_files"] = getattr(sync_manager, "total_local_count", 0)
         last_sync_summary["last_sync_time"] = sync_manager.state.get("last_sync_time", "방금 전")

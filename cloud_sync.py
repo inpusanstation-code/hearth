@@ -1,6 +1,7 @@
 import collections
 import json
 import os
+import stat as stat_mod
 import io
 import re
 import threading
@@ -18,6 +19,7 @@ STATE_SAVE_SEC = 5   # 색인하는 동안 색인 기록(sync_state.json)을 쓰
 SCAN_REUSE_SEC = 20   # 색인 묶음 사이 볼트 훑기 결과를 다시 쓰는 최소 시간(초, 훑기가 오래 걸리면 그 10배 — _reuse_sec) — 그사이 바뀐·새 파일은 다음 훑기에서
 from note_parser import NoteParser
 from document_extractor import (
+    SUPPORTED_DOCUMENT_EXTENSIONS,
     configure_extraction_cache,
     is_code_document,
     get_document_format_label,
@@ -397,25 +399,64 @@ class CloudSyncManager:
             return False
 
     def _iter_supported_files(self, root: Path) -> List[Path]:
-        if not root.exists() or not root.is_dir():
+        return [p for p, _, _ in self._walk_supported(root)]
+
+    def _walk_supported(self, root: Path) -> List[tuple]:
+        """[(경로, 볼트 기준 '/' 경로, stat)] — Hearth가 읽는 형식의 파일. os.scandir로 직접 훑는다:
+        Windows는 폴더 목록이 파일 크기·시각을 같이 주므로 파일마다 stat을 따로 하지 않고(NTFS·Drive 데스크톱 G:·네트워크 드라이브에서 큰 몫),
+        건너뛸 폴더(IGNORED_DIRS·점 폴더·Hearth 폴더)는 들어가지도 않는다(예전 rglob은 node_modules·.git 안까지 다 훑은 뒤 걸렀다).
+        결과·차례는 예전 rglob('*') + 거르기와 같다(폴더마다 그 폴더 항목, 그다음 하위 폴더 — 링크된 폴더는 따라가지 않음, 못 여는 폴더는 건너뜀)."""
+        try:
+            if not root.is_dir():
+                return []
+        except OSError:
             return []
         # 볼트·소스가 Hearth 폴더를 품고 있으면(예: 앱을 볼트 안에 두었거나 볼트를 그 위 폴더로) Hearth 폴더 안은 훑지 않는다.
         # 안 그러면 data/의 추출 캐시(<해시>.json)·서식 캐시·대화 JSON까지 색인하고, 색인할 때마다 캐시 파일이 늘어 대상이 끝없이 불어난다
         # (2026-11-20, 사용자: "추가 소스도 없는데 9만 개 넘는 색인이 멋대로 돈다"). 기본 볼트 data/vault_cache는 Hearth 폴더 안이라 그대로 훑는다.
         app_rel = _app_inside(root)   # 볼트 기준 Hearth 폴더의 상대 경로(품고 있지 않으면 None)
-        n = len(app_rel.parts) if app_rel else 0
-        results: List[Path] = []
-        for p in root.rglob("*"):
-            if app_rel is not None:
+        mk = type(app_rel) if app_rel is not None else None
+        exts = SUPPORTED_DOCUMENT_EXTENSIONS
+        results: List[tuple] = []
+
+        def walk(d: Path, rel: tuple) -> None:
+            try:
+                with os.scandir(d) as it:
+                    entries = list(it)
+            except OSError:   # 못 여는 폴더(권한 등)
+                return
+            subdirs = []
+            for e in entries:
+                name = e.name
                 try:
-                    parts = p.relative_to(root).parts
-                except ValueError:
-                    parts = ()
-                if len(parts) >= n and type(app_rel)(*parts[:n]) == app_rel:   # WindowsPath 비교는 대소문자를 가리지 않는다
+                    is_dir = e.is_dir(follow_symlinks=False)
+                except OSError:
+                    is_dir = False
+                if is_dir:
+                    subdirs.append(e)
                     continue
-            if (p.is_file() and is_supported_document(p) and not self._is_ignored(p, root)
-                    and p.name not in IGNORED_FILES and not p.name.endswith((".min.js", ".min.css", ".map"))):
-                results.append(p)
+                dot = name.rfind(".")   # Path.suffix와 같은 규칙(점으로 시작하는 이름·점으로 끝나는 이름은 확장자 없음)
+                if not (0 < dot < len(name) - 1):
+                    continue
+                if name[dot:].lower() not in exts or name in IGNORED_FILES or name.endswith((".min.js", ".min.css", ".map")):
+                    continue
+                try:
+                    st = e.stat()   # 링크면 따라감(예전 is_file()처럼) — Windows는 폴더 목록에서 바로
+                except OSError:
+                    continue
+                if not stat_mod.S_ISREG(st.st_mode):
+                    continue
+                results.append((d / name, "/".join(rel + (name,)), st))
+            for e in subdirs:
+                name = e.name
+                if name in IGNORED_DIRS or name.startswith("."):
+                    continue
+                r = rel + (name,)
+                if app_rel is not None and len(r) == len(app_rel.parts) and mk(*r) == app_rel:   # WindowsPath 비교는 대소문자를 가리지 않는다
+                    continue
+                walk(d / name, r)
+
+        walk(root, ())
         return results
 
     def reset_sync_state(self):
@@ -528,13 +569,9 @@ class CloudSyncManager:
                     missing_ids.append("local::" if name is None else f"src:{name}::")
                     missing.append(str(root))
                     continue
-                files.extend((doc_path, prefix + doc_path.relative_to(root).as_posix()) for doc_path in self._iter_supported_files(root))
+                files.extend((doc_path, prefix + rel, st) for doc_path, rel, st in self._walk_supported(root))
             entries = []
-            for doc_path, rel_posix in files:
-                try:
-                    stat = doc_path.stat()
-                except OSError:
-                    continue
+            for doc_path, rel_posix, stat in files:   # stat은 훑을 때 받은 것(Windows는 폴더 목록에서 — 파일마다 다시 묻지 않음)
                 ext = doc_path.suffix.lower()
                 if ext in {".md", ".markdown"}:
                     prio = 0
@@ -604,7 +641,6 @@ class CloudSyncManager:
                 )
             )
             updated_mtimes[rel_id] = mtime
-            time.sleep(0)
         self.current_file = ""
         if events or batch_items:
             self._notes_cache = None
@@ -699,7 +735,6 @@ class CloudSyncManager:
             events.append(SyncedFileEvent(file_id=rel_id, file_name=doc_path.name, action="upsert",
                                           content=content, provider="local_vault", rel_path=rel_posix))
             mt[rel_id] = mtime
-            time.sleep(0)
         self.current_file = ""
         if batch:
             self._notes_cache = None
@@ -932,11 +967,10 @@ class CloudSyncManager:
         notes: List[Dict[str, Any]] = []
         files = []
         for prefix, root, name in self._roots(settings):
-            files.extend((doc_path, prefix + doc_path.relative_to(root).as_posix(), name) for doc_path in self._iter_supported_files(root))
-        files.sort(key=lambda x: x[0].stat().st_mtime, reverse=True)
+            files.extend((doc_path, prefix + rel, name, st) for doc_path, rel, st in self._walk_supported(root))
+        files.sort(key=lambda x: x[3].st_mtime, reverse=True)   # stat은 훑을 때 받은 것(파일마다 두 번 묻던 것)
 
-        for doc_path, rel_posix, source_name in files:
-            stat = doc_path.stat()
+        for doc_path, rel_posix, source_name, stat in files:
             mtime_ns = getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1e9))
             fmt_label = get_document_format_label(doc_path)
             editable = is_editable_text_document(doc_path)
