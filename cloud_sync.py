@@ -14,6 +14,7 @@ from config import DATA_DIR, LOGS_DIR, VAULT_CACHE_DIR, SYNC_STATE_FILE, load_se
 from extract_worker import CHEAP as CHEAP_EXTS, ExtractWorker
 
 PF_MAX = 4   # 미리 읽기 프로세스 최대 수(하나에 100~200MB — 메모리가 넉넉하지 않은 PC도 있다)
+SCAN_REUSE_SEC = 20   # 색인 묶음 사이 볼트 훑기 결과를 다시 쓰는 시간(초) — 그사이 바뀐·새 파일은 다음 훑기에서
 from note_parser import NoteParser
 from document_extractor import (
     configure_extraction_cache,
@@ -97,6 +98,9 @@ class CloudSyncManager:
         self.current_file = ""            # 지금 색인하려고 읽는 문서(화면 진행 표시)
         self.missing_folders: List[str] = []   # 지금 안 보이는 볼트·자료 소스 폴더
         self.batch = {"n": 0, "read": 0}       # 지금 묶음의 문서 수·글을 다 읽은 수(실시간 진행)
+        # 볼트 훑기 결과(시각, 폴더들, [(경로, 앱 경로, file_id, mtime, 크기, 우선순위)]) — 색인은 10개 묶음마다 sync_now를 부르는데
+        # 매번 볼트 전체를 훑고(rglob + stat) 있었다: 1만 9천 문서면 묶음 1,900번 × 전체 훑기. 색인이 이어지는 동안 잠깐 다시 쓴다
+        self._scan = None
         # 문서 글 뽑기는 별도 프로세스에서(extract_worker.py): 문서 열기(fg)와 백그라운드 색인(bg)을 나눈다
         self.fg_worker = ExtractWorker("fg", DATA_DIR / "extracted_cache", LOGS_DIR)
         self.bg_worker = ExtractWorker("bg", DATA_DIR / "extracted_cache", LOGS_DIR)
@@ -436,44 +440,61 @@ class CloudSyncManager:
         updated_mtimes: Dict[str, float] = {}
         pending_candidates = []
 
-        files, missing = [], []
-        for prefix, root, name in self._roots(settings):
-            try:
-                ok = root.is_dir()
-            except OSError:
-                ok = False
-            if not ok:
-                # 폴더가 지금 안 보이면(드라이브 연결 전 등) 그 폴더의 색인은 지우지 않고 그대로 둔다 — 다시 보이면 이어서
-                id_prefix = "local::" if name is None else f"src:{name}::"
-                for k, v in prev_mtimes.items():
-                    if k.startswith(id_prefix):
-                        all_disk_mtimes[k] = updated_mtimes[k] = v
-                missing.append(str(root))
-                continue
-            files.extend((doc_path, prefix + doc_path.relative_to(root).as_posix()) for doc_path in self._iter_supported_files(root))
-        self.missing_folders = missing
-        if missing:
-            self.last_error = "폴더를 찾을 수 없습니다(연결되면 저절로 이어서 색인): " + ", ".join(missing)
-        for doc_path, rel_posix in files:
-            rel_id = self._file_id(rel_posix)
-            stat = doc_path.stat()
-            mtime = stat.st_mtime
-            all_disk_mtimes[rel_id] = mtime
-
-            if rel_id in prev_mtimes and prev_mtimes[rel_id] >= mtime:
-                updated_mtimes[rel_id] = prev_mtimes[rel_id]
-            else:
+        roots = list(self._roots(settings))
+        scan_key = tuple(str(r) for _, r, _ in roots)
+        sc = self._scan
+        reuse = (not force_full and sc is not None and sc[1] == scan_key and time.time() - sc[0] < SCAN_REUSE_SEC)
+        if reuse:
+            entries, missing_ids, missing = sc[2], sc[3], sc[4]
+        else:
+            files, missing, missing_ids = [], [], []
+            for prefix, root, name in roots:
+                try:
+                    ok = root.is_dir()
+                except OSError:
+                    ok = False
+                if not ok:
+                    # 폴더가 지금 안 보이면(드라이브 연결 전 등) 그 폴더의 색인은 지우지 않고 그대로 둔다 — 다시 보이면 이어서
+                    missing_ids.append("local::" if name is None else f"src:{name}::")
+                    missing.append(str(root))
+                    continue
+                files.extend((doc_path, prefix + doc_path.relative_to(root).as_posix()) for doc_path in self._iter_supported_files(root))
+            entries = []
+            for doc_path, rel_posix in files:
+                try:
+                    stat = doc_path.stat()
+                except OSError:
+                    continue
                 ext = doc_path.suffix.lower()
-                is_cached = has_cached_document_content(doc_path)
                 if ext in {".md", ".markdown"}:
                     prio = 0
-                elif is_cached:
-                    prio = 1
                 elif ext in {".txt", ".csv", ".tsv", ".json", ".yaml", ".yml", ".html", ".htm", ".docx", ".hwp", ".hwpx", ".xlsx", ".xlsm", ".xls", ".epub", ".mobi", ".azw", ".azw3", ".pptx"}:
                     prio = 2
                 else:
                     prio = 3
-                pending_candidates.append((prio, stat.st_size, doc_path, rel_posix, rel_id, mtime))
+                entries.append((doc_path, rel_posix, self._file_id(rel_posix), stat.st_mtime, stat.st_size, prio))
+        for id_prefix in missing_ids:
+            for k, v in prev_mtimes.items():
+                if k.startswith(id_prefix):
+                    all_disk_mtimes[k] = updated_mtimes[k] = v
+        self.missing_folders = missing
+        if missing:
+            self.last_error = "폴더를 찾을 수 없습니다(연결되면 저절로 이어서 색인): " + ", ".join(missing)
+        for doc_path, rel_posix, rel_id, mtime, size, prio in entries:
+            all_disk_mtimes[rel_id] = mtime
+            if rel_id in prev_mtimes and prev_mtimes[rel_id] >= mtime:
+                updated_mtimes[rel_id] = prev_mtimes[rel_id]
+            else:
+                pending_candidates.append((prio, size, doc_path, rel_posix, rel_id, mtime))
+        # 추출 캐시가 있는 문서는 먼저(우선순위 1) — 대기 중인 문서만, 한 번 본 건 기억(묶음마다 수천 개를 다시 확인하지 않게)
+        cached_seen = self._cached_seen if reuse else set()
+        for k, c in enumerate(pending_candidates):
+            if c[0] >= 2 and (c[4] in cached_seen or (not reuse and has_cached_document_content(c[2]))):
+                cached_seen.add(c[4])
+                pending_candidates[k] = (1,) + c[1:]
+        self._cached_seen = cached_seen
+        if not reuse:
+            self._scan = (time.time(), scan_key, entries, missing_ids, missing)
 
         self.total_local_count = len(all_disk_mtimes)
         # 사용자가 열어 본(아직 색인 안 된) 문서를 맨 앞으로
@@ -506,23 +527,27 @@ class CloudSyncManager:
                 )
             )
             updated_mtimes[rel_id] = mtime
-            time.sleep(0.005)
+            time.sleep(0)
         self.current_file = ""
         if events or batch_items:
             self._notes_cache = None
         self._prefetch([c[2] for c in pending_candidates[len(batch_items):len(batch_items) + ahead]])
 
-        # 삭제된 파일 감지
+        # 삭제된 파일 감지 — 다시 쓴 훑기 결과로는 하지 않는다(그사이 앱이 만든 파일이 없다고 잘못 볼 수 있다). 기록은 그대로 둔다
         for old_id in list(prev_mtimes.keys()):
-            if old_id not in all_disk_mtimes:
-                events.append(
-                    SyncedFileEvent(
-                        file_id=old_id,
-                        file_name=old_id.split("::")[-1],
-                        action="delete",
-                        provider="local_vault",
-                    )
+            if old_id in all_disk_mtimes:
+                continue
+            if reuse:
+                updated_mtimes[old_id] = prev_mtimes[old_id]
+                continue
+            events.append(
+                SyncedFileEvent(
+                    file_id=old_id,
+                    file_name=old_id.split("::")[-1],
+                    action="delete",
+                    provider="local_vault",
                 )
+            )
 
         if vault_ok:
             self.state["active_local_path"] = vault_dir_str

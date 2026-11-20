@@ -59,6 +59,19 @@ def add(file_id: str, ids: Sequence[str], texts: Sequence[str]) -> None:
         db.commit()
 
 
+def replace_files(drop: Sequence[str], files: Sequence[tuple]) -> None:
+    """묶음 하나를 한 번에(트랜잭션 하나): drop 문서는 지우고, files [(file_id, ids, texts)]는 새 조각으로 바꾼다"""
+    with _lock:
+        db = _db()
+        gone = list(drop) + [f for f, _, _ in files]
+        if gone:
+            db.executemany("DELETE FROM k WHERE fid = ?", [(f,) for f in gone])
+        rows = [(cid, fid, normalize(t)) for fid, ids, texts in files for cid, t in zip(ids, texts)]
+        if rows:
+            db.executemany("INSERT INTO k (cid, fid, body) VALUES (?, ?, ?)", rows)
+        db.commit()
+
+
 def delete_file(file_id: str) -> None:
     with _lock:
         db = _db()

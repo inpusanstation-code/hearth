@@ -35,6 +35,7 @@ dependencies = [
     "onnxruntime-directml>=1.20; sys_platform == 'win32'",
     "mammoth>=1.8",
     "pillow>=10.0",   # 한글 문서 모양 보기의 그림 줄이기(BMP → JPEG·PNG, 1200px) — 없어도 돈다(그림이 클 뿐)
+    "python-calamine>=0.9.1",   # 엑셀 색인 글 뽑기(Rust, 미리 빌드된 휠) — openpyxl보다 약 5배 빠름, 없거나 못 읽으면 openpyxl
 ]
 
 [tool.uv]

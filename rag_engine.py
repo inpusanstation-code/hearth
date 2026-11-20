@@ -37,6 +37,7 @@ def provider_label(settings: AppSettings) -> str:
 
 
 INDEX_INFO_FILE = CHROMA_DB_DIR / "hearth_index.json"
+UPSERT_ROWS = 4000   # ChromaDB에 한 번에 넣는 조각 수(묶음 하나는 대개 이보다 작다 — 아주 긴 문서만 나눠 넣는다)
 
 
 def embed_signature(settings: AppSettings) -> str:
@@ -579,6 +580,9 @@ class HybridRAGEngine:
                 return []
 
     def apply_sync_events(self, events: List[SyncedFileEvent]) -> Dict[str, int]:
+        """묶음(문서 10개 안팎)을 색인한다. ChromaDB·키워드 색인은 묶음 전체를 **한 번에** 쓴다 —
+        예전엔 문서마다 get·delete·upsert·count를 따로 불렀는데, ChromaDB는 부를 때마다 드는 몫이 커서
+        (색인이 커질수록 한 번에 수백 ms) 임베딩을 빼도 문서 하나에 0.3초 가까이 걸렸다(2026-11-20 측정)."""
         upserted_files = 0
         deleted_files = 0
         total_chunks = 0
@@ -586,21 +590,15 @@ class HybridRAGEngine:
             self._paths = None
             self._vec = None
         self.progress = {"file": "", "i": 0, "n": len(events)}   # 화면 진행 표시(지금 색인하는 문서·몇 번째)
-        parsed = []   # (사건, 조각 id, 글, 메타) — 다 나눈 뒤 한꺼번에 임베딩
+        parsed = []      # (사건, 조각 id, 글, 메타) — 다 나눈 뒤 한꺼번에 임베딩
+        drop_ids = []    # 색인에서 지울 문서(지운 문서·조각이 없는 문서)
 
         for ev in events:
             self.progress["file"] = ev.rel_path or ev.file_name
             if ev.action == "delete":
-                keyword_index.delete_file(ev.file_id)
-                with self._lock:
-                    try:
-                        self.collection.delete(where={"file_id": ev.file_id})
-                        self._cached_chunk_count = self.collection.count()
-                    except Exception:
-                        pass
+                drop_ids.append(ev.file_id)
                 deleted_files += 1
                 continue
-
             chunks = self.parser.parse_markdown(
                 file_id=ev.file_id,
                 file_name=ev.file_name,
@@ -609,57 +607,53 @@ class HybridRAGEngine:
                 rel_path=ev.rel_path or ev.file_name,
             )
             if not chunks:
-                keyword_index.delete_file(ev.file_id)
-                with self._lock:
-                    try:
-                        self.collection.delete(where={"file_id": ev.file_id})
-                    except Exception:
-                        pass
+                drop_ids.append(ev.file_id)
                 continue
-
             # 파일당 조각 상한은 없앴다(예전 300개) — 긴 문서의 뒷부분이 검색에서 빠지면 RAG 의미가 없다(사용자 지적)
-            self._harvest_to_cache({"file_id": ev.file_id})   # 고친 문서: 바뀌지 않은 문단의 벡터는 그대로 쓴다
             parsed.append((ev, [c.chunk_id for c in chunks], [c.text for c in chunks], [c.metadata for c in chunks]))
 
-        # 묶음(문서 10개 안팎)의 조각을 한꺼번에 벡터로 — 문서마다 따로 하면 짧은 문서는 몇 조각뿐이라 GPU가 놀았다
+        up_ids = [ev.file_id for ev, _, _, _ in parsed]
+        if up_ids:
+            # 고친 문서: 바뀌지 않은 문단의 벡터는 그대로 쓴다(지우기 전에 캐시로)
+            self._harvest_to_cache({"file_id": {"$in": up_ids}})
+
+        # 묶음의 조각을 한꺼번에 벡터로 — 문서마다 따로 하면 짧은 문서는 몇 조각뿐이라 GPU가 놀았다
+        all_ids = [i for _, ids, _, _ in parsed for i in ids]
         all_docs = [d for _, _, docs, _ in parsed for d in docs]
+        all_metas = [m for _, _, _, metas in parsed for m in metas]
         all_vecs = self._embed_passages(all_docs) if all_docs else []
-        pos = 0
-        for ev, ids, documents, metadatas in parsed:
-            self.progress["file"] = ev.rel_path or ev.file_name
-            embeddings = all_vecs[pos:pos + len(documents)] if all_vecs is not None else None
-            pos += len(documents)
-            with self._lock:
+
+        with self._lock:
+            gone = drop_ids + up_ids
+            for k in range(0, len(gone), 500):
                 try:
-                    self.collection.delete(where={"file_id": ev.file_id})
+                    self.collection.delete(where={"file_id": {"$in": gone[k:k + 500]}})
                 except Exception:
                     pass
+            for k in range(0, len(all_ids), UPSERT_ROWS):
+                sl = slice(k, k + UPSERT_ROWS)
+                part = dict(ids=all_ids[sl], documents=all_docs[sl], metadatas=all_metas[sl])
+                if all_vecs is not None:
+                    part["embeddings"] = all_vecs[sl]
                 try:
-                    if embeddings is not None:
-                        self.collection.upsert(ids=ids, documents=documents, metadatas=metadatas, embeddings=embeddings)
-                    else:
-                        self.collection.upsert(ids=ids, documents=documents, metadatas=metadatas)
+                    self.collection.upsert(**part)
                 except Exception as e:
                     if "dimension" in str(e).lower():
                         print(f"[RAG] 임베딩 차원 변경 감지, 컬렉션 재생성 후 재시도: {e}")
                         self.reset_collection()
-                        if embeddings is not None:
-                            self.collection.upsert(ids=ids, documents=documents, metadatas=metadatas, embeddings=embeddings)
-                        else:
-                            self.collection.upsert(ids=ids, documents=documents, metadatas=metadatas)
+                        self.collection.upsert(**part)
                     else:
                         raise
-                try:
-                    self._cached_chunk_count = self.collection.count()
-                except Exception:
-                    pass
+            try:
+                self._cached_chunk_count = self.collection.count()
+            except Exception:
+                pass
 
-            keyword_index.add(ev.file_id, ids, documents)
+        keyword_index.replace_files(drop_ids, [(ev.file_id, ids, docs) for ev, ids, docs, _ in parsed])
+        for ev, ids, _, _ in parsed:
             upserted_files += 1
             total_chunks += len(ids)
-            self.progress["i"] += 1
-            time.sleep(0.01)
-
+        self.progress["i"] = len(parsed)
         self.progress["file"] = ""
         return {
             "upserted_files": upserted_files,
