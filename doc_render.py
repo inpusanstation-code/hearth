@@ -162,7 +162,7 @@ def fb2_markdown(path: Path) -> str:
     return (f"저자: {author}\n\n" if author else "") + "\n\n".join(out)
 
 
-RENDER_VERSION = 3   # 그리는 방식을 바꾸면 올린다(예전 그림 캐시를 버림)
+RENDER_VERSION = 4   # 그리는 방식을 바꾸면 올린다(예전 그림 캐시를 버림)
 RENDER_CACHE_KEEP = 60
 
 

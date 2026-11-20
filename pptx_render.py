@@ -249,10 +249,14 @@ def _rpr(rpr: Optional[ET.Element], c: _Ctx) -> Dict:
     col = _color(rpr.find(A + "solidFill"), c.theme)
     if col:
         d["color"] = col
+    for t in ("ea", "latin"):   # 글꼴 이름(테마 글꼴 '+mn-lt' 같은 건 건너뜀) — PC에 있으면 그 글꼴로
+        f = rpr.find(A + t)
+        if f is not None and f.get("typeface") and not f.get("typeface").startswith("+"):
+            d.setdefault("font", f.get("typeface"))
     return d
 
 
-def _txt_html(body: Optional[ET.Element], c: _Ctx, kind: str, inherited: List[Optional[ET.Element]]) -> str:
+def _txt_html(body: Optional[ET.Element], c: _Ctx, kind: str, inherited: List[Optional[ET.Element]], font_color: Optional[str] = None) -> str:
     """txBody → HTML. kind: title|body|other — 글자 크기 기본값을 마스터 글 모양에서. inherited: 레이아웃·마스터의 같은 자리 txBody(lstStyle 기본값)"""
     if body is None:
         return ""
@@ -281,8 +285,12 @@ def _txt_html(body: Optional[ET.Element], c: _Ctx, kind: str, inherited: List[Op
         ppr = p.find(A + "pPr")
         lvl = int(ppr.get("lvl", "0")) if ppr is not None else 0
         base = dict(_lvl_default(c.styles, kind, lvl))
+        if font_color:   # 도형 스타일의 글자 색(p:style/a:fontRef) — 레이아웃·도형 lstStyle보다 앞
+            base["color"] = font_color
         for ch in chain:
             base.update(ch.get(lvl, {}))
+        if ppr is not None:   # 문단 기본 글 모양(pPr/defRPr) — 색·크기·굵기를 여기 적는 덱이 있다(글자마다 rPr 없이)
+            base.update(_rpr(ppr.find(A + "defRPr"), c))
         algn = (ppr.get("algn") if ppr is not None and ppr.get("algn") else base.get("algn")) or "l"
         own = _bu(ppr) if ppr is not None else {}
         bullet = own["bu"] if "bu" in own else base.get("bu", "")
@@ -312,6 +320,8 @@ def _txt_html(body: Optional[ET.Element], c: _Ctx, kind: str, inherited: List[Op
                 st.append("text-decoration:underline")
             if d.get("color"):
                 st.append(f"color:{d['color']}")
+            if d.get("font"):
+                st.append("font-family:'" + re.sub(r"[^\w \-가-힣]", "", d["font"]) + "'," + FONT_STACK)
             runs.append(f'<span style="{";".join(st)}">{_esc(t.text)}</span>')
         if not size and end_rpr is not None and end_rpr.get("sz"):
             size = int(end_rpr.get("sz")) / 100
@@ -417,7 +427,8 @@ def _shape(el: ET.Element, c: _Ctx, off=(0, 0), scale=(1.0, 1.0), master_layer=F
         _, msp = _find_ph([m], ph)
         if msp is not None and msp is not inherited_sp:
             inh.append(msp.find(P + "txBody"))
-    txt = _txt_html(el.find(P + "txBody"), c, kind, inh)
+    fref = el.find(P + "style/" + A + "fontRef")
+    txt = _txt_html(el.find(P + "txBody"), c, kind, inh, _color(fref, c.theme) if fref is not None else None)
     if not txt and (not fill or fill == "none") and "border:" not in ";".join(st):
         return ""
     return f'<div class="sh" style="{";".join(st)}">{txt}</div>'
@@ -539,8 +550,9 @@ def _text_styles(master: Optional[ET.Element], c_theme, sw: int) -> Dict:
     return out
 
 
+FONT_STACK = "'Pretendard Variable',-apple-system,'Malgun Gothic','Apple SD Gothic Neo',sans-serif"
 CSS = """<style>
-html,body{margin:0;background:#e9e9ec;color-scheme:light;font-family:"Pretendard Variable",-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+html,body{margin:0;background:#e9e9ec;color-scheme:light;font-family:@FONTS@}
 .deck{padding:14px;display:flex;flex-direction:column;gap:16px;align-items:center}
 .sw{width:100%;max-width:1280px}
 .no{color:#666;font-size:12px;margin:0 0 4px 2px}
@@ -561,7 +573,7 @@ img.sh{display:block}
 .tb .tx{padding:.3cqw .5cqw}
 .img-miss{background:repeating-linear-gradient(45deg,#eee,#eee 6px,#f7f7f7 6px,#f7f7f7 12px)}
 .other .tx{font-size:1.4cqw;color:#555}
-</style>"""
+</style>""".replace("@FONTS@", FONT_STACK)
 
 
 def render(path: Path) -> Dict:
