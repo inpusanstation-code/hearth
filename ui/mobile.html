@@ -3912,7 +3912,7 @@ body{font-family:'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',Pretendard
 table.xl{border-collapse:collapse;table-layout:fixed;background:#fff}
 table.xl td{border:1px solid #e3e3e3;padding:1px 3px;overflow:hidden;vertical-align:bottom;line-height:1.3;position:relative}
 table.xl td>div{overflow:hidden;white-space:pre}table.xl td.w>div{white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
-table.xl td.sp{overflow:visible}table.xl td.sp>div{position:relative;z-index:1}table.xl td.pc{overflow:visible}
+table.xl td.sp,table.xl td.ft,table.xl td.ft>div{overflow:visible}table.xl td.sp>div{position:relative;z-index:1}table.xl td.pc{overflow:visible}
 img.pic{position:absolute;z-index:2;max-width:none;box-shadow:0 1px 4px rgba(0,0,0,.18)}</style>`;
 // 같은 파일(주소·크기)을 이번에 다시 열면 그려 둔 것을 그대로(그림 blob 주소도 앱을 끌 때까지 살아 있다) — 사용자: "열리기까지 오래 걸린다"
 const XL_CACHE = new Map();
@@ -3923,6 +3923,16 @@ async function xlsxHtmlCached(uri, buf) {
   XL_CACHE.set(k, h);
   if (XL_CACHE.size > 6) XL_CACHE.delete(XL_CACHE.keys().next().value);
   return h;
+}
+// 글이 한 줄로 차지할 폭 어림(px) — 엑셀 넘치기·줄바꿈을 정하는 데만(데스크톱 xlsx_render._text_px와 같게)
+function xlTextPx(text, sz, bold) {
+  const em = sz * 96 / 72; let w = 0;
+  for (const line of String(text).split('\n')) { let lw = 0;
+    for (const ch of line) { const o = ch.codePointAt(0);
+      const wide = (o >= 0x1100 && o <= 0x11FF) || (o >= 0x2E80 && o <= 0xA4CF) || (o >= 0xAC00 && o <= 0xD7A3) || (o >= 0xF900 && o <= 0xFAFF) || (o >= 0xFF00 && o <= 0xFF60);
+      lw += em * (wide ? 0.92 : " .,:;'|!il()".includes(ch) ? 0.28 : /[A-Z]/.test(ch) ? 0.62 : /[0-9]/.test(ch) ? 0.55 : 0.5); }
+    w = Math.max(w, lw); }
+  return bold ? w * 1.06 : w;
 }
 async function xlsxHtml(buf) {
   await loadScript('/lib/xlsx.full.min.js');
@@ -3975,7 +3985,7 @@ async function xlsxHtml(buf) {
     c.push('vertical-align:' + (v === 'top' ? 'top' : v === 'center' || v === 'justify' || v === 'distributed' ? 'middle' : 'bottom'));
     if (+at(a, 'indent')) c.push(`padding-left:${+at(a, 'indent') * 9 + 3}px`);
     const fid = +at(x, 'numFmtId') || 0;
-    return { css: c.filter(Boolean).join(';'), wrap: at(a, 'wrapText') === '1' || at(a, 'wrapText') === 'true', fmt: numFmts.get(fid) || BUILTIN[fid] || 'General', hasAlign: !!h }; });
+    return { css: c.filter(Boolean).join(';'), wrap: at(a, 'wrapText') === '1' || at(a, 'wrapText') === 'true', fmt: numFmts.get(fid) || BUILTIN[fid] || 'General', hasAlign: !!h, h: h || 'general', sz: +at(kid(kids(kid(st?.documentElement, 'fonts'), 'font')[+at(x, 'fontId') || 0], 'sz'), 'val') || 11, b: /font-weight:700/.test(fonts[+at(x, 'fontId') || 0] || '') }; });
   // 숫자·날짜 서식
   const isDateFmt = f => /^(?!.*0[.,]0).*[ymdhs]/i.test(f.replace(/\[[^\]]*\]|"[^"]*"|\\./g, '')) && !/^general$/i.test(f);
   const fmtDate = (serial, f) => { const d = new Date(Math.round((serial - 25569) * 86400000)), Y = d.getUTCFullYear(), M = d.getUTCMonth() + 1, D = d.getUTCDate(), h = d.getUTCHours(), mi = d.getUTCMinutes(), s3 = d.getUTCSeconds();
@@ -4019,7 +4029,8 @@ async function xlsxHtml(buf) {
         const fr = kid(an, 'from'), to = kid(an, 'to'), ex = kid(an, 'ext'), num2 = (el, n) => +(kid(el, n)?.textContent || 0);
         let r = fr ? num2(fr, 'row') + 1 : 1, c = fr ? num2(fr, 'col') + 1 : 1, x = fr ? Math.round(num2(fr, 'colOff') / 9525) : 0, y = fr ? Math.round(num2(fr, 'rowOff') / 9525) : 0, w = 0, h = 0;
         if (ex) { w = Math.round(+at(ex, 'cx') / 9525); h = Math.round(+at(ex, 'cy') / 9525); }
-        else if (to) { w = { tr: num2(to, 'row') + 1, tc: num2(to, 'col') + 1, tx: Math.round(num2(to, 'colOff') / 9525), ty: Math.round(num2(to, 'rowOff') / 9525) }; }
+        else if (to) { w = { tr: num2(to, 'row') + 1, tc: num2(to, 'col') + 1, tx: Math.round(num2(to, 'colOff') / 9525), ty: Math.round(num2(to, 'rowOff') / 9525) };
+          maxR = Math.max(maxR, w.tr); maxC = Math.max(maxC, w.tc); }   // 끝 칸까지 표를 늘린다 — 안 그러면 그림이 표 밖으로 나가 다음 시트와 겹친다
         if (an.localName === 'absoluteAnchor') { const ps = kid(an, 'pos'); x = Math.round(+at(ps, 'x') / 9525); y = Math.round(+at(ps, 'y') / 9525); r = c = 1; }
         const k = r + ',' + c; if (!pics.has(k)) pics.set(k, []); pics.get(k).push({ u, x, y, w, h, r, c }); maxR = Math.max(maxR, r); maxC = Math.max(maxC, c); } }
     const merges = new Map(), covered = new Set();
@@ -4038,8 +4049,18 @@ async function xlsxHtml(buf) {
         const cell = cells.get(k) || { txt: '', num: false, xf: { css: '', wrap: false } }, [rs, cs] = merges.get(k) || [1, 1];
         let css = cell.xf.css; if (cell.num && !css.includes('text-align')) css += ';text-align:right';
         const cls = [], pl = pics.get(k) || []; let dst = '';
-        if (cell.txt) { if (cell.xf.wrap) cls.push('w'); else { const nx = c + cs; const free = cs === 1 && !cell.num && nx <= maxC && !covered.has(r + ',' + nx) && !val(r, nx);
-          if (free) { cls.push('sp'); let av = cw(c) - 6, q = nx; while (q <= maxC && !covered.has(r + ',' + q) && !val(r, q) && !merges.has(r + ',' + q)) { av += cw(q); q++; } dst = ` style="width:${av}px"`; } else cls.push('w'); } }
+        if (cell.txt) { if (cell.xf.wrap) cls.push('w'); else {
+          // 칸 안에 들어가는 글은 넘기지 않는다(가운데 맞춤 글이 옆 칸에 걸쳐 선이 글을 가르던 것), 넘치면 맞춤 쪽 빈 칸으로(엑셀처럼)
+          let own = -6; for (let q = c; q < c + cs; q++) own += cw(q);
+          const empty = q => q >= 1 && q <= maxC && !covered.has(r + ',' + q) && !merges.has(r + ',' + q) && !val(r, q);
+          const run = (q, d) => { let t = 0; while (empty(q)) { t += cw(q); q += d; } return t; };
+          const h = cell.xf.h || 'general';
+          if (xlTextPx(cell.txt, cell.xf.sz || 11, cell.xf.b) <= own * 1.05) cls.push(!/\s/.test(cell.txt) || empty(c + cs) && (!(h === 'center' || h === 'centerContinuous') || empty(c - 1)) ? 'ft' : 'w');   // 옆이 차 있으면 정말 넘칠 때만 줄바꿈
+          else if (cell.num) cls.push('w');
+          else if (h === 'general' || h === 'left' || h === 'fill') { const rt = run(c + cs, 1); if (rt) { cls.push('sp'); dst = ` style="width:${own + rt}px"`; } else cls.push('w'); }
+          else if (h === 'right') { const lt = run(c - 1, -1); if (lt) { cls.push('sp'); dst = ` style="width:${own + lt}px;margin-left:${-lt}px"`; } else cls.push('w'); }
+          else if (h === 'center' || h === 'centerContinuous') { const sd = Math.min(run(c - 1, -1), run(c + cs, 1)); if (sd) { cls.push('sp'); dst = ` style="width:${own + 2 * sd}px;margin-left:${-sd}px"`; } else cls.push('w'); }
+          else cls.push('w'); } }
         if (pl.length) cls.push('pc');
         const at2 = (rs > 1 ? ` rowspan="${rs}"` : '') + (cs > 1 ? ` colspan="${cs}"` : '') + (cls.length ? ` class="${cls.join(' ')}"` : '');
         const im = pl.map(p => `<img class="pic" src="${p.u}" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px" alt="">`).join('');
