@@ -789,12 +789,11 @@ IMPORT_MAX = 60 * 1024 * 1024
 def note_import_url(request: Request, req: ImportUrlRequest):
     """🔗 링크로 가져오기(2026-11-20): 웹 주소의 HTML·PDF·문서를 받아 기본 볼트 '받은 문서/'에 저장하고 색인.
     HTML은 <base href=원래 주소>를 끼워 그 사이트의 CSS·그림이 그대로 보이게(▶ 실행해서 보기도 그대로).
-    claude.ai 링크는 내용이 로그인·내부 API 뒤에 있어 받을 수 없다 → 결과물 내려받기 안내. 이 PC 화면에서만."""
+    claude.ai 링크는 내용이 로그인·내부 API 뒤에 있어 받을 수 없다 → 결과물 내려받기 안내.
+    이 PC 화면 + 짝지은 휴대폰(PC 연결 모드, mobile_link.ALLOWED — 토큰은 문지기가 확인)."""
     import html as _html
     import requests as _rq
     from urllib.parse import urlparse, unquote
-    if mobile_link.needs_token(request.scope):
-        raise HTTPException(403, "이 PC에서만")
     url = (req.url or "").strip()
     if not re.match(r"^https?://", url, re.I):
         raise HTTPException(400, "http:// 또는 https://로 시작하는 주소를 넣어 주세요.")
@@ -835,7 +834,7 @@ def note_import_url(request: Request, req: ImportUrlRequest):
         if not re.search(r"<base\b", text, re.I):
             tag = f'<base href="{_html.escape(r.url, quote=True)}">'
             text = re.sub(r"(<head[^>]*>)", lambda mm: mm.group(1) + tag, text, count=1, flags=re.I) if re.search(r"<head[^>]*>", text, re.I) else tag + text
-        text = f"<!-- Hearth: {r.url} 에서 가져옴 ({datetime.now():%Y-%m-%d %H:%M}) -->\n" + text
+        text = f"<!-- Hearth: {r.url} 에서 가져옴 -->\n" + text   # 시각을 넣지 않는다 — 다시 가져와도 같은 내용이면 같은 파일
         body = text.encode("utf-8")
         ext = ".html"
     title = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", title or final.netloc).strip(" .")[:80] or "웹 문서"

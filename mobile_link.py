@@ -52,6 +52,7 @@ ALLOWED = [
     ("DELETE", r"/api/marks/[A-Za-z0-9_-]+"),
     ("POST", r"/api/passage/stream"),            # 고른 글·문서 전체에 묻기
     ("POST", r"/api/notes/transcribe"),          # 🎧 녹음 파일로 메모(키는 PC에)
+    ("POST", r"/api/notes/import-url"),          # 🔗 링크로 가져오기(PC가 받아 '받은 문서'에)
 ]
 _ALLOWED_RE = [(set(m.split("|")), re.compile(p + r"/?")) for m, p in ALLOWED]
 # 토큰 없이 열리는 것: 휴대폰 화면 자체·아이콘·짝짓기
