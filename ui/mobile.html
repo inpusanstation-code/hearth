@@ -4333,7 +4333,7 @@ async function pptxHtml(buf) {
     const anchor = { ctr: 'center', b: 'flex-end' }[bp('anchor', 't')] || 'flex-start';
     const vert = bp('vert', 'horz'), wrapNone = bp('wrap', 'square') === 'none';
     const vcss = vert === 'vert' || vert === 'eaVert' || vert === 'wordArtVertRtl' ? 'writing-mode:vertical-rl;' : vert === 'vert270' ? 'writing-mode:vertical-rl;transform:rotate(180deg);' : '';
-    return `<div class="tx" style="justify-content:${anchor};padding:${ins('tIns', 45720)}px ${ins('rIns', 91440)}px ${ins('bIns', 45720)}px ${ins('lIns', 91440)}px;${wrapNone ? 'white-space:nowrap;' : ''}${vcss}">${ps}</div>`;
+    return `<div class="tx${wrapNone ? ' nw' : ''}" style="justify-content:${anchor};padding:${ins('tIns', 45720)}px ${ins('rIns', 91440)}px ${ins('bIns', 45720)}px ${ins('lIns', 91440)}px;${wrapNone ? 'white-space:nowrap;' : ''}${vcss}">${ps}</div>`;
   }
   // 도형 모양(clip-path) — 흔한 것만, 나머지는 사각형
   const CLIP = { triangle: 'polygon(50% 0,100% 100%,0 100%)', rtTriangle: 'polygon(0 0,100% 100%,0 100%)', diamond: 'polygon(50% 0,100% 50%,50% 100%,0 50%)',
@@ -4503,6 +4503,7 @@ html,body{margin:0;background:#e6e7eb}body{padding:12px;font-family:"Malgun Goth
 .sh{position:absolute;box-sizing:border-box}.fl{position:absolute;inset:0;box-sizing:border-box}
 .tx,.tc{position:relative;display:flex;flex-direction:column;box-sizing:border-box;height:100%;width:100%;word-break:keep-all;overflow-wrap:break-word;line-height:1.2}
 .tc{height:auto;padding:0!important}.tx p,.tc p{margin:0;white-space:pre-wrap}
+.tx.nw{align-items:center}.tx.nw p{white-space:pre;width:max-content;min-width:100%}
 table.pt{border-collapse:collapse;table-layout:fixed}table.pt td{overflow:hidden}
 .sl-cap{font-size:20px;color:#666;margin:8px 2px 0}.sl-notes{font-size:22px;line-height:1.55;color:#333;background:#fff;border-left:5px solid #c9a227;border-radius:6px;padding:10px 16px;margin-top:8px}
 .sl-notes b{display:block;font-size:18px;color:#8a6d00;margin-bottom:4px}.sl-notes p{margin:0 0 4px}

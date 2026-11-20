@@ -627,6 +627,8 @@
   바탕(사용자: "원본 보기인데 다크 모드 효과가 불필요"): 슬라이드 사이 바탕을 앱 테마와 상관없이 어두운 회색(#2a2a2e)으로 칠했다 → 밝은 회색(#e9e9ec)·옅은 그림자, 슬라이드 안 색은 덱 그대로. `RENDER_VERSION` 3(그림 캐시 버림). 휴대폰은 이미 슬라이드를 문서 어둡게(뒤집기)에서 뺐다.
   글 모양(사용자 덱 IndyDCP3 강의자료 — 남색 표지에 검은 작은 글로 보여 '다크 모드'처럼 보였다): 색·크기·굵기를 글자(rPr)가 아니라 **문단 기본값 `pPr/defRPr`**에 적는 덱 → 상속 맨 끝에 넣음(`_txt_html`),
   도형 스타일 글자 색 `p:style/a:fontRef`(색 칠한 상자의 흰 글)을 맨 앞에, 글꼴 이름(`latin`/`ea`, 테마 글꼴 '+mn-lt'는 뺌) → `font-family:'이름',FONT_STACK`(PC에 있으면). `RENDER_VERSION` 4.
+  찌그러짐(사용자 덱 2022 IBM Orientation — 휴대폰에서 제목이 줄바꿈되며 아래 줄과 겹침): `wrap="none"`(줄을 바꾸지 않는 상자, spAutoFit) — 휴대폰 렌더러는 nowrap을 `.tx p{pre-wrap}`이 덮었고 데스크톱은 읽지 않았다
+  → `.tx.nw`(줄 안 바꿈·상자 양옆으로 넘침, 그 도형은 overflow 보이게). 데스크톱은 더: `normAutofit fontScale`(넘쳐서 25%로 줄인 글이 4배로 보임), 색 비침 `alpha`(15% 회색 칸이 짙은 회색) → rgba, 쪽 번호 칸 `fld slidenum`(‹#› 그대로) → 번호. `RENDER_VERSION` 5.
   시험: python-pptx로 만든 덱(제목·부제목·글머리 단계·굵게·도형·그림·표·묶음)·pptxgenjs 덱(마스터 배경·띠·바닥글·쪽 번호·어두운 배경·차트·표), 화면에서 열면 슬라이드 모양이 기본. **실제 PowerPoint로 만든 복잡한 덱은 아직.**
 - **표 문서 보기**(xlsx·xlsm·xls·csv·tsv의 읽기 모드): `sheet_view.py` + `/api/notes/sheet?path&sheet&offset&limit`(300행씩) → 엑셀처럼
   시트 탭·열 글자(A, B…)·행 번호, 열 글자 줄·첫 행(머리, 끌 수 있음 `hearth_sheet_header`)·행 번호는 굴려도 붙어 있다(`#notePreviewBody.sheet-mode`의 `.sheet-scroll` 안에서 굴림 —

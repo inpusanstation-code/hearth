@@ -96,7 +96,21 @@ def _hex_adj(hex6: str, el: ET.Element) -> str:
 
 
 def _color(el: Optional[ET.Element], theme: Dict[str, str]) -> Optional[str]:
-    """solidFill 같은 요소 안의 색 → '#rrggbb'"""
+    """solidFill 같은 요소 안의 색 → '#rrggbb'(비침 alpha가 있으면 'rgba(…)' — 15% 회색 칸이 짙은 회색으로 칠해지던 것)"""
+    col = _color0(el, theme)
+    if col and el is not None:
+        for ch in el:
+            a = ch.find(A + "alpha")
+            if a is not None and a.get("val"):
+                k = max(0.0, min(1.0, int(a.get("val")) / 100000))
+                if k < 0.999:
+                    h = col.lstrip("#")
+                    return f"rgba({int(h[0:2], 16)},{int(h[2:4], 16)},{int(h[4:6], 16)},{k:.3f})"
+            break
+    return col
+
+
+def _color0(el: Optional[ET.Element], theme: Dict[str, str]) -> Optional[str]:
     if el is None:
         return None
     for ch in el:
@@ -279,6 +293,8 @@ def _txt_html(body: Optional[ET.Element], c: _Ctx, kind: str, inherited: List[Op
         return out
     chain = [lst_levels(t) for t in reversed([t for t in inherited if t is not None])] + [lst_levels(body)]
     bp = body.find(A + "bodyPr")
+    na = bp.find(A + "normAutofit") if bp is not None else None
+    fscale = int(na.get("fontScale", "100000")) / 100000 if na is not None else 1.0   # 글이 넘쳐 PowerPoint가 줄여 둔 비율(예: 25%)
     anchor = (bp.get("anchor") if bp is not None else None) or ("ctr" if kind == "title" else "t")
     paras = []
     for p in body.findall(A + "p"):
@@ -304,6 +320,8 @@ def _txt_html(body: Optional[ET.Element], c: _Ctx, kind: str, inherited: List[Op
             if tag not in ("r", "fld"):
                 continue
             t = r.find(A + "t")
+            if tag == "fld" and r.get("type") == "slidenum":   # 쪽 번호 칸 — 적힌 글은 '‹#›'
+                t = ET.Element("t"); t.text = str(getattr(c.deck, "no", "") or "")
             if t is None or t.text is None:
                 continue
             d = dict(base)
@@ -311,7 +329,7 @@ def _txt_html(body: Optional[ET.Element], c: _Ctx, kind: str, inherited: List[Op
             size = size or d.get("sz")
             st = []
             if d.get("sz"):
-                st.append(f"font-size:{_fs(d['sz'], c)}")
+                st.append(f"font-size:{_fs(d['sz'] * fscale, c)}")
             if d.get("b"):
                 st.append("font-weight:700")
             if d.get("i"):
@@ -331,12 +349,13 @@ def _txt_html(body: Optional[ET.Element], c: _Ctx, kind: str, inherited: List[Op
         content = "".join(runs) or "&nbsp;"
         if bullet and runs:
             content = f'<span class="bu">{_esc(bullet)}</span>{content}'
-        paras.append(f'<p style="text-align:{ta};font-size:{_fs(size, c)};{indent}">{content}</p>')
+        paras.append(f'<p style="text-align:{ta};font-size:{_fs(size * fscale, c)};{indent}">{content}</p>')
     if not paras:
         return ""
     jc = {"t": "flex-start", "ctr": "center", "b": "flex-end"}.get(anchor, "flex-start")
     vert = bp is not None and (bp.get("vert") or "").startswith(("vert", "eaVert"))
-    return f'<div class="tx" style="justify-content:{jc};{"writing-mode:vertical-rl;" if vert else ""}">{"".join(paras)}</div>'
+    nw = " nw" if bp is not None and bp.get("wrap") == "none" else ""   # 줄을 바꾸지 않는 상자(제목 등) — 상자 양옆으로 넘친다
+    return f'<div class="tx{nw}" style="justify-content:{jc};{"writing-mode:vertical-rl;" if vert else ""}">{"".join(paras)}</div>'
 
 
 # ---------- 도형 ----------
@@ -557,11 +576,12 @@ html,body{margin:0;background:#e9e9ec;color-scheme:light;font-family:@FONTS@}
 .sw{width:100%;max-width:1280px}
 .no{color:#666;font-size:12px;margin:0 0 4px 2px}
 .slide{position:relative;width:100%;overflow:hidden;container-type:inline-size;background:#fff;color:#000;box-shadow:0 1px 6px rgba(0,0,0,.18);border-radius:3px}
-.sh{position:absolute;box-sizing:border-box;display:flex;overflow:hidden}
+.sh{position:absolute;box-sizing:border-box;display:flex;overflow:hidden}.sh:has(> .tx.nw){overflow:visible}
 img.sh{display:block}
 .ln{position:absolute;box-sizing:border-box}
 .tx{display:flex;flex-direction:column;width:100%;padding:.55cqw .9cqw;box-sizing:border-box;line-height:1.18;word-break:keep-all;overflow-wrap:anywhere}
 .tx p{margin:0 0 .25em}
+.tx.nw{align-items:center}.tx.nw p{white-space:pre;width:max-content;min-width:100%}
 .bu{display:inline-block;width:1.1em;margin-left:-1.1em;text-align:left}
 .tx p:has(.bu){padding-left:1.1em}
 .tbw{overflow:visible}
@@ -608,6 +628,7 @@ def render(path: Path) -> Dict:
             styles = _text_styles(mroot, deck.theme, sw)
             ph_maps = [_ph_map(lroot), _ph_map(mroot)]
             hidden = sroot.get("show") == "0"
+            deck.no = no   # 쪽 번호 칸(fld slidenum)에 넣을 번호
             # 배경: 슬라이드 → 레이아웃 → 마스터
             bg = None
             for prt, rt in ((part, sroot), (layout_part, lroot), (master_part, mroot)):
