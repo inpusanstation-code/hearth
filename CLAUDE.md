@@ -95,6 +95,15 @@
   6천 문서 **94.3초**(ChromaDB 44초 · 키워드 21.6초(낱말 나누기) · 훑기·읽기 10.6초). 처음(①~⑤ 전)은 처음 1천 개에만 345초였다.
   ⑥ 키워드 낱말 나누기(`keyword_index.normalize`): 같은 낱말이 수없이 되풀이되니 낱말마다 결과를 기억(`_tok_cache`, 30만 개 넘으면 비움) — 결과 같음(글 920만 자, 코드·전각·특수 문자 포함 비교).
   16.4초 → 2.0초, 6천 문서 **76.1초**(ChromaDB 42초 · 키워드 6.9초 · 훑기·읽기 9.8초).
+  ⑦ **ChromaDB를 뺌 → `vector_store.py`**(`data/chroma_db/hearth_vectors.sqlite`, 표 하나: id·fid·rel·meta JSON·vec float32·doc — 폴더 이름은 예전 그대로).
+  검색은 이미 Hearth가 직접(정확 비교 `_exact_candidates` + 키워드)이라 ChromaDB는 넣고 꺼내는 곳뿐이었는데 글을 뺀 뒤에도 조각 하나 1.1ms(HNSW 그래프·메타 색인·로그).
+  `VectorStore`가 컬렉션과 같은 모양(upsert/add·get(ids·where·limit·offset·include)·delete·count·query — where는 값·$eq·$ne·$in·$nin·$and·$or, 결과 순서 = 넣은 순서,
+  벡터 없이 넣거나 글로 찾으면 ChromaDB 기본 모델(MiniLM)로 계산, 차원이 다르면 'dimension' 오류 → rag_engine이 비우고 다시) — rag_engine 호출은 그대로.
+  **예전 색인은 처음 켤 때 한 번 옮긴다**(`migrate_from_chroma`, info 'migrated' — ChromaDB에 글이 있던 판·chunk_store 판 모두, 벡터 그대로라 다시 임베딩 안 함).
+  못 옮기면 빈 저장소 + 색인 기록을 'migration-failed'로 → 다음 색인이 전체 재색인. 예전 ChromaDB 파일(chroma.sqlite3·HNSW 폴더)은 지우지 않는다(되돌아가도 쓰게 — 자리가 아까우면 나중에 지워도 됨).
+  chromadb 패키지는 남긴다(기본 임베딩 `local`·옮기기). `chunk_store.py`는 옮기기에서만 쓴다.
+  시험: 예전 코드(두 판)·새 코드로 같은 볼트 → 조각 글·메타·문서 조각 목록·query 같음, 두 판 모두 옮긴 뒤 같음·벡터 비트까지 같음, where·차원·같은 id 다시 넣기 등 14가지, 증분, API(상태·문서·연관 문서·모바일 내보내기).
+  6천 문서 **25.5초**(저장 42초 → 2.6초 · 남은 건 조각 나누기 6.7초 · 키워드 6.5초 · 훑기·읽기 8.4초), 검색 준비(벡터 전체 읽기) 3만 2천 조각 0.57초. 색인 폴더 19MB → 16MB.
   **문서 읽기**: DOCX는 python-docx `p.style`이 문단마다 스타일 목록 전체를 훑었다 → 스타일 이름 표를 한 번(문단 3천 개 2.78초 → 0.19초, 결과 같음).
   XLSX 색인 글 뽑기는 **python-calamine**(Rust, 미리 빌드된 휠 — 새 의존성)으로(`_xlsx_sheets_calamine`, 3만 행 1.74초 → 0.51초, 못 읽으면 openpyxl).
   값을 openpyxl 꼴로 맞춘다(`_calamine_value`: 1.0 → 1, 날짜 → 자정 datetime, '' → None) — 글이 달라지면 임베딩 캐시를 못 쓴다. 시험 파일 3개에서 추출 글이 예전과 같음.

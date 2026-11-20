@@ -3,7 +3,6 @@ import json
 import re
 import threading
 import time
-import chromadb
 import httpx
 import numpy as np
 from openai import OpenAI
@@ -11,7 +10,7 @@ from openai import OpenAI
 import llm
 import model_setup
 import keyword_index
-import chunk_store
+import vector_store
 import prompts
 from config import CHROMA_DB_DIR, AppSettings, load_settings, save_settings
 from note_parser import NoteParser
@@ -38,6 +37,7 @@ def provider_label(settings: AppSettings) -> str:
 
 
 INDEX_INFO_FILE = CHROMA_DB_DIR / "hearth_index.json"
+VECTOR_DB_FILE = CHROMA_DB_DIR / "hearth_vectors.sqlite"   # 조각 저장소(vector_store) — 폴더 이름은 예전 그대로
 UPSERT_ROWS = 4000   # ChromaDB에 한 번에 넣는 조각 수(묶음 하나는 대개 이보다 작다 — 아주 긴 문서만 나눠 넣는다)
 
 
@@ -77,8 +77,22 @@ class HybridRAGEngine:
         self._vec: Optional[Dict[str, Any]] = None     # 정확 검색용 벡터 전체(메모리, 색인이 바뀌면 비움)
         self.progress: Dict[str, Any] = {"file": "", "i": 0, "n": 0}
         self.parser = NoteParser()
-        self.chroma_client = chromadb.PersistentClient(path=str(CHROMA_DB_DIR))
-        self.collection = self._get_or_create_collection()
+        # 조각 저장소: ChromaDB 대신 SQLite 표 하나(vector_store.py — 왜인지는 그 파일 머리). 예전 ChromaDB 색인은 처음 한 번 옮긴다
+        self.collection = vector_store.VectorStore(VECTOR_DB_FILE)
+        if not self.collection.info("migrated"):
+            t = time.time()
+            try:
+                n = vector_store.migrate_from_chroma(
+                    self.collection, CHROMA_DB_DIR,
+                    on_progress=lambda i, total: print(f"[조각 저장소] 예전 ChromaDB 색인 옮기는 중 {i}/{total}"))
+                if n:
+                    print(f"[조각 저장소] 예전 ChromaDB 색인 조각 {n}개를 옮김({time.time() - t:.1f}초)")
+            except Exception as e:
+                # 옮기지 못하면 빈 저장소로 — 다음 색인이 처음부터 만든다(임베딩 캐시가 있어 계산은 대부분 건너뜀)
+                print(f"[조각 저장소] 예전 색인을 옮기지 못함 — 다시 색인합니다: {e}")
+                self.collection.clear()
+                self.collection.set_info("migrated", "1")
+                self._stamp("migration-failed")   # 지금 설정과 다르게 → 다음 색인이 전체 재색인(색인 기록은 '다 했다'로 남아 있으므로)
         try:
             self._cached_chunk_count = self.collection.count()
         except Exception:
@@ -101,14 +115,6 @@ class HybridRAGEngine:
             INDEX_INFO_FILE.write_text(json.dumps({"embed": sig}), encoding="utf-8")
         except Exception:
             pass
-
-    def _get_or_create_collection(self):
-        with self._lock:
-            # 조각 글은 ChromaDB 밖에(chunk_store) — ChromaDB가 글마다 만드는 전문 검색 색인이 저장 시간의 대부분이었다
-            return chunk_store.StoredCollection(self.chroma_client.get_or_create_collection(
-                name="obsidian_vault",
-                metadata={"hnsw:space": "cosine"},
-            ))
 
     def _get_all(self, include: List[str], page: int = 5000) -> Dict[str, Any]:
         """모든 조각을 나눠 읽는다 — 한 번에 get()하면 조각이 수만 개일 때 ChromaDB가 'too many SQL variables'로 실패한다
@@ -174,13 +180,8 @@ class HybridRAGEngine:
             n = self._harvest_to_cache()
             if n:
                 print(f"[임베딩 캐시] 재색인 전에 조각 {n}개의 벡터를 보관")
-            try:
-                self.chroma_client.delete_collection("obsidian_vault")
-            except Exception:
-                pass
-            self.collection = self._get_or_create_collection()
+            self.collection.clear()
             keyword_index.clear()
-            chunk_store.clear()
             self._cached_chunk_count = 0
             self._paths = None
             self._vec = None
