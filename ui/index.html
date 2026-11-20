@@ -3770,8 +3770,8 @@
       const b = document.getElementById('pdfScroll').getBoundingClientRect();
       pdfSetScale(pdfView.scale * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientY - b.top);
     }, { passive: false });
-    // PDF 원본 보기: 고른 적이 있으면 다음 PDF도 원본으로 연다(PDF를 다른 보기로 바꾸면 다시 읽기 모드로)
-    const pdfPrefersOriginal = () => { try { return localStorage.getItem('hearth_pdf_original') === '1'; } catch (_) { return false; } };
+    // PDF는 원본 보기가 기본(2026-11-20, 사용자 요청). 다른 보기를 누르면 그걸 기억해 다음 PDF도(hearth_pdf_view — 예전 hearth_pdf_original은 쓰지 않음)
+    const pdfPrefersOriginal = () => { try { return localStorage.getItem('hearth_pdf_view') !== 'text'; } catch (_) { return true; } };
     // ---------- 읽기 모드의 '✨ AI 정리본' 보기 (2026-11-02, 사용자: "PDF 읽기 모드에서 AI가 보기 좋게 정리한 글로") ----------
     // 문서(PDF·HWP·DOCX…, 표·코드 문서는 빼고)면 읽기 칸 머리에 [📄 추출 원문 | ✨ AI 정리본]. 고른 쪽을 기억해(hearth_read_tidy) 다음 문서도 그쪽으로:
     // 이미 정리해 둔 문서(서버 캐시)는 AI 없이 바로, 짧은 문서(10구역 이하)는 저절로 정리, 긴 문서는 [정리 시작] 안내만(열기만 해도 AI 비용이 크게 들지 않게)
@@ -3938,7 +3938,7 @@
 
     // 보기 버튼을 누를 때만 PDF 보기 습관을 기억한다(다른 문서를 열며 저절로 읽기 모드로 바뀔 때는 기억을 지우지 않게)
     function pickNoteMode(mode) {
-      if (isPdfNote(currentNoteDetail)) { try { localStorage.setItem('hearth_pdf_original', mode === 'original' ? '1' : '0'); } catch (_) {} }
+      if (isPdfNote(currentNoteDetail)) { try { localStorage.setItem('hearth_pdf_view', mode === 'original' ? 'original' : 'text'); } catch (_) {} }
       setNoteEditorMode(mode);
     }
     function setNoteEditorMode(mode) {

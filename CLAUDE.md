@@ -427,8 +427,8 @@
 - 버튼 순서: 읽기 모드 → 마크다운 원본 → 분할 편집(사용자 요청) → PDF면 📄 원본 PDF. 기본은 읽기 모드.
 - **📄 원본 PDF**(2026-10-30, 사용자 요청): `/api/notes/original?path=`(PDF만, `_resolve_safe_note_path`로 볼트·소스 밖은 막음, `inline`)를
   `#noteOriginalPane`의 iframe으로 — 창(WebView2/Chromium)의 PDF 보기 프로그램이 쪽 넘기기·확대·찾기·인쇄를 한다. 누를 때만 불러온다(`dataset.src`).
-  PDF에서 원본을 고르면 다음 PDF도 원본으로 연다(localStorage `hearth_pdf_original`, **버튼을 누를 때만** 기억 — `pickNoteMode`. 다른 문서를 열며 저절로
-  읽기 모드로 바뀌는 건 기억을 지우지 않는다). PDF가 아니면 버튼을 숨기고 읽기 모드로.
+  **PDF는 원본 보기가 기본**(2026-11-20, 사용자 요청). 다른 보기를 누르면 기억해 다음 PDF도 그쪽으로(localStorage `hearth_pdf_view` original|text — 예전 `hearth_pdf_original`은 버림,
+  **버튼을 누를 때만** 기억 — `pickNoteMode`. 다른 문서를 열며 저절로 읽기 모드로 바뀌는 건 기억을 지우지 않는다). PDF가 아니면 버튼을 숨기고 읽기 모드로.
 - **앱 안 PDF 보기**(2026-11-02, 사용자: "원본 보기에서도 우클릭 브라우징"): 브라우저 PDF 보기(iframe)는 앱이 손댈 수 없는 별도 프로그램이라
   마우스 이벤트가 앱에 오지 않아 오른쪽 버튼 끌기가 안 됐다 → 원본 보기는 PDF.js(3.11.174, cdnjs, 처음 쓸 때만 받음 `ensurePdfJs`)로 앱이 직접 그린다.
   `#pdfScroll`(앱의 칸)에 쪽(`.pdf-page` 캔버스 + 투명 `textLayer` — 글 고르기·복사)을 놓으니 끌기 스크롤(`scrollableAt`)이 저절로 된다.
