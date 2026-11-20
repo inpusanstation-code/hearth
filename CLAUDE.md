@@ -153,6 +153,8 @@
   `.json`도 색인 대상인데 `data/`는 건너뛰지 않아 추출 캐시(`extracted_cache/<해시>.json`)·서식 캐시·대화까지 색인하고, **문서를 색인할 때마다 캐시 파일이 늘어 대상이 끝없이 불어났다**(77,266 → 91,901).
 - `cloud_sync._iter_supported_files`: 볼트·소스가 Hearth 폴더를 품으면 Hearth 폴더 통째로, Hearth 폴더 자체면 `data/`를 건너뛴다(`_app_inside`·`_rel_inside`, 볼트 기준 상대 경로로 비교 — Windows 대소문자). 기본 볼트 `data/vault_cache`는 그대로. 이미 색인된 것은 다음 색인 때 삭제로 빠진다.
 - 설정 화면 볼트 칸 아래 `#vaultActual`: **지금 실제로 색인하는 폴더**·문서 수·켠 자료 소스 + 경고(`/api/status`의 `vault_info` ← `server._vault_info`·`_folder_warning`: 드라이브 맨 위·사용자 폴더 전체·Hearth 폴더 자체·Hearth 폴더를 품은 폴더).
+- 문구(사용자: "cache 폴더를 색인할 필요가 있나? 문서를 넣어 둔 폴더도 아닌데" — 실제 원인은 그 아래 자료 소스 'HSJ: D:\HSJ'였고 경고가 기본 볼트 줄에 붙어 보였다): 칸 이름 '기본 볼트 경로' + "Hearth 기본 볼트 — 앱이 만든 노트·받은 문서가 저장되는 곳, 이름은 cache지만 캐시가 아님".
+  `#vaultActual`은 줄마다 이름(🏠 기본 볼트 / 📦 자료 소스 '이름')을 붙이고 경고도 "⚠ 자료 소스 'HSJ': …" + [이 소스 고치기 ↓](`focusExtraSource` — 자료 소스 목록의 그 줄로 굴리고 반짝).
 - 설정을 못 받은 채(`settingsFormFilled` 거짓·`appSettings` 빔) [저장]하면 빈 칸으로 볼트·AI 설정을 덮으므로 막고 다시 받는다.
 
 ## 볼트 폴더가 안 보일 때 (2026-10-29, "다시 켜면 볼트가 기본 폴더로 초기화됨")
