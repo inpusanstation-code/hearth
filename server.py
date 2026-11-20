@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 import threading
 import time
+import win_titlebar
 import uuid
 from typing import Any, List, Dict, Optional
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
@@ -758,6 +759,7 @@ def note_run_html(request: Request, req: RunHtmlRequest):
             RUN_WINDOWS[:] = [w for w in RUN_WINDOWS if getattr(w, "gui", True)]
             w = webview.create_window(f"▶ {target.name} — Hearth", url=url, width=1280, height=820,
                                       min_size=(480, 360), text_select=True, zoomable=True)
+            win_titlebar.follow(w)
             RUN_WINDOWS.append(w)
             return {"ok": True, "where": "window"}
         except Exception as e:
@@ -855,6 +857,20 @@ def note_import_url(request: Request, req: ImportUrlRequest):
         request_sync()
     return {"ok": True, "path": dest.relative_to(vault).as_posix(), "name": dest.name, "url": r.url,
             "has_script": ext == ".html" and bool(re.search(rb"<script\b", body, re.I))}
+
+
+class TitlebarRequest(BaseModel):
+    theme: str
+
+
+@app.post("/api/ui/titlebar")
+def ui_titlebar(request: Request, req: TitlebarRequest):
+    """창 제목 줄 색을 화면 테마(dark|light)에 맞춘다 — Windows만(win_titlebar.py), 이 PC 화면에서만"""
+    if mobile_link.needs_token(request.scope):
+        raise HTTPException(403, "이 PC에서만")
+    if req.theme not in ("dark", "light"):
+        raise HTTPException(400, "dark 또는 light")
+    return {"ok": True, "windows": win_titlebar.apply_all(req.theme)}
 
 
 class OpenLinkRequest(BaseModel):
@@ -984,6 +1000,7 @@ def open_link_window(request: Request, req: OpenLinkRequest):
             key = uuid.uuid4().hex
             w = webview.create_window("🔗 Claude 결과물 — Hearth", url=url, width=1280, height=860, min_size=(480, 360),
                                       zoomable=True, js_api=_ClaudeLinkApi(key))
+            win_titlebar.follow(w)
             st = _CLAUDE_LINKS[key] = {"window": w, "source": url, "frame": "", "lock": threading.Lock(), "closed": False}
             try:
                 w.events.closed += lambda: st.update(closed=True)

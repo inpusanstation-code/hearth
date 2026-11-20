@@ -330,6 +330,10 @@
 - 왼쪽 리본(`#ribbon`, 늘 보임) · 탐색기(`#leftSidebar`) · 탭 줄(`#tabBtn-*`, 노트 탭 이름 = 지금 노트) · 아래 상태 줄(`footer`).
   예전 머리글의 id(`headerLlmBadge`, `headerNoteCount`, `syncBtn` …)는 새 자리로 옮겨 그대로 쓴다.
 - 색은 Obsidian 기본 테마 값(`--bg-canvas` #1e1e1e, 강조 #8a5cf5). 밝은 테마는 Tailwind `text-*-200/300/400`을 진한 색으로 덮어쓴다.
+- **창 제목 줄 색**(2026-11-20, 사용자: "상단 title 패널 부분도 색깔 맞춰줄 수 있나" — Windows가 그리는 흰 제목 줄만 따로 놀았다): `win_titlebar.py` — DwmSetWindowAttribute로
+  Windows 11(빌드 22000+)은 제목 줄 색 35·글자색 36·테두리 34를 탭 줄과 같게(어둡게 #262626/#dadada/#363636, 밝게 #f6f6f6/#222222/#e0e0e0), Windows 10은 어두운 제목 줄(20, 옛 빌드 19)만(색은 시스템 #202020 근처).
+  이 프로세스의 보이는 최상위 창 모두(EnumWindows + pid, 주인 있는 작은 창 빼고), 바꾼 뒤 SetWindowPos(FRAMECHANGED)로 다시 그림. 함수 인자 형식을 정해 둠(64비트 창 핸들).
+  창이 뜰 때 `win_titlebar.follow(window)`(본 창·▶ 실행해서 보기 창·claude.ai 링크 창, 지금 테마로) + 화면 `initTheme`·`toggleTheme` → `syncTitlebar` → `POST /api/ui/titlebar {theme}`(이 PC만). **실제 Windows에서는 아직 확인 못 함.**
 - 명령 팔레트 `PALETTE_COMMANDS`(Ctrl+P) · 노트 빠른 열기(Ctrl+O). 새 기능을 만들면 팔레트에도 넣는다.
   팔레트 키보드(2026-11-20, 사용자: "Ctrl+P 메뉴를 화살표로 고를 수 없다" — 검색어가 비면 그릴 때마다 `paletteSel = 0`으로 되돌리던 버그): `paletteSel` -1 = 입력칸, 0… = 목록 줄.
   ↑↓로 입력칸 → 첫 줄 … 마지막 줄 → 입력칸 한 바퀴, PgUp/PgDn 8줄, 입력칸에서 Enter = 맨 위 줄, 글을 치면 0(oninput), 한글 조합 중 ↑↓는 무시. 고른 줄은 보라 바탕 + 왼쪽 띠, 입력칸에 있으면 입력칸 밑줄(`.pal-in`).

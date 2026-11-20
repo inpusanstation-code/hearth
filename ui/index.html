@@ -1912,6 +1912,11 @@
       const saved = localStorage.getItem('hearth_theme') || localStorage.getItem('obsidian_rag_theme') || 'dark';   // 예전 저장 이름도 읽는다
       document.documentElement.setAttribute('data-theme', saved);
       document.getElementById('themeIcon').innerText = saved === 'dark' ? '🌙' : '☀️';
+      syncTitlebar(saved);
+    }
+    // 창 제목 줄(Windows가 그림)도 같은 색으로 — 서버가 DWM으로 칠한다(win_titlebar.py, 다른 OS는 아무 일 없음)
+    function syncTitlebar(theme) {
+      fetch('/api/ui/titlebar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme }) }).catch(() => {});
     }
 
     function toggleTheme() {
@@ -1920,6 +1925,7 @@
       document.documentElement.setAttribute('data-theme', next);
       localStorage.setItem('hearth_theme', next);
       document.getElementById('themeIcon').innerText = next === 'dark' ? '🌙' : '☀️';
+      syncTitlebar(next);
       if (activeMainTab === 'graph') drawKnowledgeGraph();
     }
 
@@ -6767,7 +6773,7 @@
     // 버튼마다 따로 달지 않고 한 곳에서: 버튼을 누른 직후 시작된 서버 요청이 0.4초 넘게 걸리면
     // 그 버튼에 도는 표시(.is-busy)를 달고, 위쪽 알약(#topWorkPill)에 "⏳ 버튼 이름 · n초"를 띄운다. 끝나면 걷는다.
     // 화면이 저절로 보내는 요청(상태 확인·목록 새로고침 등)은 버튼과 묶지 않는다.
-    const BUSY_IGNORE = /\/api\/(status|ai\/wait|ui-state|notes\/similar|links|chats(\?|$)|tags|graph)/;
+    const BUSY_IGNORE = /\/api\/(status|ai\/wait|ui-state|ui\/titlebar|notes\/similar|links|chats(\?|$)|tags|graph)/;
     let lastPressed = { btn: null, t: 0 };
     const busyJobs = new Map();   // id → { label, t0, btn }
     let busySeq = 0, busyTimer = null;
