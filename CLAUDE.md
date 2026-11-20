@@ -616,6 +616,13 @@
   글 폭을 어림해(`_text_px`) 칸에 들어가면 넘기지 않음, 넘치면 맞춤 쪽으로(왼쪽·일반 → 오른쪽 빈 칸, 오른쪽 맞춤 → 왼쪽, 가운데 → 양쪽 고르게), 옆이 차 있으면 정말 넘칠 때만 줄바꿈, 띄어쓰기 없는 짧은 글은 한 줄(`ft`). `RENDER_VERSION` 2.
   **빨리 열기**(사용자: "열리기까지 너무 오래 걸린다" — 1만 9천 문서 색인 중이라 서버 프로세스 안 그리기가 색인과 GIL을 다퉜다): `/api/notes/rendered`는 따로 도는 작업 프로세스(`ExtractWorker("render")`, op `render`가 결과를 JSON 파일로)에서 그리고,
   `doc_render.render_cached`가 `data/render_cache/sha1(판|경로|수정 시각|크기).json`에 기억해 다시 열면 그 파일을 그대로 보낸다(최근 60개). 처음 0.6초 → 다시 0.008초. 모든 서식 보기(엑셀·한글·워드·전자책·HTML)에 같은 길.
+- **🖼 PPTX 슬라이드 모양**(2026-11-20, 사용자: "ppt pptx 파일도 원본 보기를 기본으로" — 예전엔 뽑은 글만 있었다): `pptx_render.py`(ZIP·XML 직접, 새 의존성 없음) → 슬라이드마다 HTML.
+  위치·크기는 슬라이드 크기에 대한 %, 글자 크기는 슬라이드 폭 비율 `cqw`(container query — 창 폭이 바뀌어도 모양 그대로). 도형(채움·테두리·타원·둥근 사각형)·글(정렬·글머리·단계·크기·굵게·기울임·밑줄·색·세로 맞춤)·
+  그림(data:, `hwp_render._img_uri`로 줄임 — EMF·WMF는 빗금 빈자리)·표(칸 채움·병합, 적힌 높이보다 내용이 길면 늘어남 `.tbw`)·묶음(자식 좌표 변환)·배경(단색·그림, 슬라이드 → 레이아웃 → 마스터)·
+  레이아웃·마스터의 장식 도형(자리 표시자 빼고, `showMasterSp`)·테마 색(schemeClr + lumMod/lumOff/tint/shade)·자리 표시자 위치·글 모양 상속(레이아웃 → 마스터 `txStyles`, lstStyle의 algn·buNone).
+  차트는 그림 대신 "📊 제목 · 종류" + 계열·값 표(`_chart`), SmartArt는 글만, 숨긴 슬라이드는 "숨김" 표시. 예전 .ppt(바이너리)는 그리지 못한다(뽑은 글만).
+  `doc_render.render` kind `slides`(문서 전체 HTML) · `RICH_EXTS`에 .pptx · 화면 `RICH_EXT`·`richKindOf` → 'slides', [🖼 슬라이드 모양 | 📝 뽑은 글] — **원본이 기본**(`hearth_view_slides`, 처음엔 rich). 휴대폰 PC 연결 모드도 같은 API(`richKind` '.pptx': 'slides').
+  시험: python-pptx로 만든 덱(제목·부제목·글머리 단계·굵게·도형·그림·표·묶음)·pptxgenjs 덱(마스터 배경·띠·바닥글·쪽 번호·어두운 배경·차트·표), 화면에서 열면 슬라이드 모양이 기본. **실제 PowerPoint로 만든 복잡한 덱은 아직.**
 - **표 문서 보기**(xlsx·xlsm·xls·csv·tsv의 읽기 모드): `sheet_view.py` + `/api/notes/sheet?path&sheet&offset&limit`(300행씩) → 엑셀처럼
   시트 탭·열 글자(A, B…)·행 번호, 열 글자 줄·첫 행(머리, 끌 수 있음 `hearth_sheet_header`)·행 번호는 굴려도 붙어 있다(`#notePreviewBody.sheet-mode`의 `.sheet-scroll` 안에서 굴림 —
   끌기 스크롤도 된다). 숫자 칸은 오른쪽 맞춤, 아래로 굴리면 300행씩 더(`onSheetScroll`). 긴 글이 많은 시트(칸 평균 30자 넘음 — 번역 문장 쌍 등)는 줄바꿈으로 시작
