@@ -12,7 +12,7 @@ from urllib.parse import quote, unquote
 
 from bs4 import BeautifulSoup
 
-RICH_EXTS = {".docx", ".epub", ".fb2", ".html", ".htm", ".hwp", ".hwpx"}
+RICH_EXTS = {".docx", ".epub", ".fb2", ".html", ".htm", ".hwp", ".hwpx", ".xlsx", ".xlsm"}
 IMG_MIME = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp", "svg": "image/svg+xml", "bmp": "image/bmp"}
 IMG_MAX = 4_000_000   # 이보다 큰 그림은 넣지 않는다(문서 하나가 너무 커지지 않게)
 
@@ -165,6 +165,10 @@ def render(path: Path, rel_path: str) -> dict:
     ext = path.suffix.lower()
     if ext == ".docx":
         return {"kind": "docx", "html": docx_html(path)}
+    if ext in (".xlsx", ".xlsm"):   # 엑셀 문서 모양: 병합·너비·채움·테두리·글꼴·그림(xlsx_render)
+        import xlsx_render
+        r = xlsx_render.render(path)
+        return {"kind": "sheet", "html": r["html"], "sheets": r["sheets"]}
     if ext in (".hwp", ".hwpx"):   # 한글: 표·그림·글자 모양(hwp_render — 휴대폰 화면의 변환을 옮긴 것)
         import hwp_render
         return {"kind": "hwp", "html": hwp_render.hwp_html(path) if ext == ".hwp" else hwp_render.hwpx_html(path)}

@@ -1513,8 +1513,8 @@ async function openDoc(path, back) {
     const d = await api('/api/notes/detail?path=' + encodeURIComponent(path));
     $('docTitle').textContent = d.title || d.file_name;
     const isPdf = d.ext === '.pdf';
-    const richKind = LOCAL && d.uri ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.hwp': 'hwp', '.hwpx': 'hwp', '.epub': 'ebook', '.mobi': 'ebook', '.azw': 'ebook', '.azw3': 'ebook', '.fb2': 'ebook' })[d.ext]
-      : !LOCAL ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.hwp': 'hwp', '.hwpx': 'hwp', '.epub': 'ebook', '.fb2': 'ebook' })[d.ext] || '' : '';   // PC 연결 모드: PC가 그려 준다(/api/notes/rendered)
+    const richKind = LOCAL && d.uri ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.hwp': 'hwp', '.hwpx': 'hwp', '.epub': 'ebook', '.mobi': 'ebook', '.azw': 'ebook', '.azw3': 'ebook', '.fb2': 'ebook', '.xlsx': 'sheet', '.xlsm': 'sheet' })[d.ext]
+      : !LOCAL ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.hwp': 'hwp', '.hwpx': 'hwp', '.epub': 'ebook', '.fb2': 'ebook', '.xlsx': 'sheet', '.xlsm': 'sheet' })[d.ext] || '' : '';   // PC 연결 모드: PC가 그려 준다(/api/notes/rendered)
     const isHtml = !!richKind;
     const content = d.content || '';
     const big = content.length > 400000;
@@ -1533,7 +1533,7 @@ async function openDoc(path, back) {
         ${LOCAL && d.uri ? `<button class="btn" data-u="${esc(d.uri)}" data-m="${isPdf ? 'application/pdf' : ''}" onclick="APP.openFile(this.dataset.u, this.dataset.m)">${isPdf ? '다른 앱으로' : '📄 원본 열기'}</button>` : ''}
         ${(d.backlinks || []).length ? `<button class="btn" onclick="document.getElementById('bl').scrollIntoView({behavior:'smooth'})">🔗 역링크 ${d.backlinks.length}</button>` : ''}
       </div>
-      ${isHtml ? `<div class="filters" style="margin-bottom:8px"><button class="seg on" id="hvHtml" onclick="htmlMode(true)">${richKind === 'docx' || richKind === 'hwp' ? '📄 문서 모양' : richKind === 'ebook' ? '📖 책 모양' : '🌐 HTML로 보기'}</button><button class="seg" id="hvText" onclick="htmlMode(false)">📝 글만</button><button class="seg hidden" id="hzVal" onclick="setHtmlZoom(1)" title="두 손가락으로 늘리고 줄인 크기 — 누르면 100%로">100%</button>
+      ${isHtml ? `<div class="filters" style="margin-bottom:8px"><button class="seg on" id="hvHtml" onclick="htmlMode(true)">${richKind === 'docx' || richKind === 'hwp' ? '📄 문서 모양' : richKind === 'sheet' ? '📊 엑셀 모양' : richKind === 'ebook' ? '📖 책 모양' : '🌐 HTML로 보기'}</button><button class="seg" id="hvText" onclick="htmlMode(false)">📝 글만</button><button class="seg hidden" id="hzVal" onclick="setHtmlZoom(1)" title="두 손가락으로 늘리고 줄인 크기 — 누르면 100%로">100%</button>
           ${richKind === 'ebook' ? `<span style="width:8px;flex:none"></span><button class="seg" data-bfs onclick="bookFont(-1)" aria-label="글자 작게">가−</button><span class="seg" data-bfs id="bfsVal" style="pointer-events:none">${bookFs()}</span><button class="seg" data-bfs onclick="bookFont(1)" aria-label="글자 크게">가+</button>` : ''}
           ${richKind === 'html' ? `<span style="width:8px;flex:none"></span><button class="seg" data-fit="fit" onclick="setHtmlFit('fit')">↔ 맞춤</button><button class="seg" data-fit="read" onclick="setHtmlFit('read')">📖 읽기</button><button class="seg" data-fit="orig" onclick="setHtmlFit('orig')">원래 크기</button>` : ''}</div>
         ${richKind === 'ebook' ? `<div class="filters bk-themes" data-bfs style="margin:-2px 0 8px">${BOOK_THEMES.map(t => `<button class="bk-sw" data-bk-theme="${t.id}" onclick="setBookTheme('${t.id}')" title="${esc(t.name)}" style="background:${t.bg};color:${t.fg}"><b>가</b><span>${esc(t.name)}</span></button>`).join('')}</div>` : ''}
@@ -1577,7 +1577,7 @@ function htmlFit() {
   document.querySelectorAll('[data-fit]').forEach(b => b.classList.toggle('on', b.dataset.fit === htmlFitMode));
   let d; try { d = fr.contentDocument; } catch (e) { return; }
   if (!d || !d.documentElement) return;
-  const mode = showHtml.kind === 'html' ? htmlFitMode : 'read0';   // 한글도 DOCX처럼 화면 폭(÷ 배율)으로 다시 흘린다(사용자: 줌에 맞춰 줄바꿈)
+  const mode = showHtml.kind === 'html' ? htmlFitMode : showHtml.kind === 'sheet' ? 'fit' : 'read0';   // 엑셀은 원래 너비 그대로 화면에 맞춤(두 손가락으로 키움)   // 한글도 DOCX처럼 화면 폭(÷ 배율)으로 다시 흘린다(사용자: 줌에 맞춰 줄바꿈)
   let st = d.getElementById('hearth-reflow');
   if (mode === 'read') { if (!st) { st = d.createElement('style'); st.id = 'hearth-reflow'; st.textContent = REFLOW_CSS; (d.head || d.documentElement).appendChild(st); } }
   else if (st) st.remove();
@@ -1730,13 +1730,15 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
     if (!LOCAL) {   // PC 연결 모드: PC가 서식을 그려 준다(데스크톱 서식 보기와 같은 것)
       const j = await api('/api/notes/rendered?path=' + encodeURIComponent(relPath));
       if (kind === 'html' && (j.claude_shell || j.has_script)) showRunBar('', relPath, !!j.claude_shell);   // PC 문서는 여기서 못 돌린다 — 안내만
-      html = kind === 'docx' || kind === 'hwp' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${j.html}</body></html>`
+      html = kind === 'sheet' ? j.html   // 엑셀은 PC가 문서 전체(서식 포함)를 준다
+        : kind === 'docx' || kind === 'hwp' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${j.html}</body></html>`
         : kind === 'ebook' ? `<!doctype html><html><head><meta charset="utf-8">${BOOK_CSS}</head><body><div class="bk-title">${esc(j.title || '')}</div>${j.author ? `<div class="bk-author">${esc(j.author)}</div>` : ''}${j.html}</body></html>`
         : '<!doctype html><html><head><meta charset="utf-8"></head><body>' + j.html + '</body></html>';
     } else {
     const r = await fetch('/file?u=' + encodeURIComponent(uri));
     const buf = await r.arrayBuffer();
-    html = kind === 'docx' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${await docxHtml(buf, true)}</body></html>`
+    html = kind === 'sheet' ? await xlsxHtml(buf)
+      : kind === 'docx' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${await docxHtml(buf, true)}</body></html>`
       : kind === 'hwp' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${extOf(relPath) === 'hwpx' ? await hwpxHtml(buf) : await hwpHtml(buf)}</body></html>`
       : kind === 'ebook' ? await ebookHtml(buf, extOf(relPath))
       : decodeText(buf);
@@ -3861,6 +3863,144 @@ async function hwpHtml(buf) {
 
 // HWPX(개방형): Contents/section*.xml — hp:p(문단)·hp:t(글)·hp:tbl(표: hp:tr/hp:tc, hp:cellAddr·hp:cellSpan)·hp:pic(그림: hc:img binaryItemIDRef → content.hpf의 BinData 파일)
 // 문단 정렬·글자 굵기/크기는 Contents/header.xml의 paraPr·charPr에서
+// ===== 📊 엑셀(xlsx·xlsm) 문서 모양(2026-11-20, 사용자: "이음오피스보다 가독성이 떨어지고 그림이 안 보인다") — 데스크톱 xlsx_render.py와 같은 규칙 =====
+// SheetJS(무료판)는 값만 읽어서 서식·그림이 사라졌다 → ZIP 안 XML을 직접 읽는다: 열 너비·행 높이·숨김·병합·글꼴·채움(테마 색+밝기)·테두리·맞춤·숫자 서식·칸에 붙은 그림.
+// 엑셀은 행 높이가 고정이라 긴 글이 잘리는데, 여기서는 잘릴 글(오른쪽 칸이 차 있음·줄바꿈 칸)은 줄을 바꿔 행이 늘어난다(읽기 좋게). 오른쪽이 비면 다음 찬 칸 앞까지 넘친다.
+const XL_CSS = `<style>:root{color-scheme:light}html,body{margin:0;background:#fff;color:#111}
+body{font-family:'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',Pretendard,sans-serif;font-size:11pt;padding:8px 8px 30px}
+.sh-name{font-size:13px;font-weight:600;color:#555;margin:6px 0 8px;padding:3px 10px;border-left:3px solid #217346;background:#f3f7f4;display:inline-block;border-radius:0 6px 6px 0}
+.sh-note{font-size:12px;color:#8a5a00;background:#fff6e0;border:1px solid #f0d58a;border-radius:6px;padding:4px 8px;margin:0 0 8px}.sheet{margin-bottom:24px}
+table.xl{border-collapse:collapse;table-layout:fixed;background:#fff}
+table.xl td{border:1px solid #e3e3e3;padding:1px 3px;overflow:hidden;vertical-align:bottom;line-height:1.3;position:relative}
+table.xl td>div{overflow:hidden;white-space:pre}table.xl td.w>div{white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
+table.xl td.sp{overflow:visible}table.xl td.sp>div{position:relative;z-index:1}table.xl td.pc{overflow:visible}
+img.pic{position:absolute;z-index:2;max-width:none;box-shadow:0 1px 4px rgba(0,0,0,.18)}</style>`;
+async function xlsxHtml(buf) {
+  await loadScript('/lib/xlsx.full.min.js');
+  const z = XLSX.CFB.read(new Uint8Array(buf), { type: 'array' });
+  const file = name => { const n = name.replace(/^\//, '').toLowerCase(); const k = z.FullPaths.findIndex(p => p.replace(/^Root Entry\//, '').replace(/^\//, '').toLowerCase() === n); return k >= 0 ? new Uint8Array(z.FileIndex[k].content) : null; };
+  const xml = name => { const u = file(name); return u ? new DOMParser().parseFromString(new TextDecoder().decode(u), 'application/xml') : null; };
+  const all = (el, n) => el ? [...el.getElementsByTagNameNS('*', n)] : [];
+  const kid = (el, n) => el ? [...el.children].find(c => c.localName === n) : null;
+  const kids = (el, n) => el ? [...el.children].filter(c => c.localName === n) : [];
+  const at = (el, a) => el ? el.getAttribute(a) : null;
+  const E = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const rels = path => {   // xl/worksheets/sheet1.xml → 그 rels
+    const i = path.lastIndexOf('/'), r = xml(path.slice(0, i) + '/_rels/' + path.slice(i + 1) + '.rels'), m = new Map();
+    for (const x of all(r, 'Relationship')) { let t = at(x, 'Target'); if (at(x, 'TargetMode') === 'External') continue;
+      t = t.startsWith('/') ? t.slice(1) : (path.slice(0, i) + '/' + t); const parts = []; for (const p of t.split('/')) { if (p === '..') parts.pop(); else if (p !== '.') parts.push(p); } m.set(at(x, 'Id'), parts.join('/')); }
+    return m;
+  };
+  // 테마 색
+  const theme = [];
+  const th = xml('xl/theme/theme1.xml');
+  if (th) { const cs = all(th, 'clrScheme')[0]; for (const n of ['lt1', 'dk1', 'lt2', 'dk2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink']) {
+    const el = kid(cs, n); const c = el && (all(el, 'srgbClr')[0]?.getAttribute('val') || all(el, 'sysClr')[0]?.getAttribute('lastClr')); theme.push(c || null); } }
+  theme[0] = theme[0] || 'FFFFFF'; theme[1] = theme[1] || '000000';
+  const IDX = ['000000','FFFFFF','FF0000','00FF00','0000FF','FFFF00','FF00FF','00FFFF','000000','FFFFFF','FF0000','00FF00','0000FF','FFFF00','FF00FF','00FFFF','800000','008000','000080','808000','800080','008080','C0C0C0','808080','9999FF','993366','FFFFCC','CCFFFF','660066','FF8080','0066CC','CCCCFF','000080','FF00FF','FFFF00','00FFFF','800080','800000','008080','0000FF','00CCFF','CCFFFF','CCFFCC','FFFF99','99CCFF','FF99CC','CC99FF','FFCC99','3366FF','33CCCC','99CC00','FFCC00','FF9900','FF6600','666699','969696','003366','339966','003300','333300','993300','993366','333399','333333'];
+  const tint = (hex, t) => { if (!t) return hex; let r = parseInt(hex.slice(0, 2), 16) / 255, g = parseInt(hex.slice(2, 4), 16) / 255, b = parseInt(hex.slice(4, 6), 16) / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b); let h = 0, s2 = 0, l = (mx + mn) / 2;
+    if (mx !== mn) { const d = mx - mn; s2 = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h /= 6; }
+    l = t < 0 ? l * (1 + t) : l * (1 - t) + t; l = Math.max(0, Math.min(1, l));
+    const f = (p, q, x) => { x = (x + 1) % 1; return x < 1 / 6 ? p + (q - p) * 6 * x : x < .5 ? q : x < 2 / 3 ? p + (q - p) * (2 / 3 - x) * 6 : p; };
+    let R, G, B; if (!s2) R = G = B = l; else { const q = l < .5 ? l * (1 + s2) : l + s2 - l * s2, p = 2 * l - q; R = f(p, q, h + 1 / 3); G = f(p, q, h); B = f(p, q, h - 1 / 3); }
+    return [R, G, B].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('').toUpperCase(); };
+  const color = el => { if (!el) return null; const t = +(at(el, 'tint') || 0);
+    if (at(el, 'rgb')) { const v = at(el, 'rgb'); if (v.length === 8 && v === '00000000') return null; return '#' + tint(v.slice(-6).toUpperCase(), t); }
+    if (at(el, 'theme') != null) { const b = theme[+at(el, 'theme')]; return b ? '#' + tint(b, t) : null; }
+    if (at(el, 'indexed') != null) { const i = +at(el, 'indexed'); return i < IDX.length ? '#' + tint(IDX[i], t) : null; }
+    return null; };
+  // 서식 표(styles.xml)
+  const st = xml('xl/styles.xml'), numFmts = new Map();
+  for (const n of all(st, 'numFmt')) numFmts.set(+at(n, 'numFmtId'), at(n, 'formatCode'));
+  const BUILTIN = { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 14: 'yyyy-mm-dd', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: 'yyyy-mm-dd h:mm', 37: '#,##0 ;(#,##0)', 38: '#,##0 ;[Red](#,##0)', 39: '#,##0.00;(#,##0.00)', 40: '#,##0.00;[Red](#,##0.00)', 49: '@' };
+  const BORDER = { thin: '1px solid', hair: '1px solid', medium: '2px solid', thick: '3px solid', dashed: '1px dashed', mediumDashed: '2px dashed', dotted: '1px dotted', double: '3px double', dashDot: '1px dashed', mediumDashDot: '2px dashed', dashDotDot: '1px dotted', mediumDashDotDot: '2px dotted', slantDashDot: '2px dashed' };
+  const fonts = kids(kid(st?.documentElement, 'fonts'), 'font').map(f => { const c = []; if (kid(f, 'b') && at(kid(f, 'b'), 'val') !== '0') c.push('font-weight:700'); if (kid(f, 'i') && at(kid(f, 'i'), 'val') !== '0') c.push('font-style:italic');
+    if (kid(f, 'u')) c.push('text-decoration:underline'); if (kid(f, 'strike')) c.push('text-decoration:line-through'); const sz = +at(kid(f, 'sz'), 'val'); if (sz && Math.abs(sz - 11) > .01) c.push(`font-size:${sz}pt`);
+    const col = color(kid(f, 'color')); if (col && col !== '#000000') c.push('color:' + col); return c.join(';'); });
+  const fills = kids(kid(st?.documentElement, 'fills'), 'fill').map(f => { const p = kid(f, 'patternFill'); if (!p || at(p, 'patternType') !== 'solid') return ''; const c = color(kid(p, 'fgColor')) || color(kid(p, 'bgColor')); return c ? 'background:' + c : ''; });
+  const borders = kids(kid(st?.documentElement, 'borders'), 'border').map(b => ['left', 'right', 'top', 'bottom'].map(sd => { const e = kid(b, sd), sty = at(e, 'style'); return sty ? `border-${sd}:${BORDER[sty] || '1px solid'} ${color(kid(e, 'color')) || '#000'}` : ''; }).filter(Boolean).join(';'));
+  const xfs = kids(kid(st?.documentElement, 'cellXfs'), 'xf').map(x => { const a = kid(x, 'alignment'), c = [fonts[+at(x, 'fontId') || 0] || '', fills[+at(x, 'fillId') || 0] || '', borders[+at(x, 'borderId') || 0] || ''];
+    const h = at(a, 'horizontal'), v = at(a, 'vertical');
+    if (h === 'center' || h === 'centerContinuous') c.push('text-align:center'); else if (h === 'right') c.push('text-align:right'); else if (h === 'justify' || h === 'distributed') c.push('text-align:justify'); else if (h === 'left') c.push('text-align:left');
+    c.push('vertical-align:' + (v === 'top' ? 'top' : v === 'center' || v === 'justify' || v === 'distributed' ? 'middle' : 'bottom'));
+    if (+at(a, 'indent')) c.push(`padding-left:${+at(a, 'indent') * 9 + 3}px`);
+    const fid = +at(x, 'numFmtId') || 0;
+    return { css: c.filter(Boolean).join(';'), wrap: at(a, 'wrapText') === '1' || at(a, 'wrapText') === 'true', fmt: numFmts.get(fid) || BUILTIN[fid] || 'General', hasAlign: !!h }; });
+  // 숫자·날짜 서식
+  const isDateFmt = f => /^(?!.*0[.,]0).*[ymdhs]/i.test(f.replace(/\[[^\]]*\]|"[^"]*"|\\./g, '')) && !/^general$/i.test(f);
+  const fmtDate = (serial, f) => { const d = new Date(Math.round((serial - 25569) * 86400000)), Y = d.getUTCFullYear(), M = d.getUTCMonth() + 1, D = d.getUTCDate(), h = d.getUTCHours(), mi = d.getUTCMinutes(), s3 = d.getUTCSeconds();
+    const p2 = n => String(n).padStart(2, '0'); let o = f.replace(/\[[^\]]*\]|\\|"/g, '').split(';')[0];
+    o = o.replace(/(h+[^a-z]*)mm/gi, '$1\u0001').replace(/mm([^a-z]*s)/gi, '\u0001$1');
+    return o.replace(/yyyy/gi, Y).replace(/yy/gi, p2(Y % 100)).replace(/mm/gi, p2(M)).replace(/m/gi, M).replace(/dd/gi, p2(D)).replace(/d/gi, D).replace(/hh/gi, p2(h)).replace(/h/gi, h).replace(/\u0001/g, p2(mi)).replace(/ss/gi, p2(s3)).replace(/am\/pm/gi, h < 12 ? 'AM' : 'PM'); };
+  const fmtNum = (v, f) => { if (!f || /^general$/i.test(f) || f === '@') return String(Math.abs(v) >= 1e15 ? v : +(+v).toPrecision(12));
+    if (isDateFmt(f)) return fmtDate(v, f);
+    const parts = f.split(';'); let sec = parts[0], neg = false;
+    if (v < 0 && parts[1] && parts[1].trim()) { sec = parts[1]; v = -v; neg = true; } if (v === 0 && parts[2] && parts[2].trim()) sec = parts[2];
+    sec = sec.replace(/\[[^\]]*\]/g, ''); const pct = sec.includes('%'); if (pct) v *= 100;
+    const m = sec.match(/[#0?,.]+/); if (!m) return sec.replace(/["\\_*]/g, '').trim() || String(v);
+    const np = m[0], dec = np.includes('.') ? np.split('.')[1].replace(/[^0?]/g, '').length : 0, comma = np.split('.')[0].includes(',');
+    let s4 = Math.abs(v).toFixed(dec); if (comma) { const [i, d] = s4.split('.'); s4 = i.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (d ? '.' + d : ''); }
+    if (v < 0 && !neg) s4 = '-' + s4; const cl = t => t.replace(/_.|\*.|\\|"/g, '');
+    return (cl(sec.slice(0, m.index)) + s4 + cl(sec.slice(m.index + np.length))).trim(); };
+  // 공유 문자열
+  const ss = all(xml('xl/sharedStrings.xml'), 'si').map(si => all(si, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join(''));
+  // 시트들
+  const wbx = xml('xl/workbook.xml'), wbRels = rels('xl/workbook.xml'), out = [], urls = [];
+  let si2 = 0;
+  for (const shEl of all(wbx, 'sheet')) {
+    if ((at(shEl, 'state') || 'visible') !== 'visible') continue;
+    const path = wbRels.get(at(shEl, 'r:id') || [...shEl.attributes].find(a => a.localName === 'id')?.value); const doc = path && xml(path); if (!doc) continue;
+    const sfp = all(doc, 'sheetFormatPr')[0], defW = +(at(sfp, 'defaultColWidth') || (+(at(sfp, 'baseColWidth') || 8) + 0.71)), defH = +(at(sfp, 'defaultRowHeight') || 15);
+    const colPx = w => Math.max(0, Math.round(w * 7 + 5)), widths = new Map(), hidC = new Set();
+    for (const c of all(doc, 'col')) for (let k = +at(c, 'min'); k <= Math.min(+at(c, 'max'), 2000); k++) { if (at(c, 'hidden') === '1' || at(c, 'hidden') === 'true') hidC.add(k); if (at(c, 'width')) widths.set(k, colPx(+at(c, 'width'))); }
+    const ci = ref => { let n = 0; for (const ch of ref.replace(/\d+/g, '')) n = n * 26 + ch.charCodeAt(0) - 64; return n; };
+    const cells = new Map(), rowH = new Map(), hidR = new Set(); let maxR = 0, maxC = 0;
+    for (const r of all(doc, 'row')) { const rn = +at(r, 'r'); if (at(r, 'ht')) rowH.set(rn, +at(r, 'ht')); if (at(r, 'hidden') === '1') hidR.add(rn);
+      for (const c of kids(r, 'c')) { const ref = at(c, 'r'), cc = ci(ref), t = at(c, 't'), xf = xfs[+at(c, 's') || 0] || { css: '', fmt: 'General' };
+        let v = kid(c, 'v')?.textContent ?? null, txt = '', num = false;
+        if (t === 's') txt = ss[+v] ?? ''; else if (t === 'inlineStr') txt = all(c, 't').map(x => x.textContent).join(''); else if (t === 'str' || t === 'e') txt = v ?? ''; else if (t === 'b') txt = v === '1' ? 'TRUE' : 'FALSE';
+        else if (v != null && v !== '') { txt = fmtNum(+v, xf.fmt); num = !isDateFmt(xf.fmt); }
+        cells.set(rn + ',' + cc, { txt, num, xf }); if (txt !== '') { maxR = Math.max(maxR, rn); maxC = Math.max(maxC, cc); } else if (rn > maxR && xf.css.includes('background')) maxR = Math.max(maxR, rn); } }
+    // 그림(drawing): 칸에 붙은 것
+    const sRels = rels(path), pics = new Map();
+    for (const dEl of all(doc, 'drawing')) { const dp = sRels.get([...dEl.attributes].find(a => a.localName === 'id')?.value); const dd = dp && xml(dp); if (!dd) continue; const dRels = rels(dp);
+      for (const an of [...dd.documentElement.children]) { const pic = all(an, 'blip')[0]; if (!pic) continue; const rid = [...pic.attributes].find(a => a.localName === 'embed')?.value, ip = dRels.get(rid), bytes = ip && file(ip); if (!bytes) continue;
+        const ext = ip.split('.').pop().toLowerCase(), u = URL.createObjectURL(new Blob([bytes], { type: ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : 'image/jpeg' })); urls.push(u);
+        const fr = kid(an, 'from'), to = kid(an, 'to'), ex = kid(an, 'ext'), num2 = (el, n) => +(kid(el, n)?.textContent || 0);
+        let r = fr ? num2(fr, 'row') + 1 : 1, c = fr ? num2(fr, 'col') + 1 : 1, x = fr ? Math.round(num2(fr, 'colOff') / 9525) : 0, y = fr ? Math.round(num2(fr, 'rowOff') / 9525) : 0, w = 0, h = 0;
+        if (ex) { w = Math.round(+at(ex, 'cx') / 9525); h = Math.round(+at(ex, 'cy') / 9525); }
+        else if (to) { w = { tr: num2(to, 'row') + 1, tc: num2(to, 'col') + 1, tx: Math.round(num2(to, 'colOff') / 9525), ty: Math.round(num2(to, 'rowOff') / 9525) }; }
+        if (an.localName === 'absoluteAnchor') { const ps = kid(an, 'pos'); x = Math.round(+at(ps, 'x') / 9525); y = Math.round(+at(ps, 'y') / 9525); r = c = 1; }
+        const k = r + ',' + c; if (!pics.has(k)) pics.set(k, []); pics.get(k).push({ u, x, y, w, h, r, c }); maxR = Math.max(maxR, r); maxC = Math.max(maxC, c); } }
+    const merges = new Map(), covered = new Set();
+    for (const m of all(doc, 'mergeCell')) { const [a, b] = at(m, 'ref').split(':'); if (!b) continue; const r1 = +a.replace(/\D/g, ''), c1 = ci(a), r2 = +b.replace(/\D/g, ''), c2 = ci(b);
+      merges.set(r1 + ',' + c1, [r2 - r1 + 1, c2 - c1 + 1]); for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) if (r !== r1 || c !== c1) covered.add(r + ',' + c); }
+    let trunc = false; if (maxR * Math.max(maxC, 1) > 150000) { maxR = Math.floor(150000 / Math.max(maxC, 1)); trunc = true; }
+    const cw = c => hidC.has(c) ? 0 : (widths.get(c) ?? colPx(defW)), rh = r => hidR.has(r) ? 0 : Math.max(1, Math.round((rowH.get(r) ?? defH) * 96 / 72));
+    for (const list of pics.values()) for (const p of list) if (typeof p.w === 'object') { const t = p.w; let w = -p.x + t.tx, h = -p.y + t.ty; for (let c = p.c; c < t.tc; c++) w += cw(c); for (let r = p.r; r < t.tr; r++) h += rh(r); p.w = Math.max(8, w); p.h = Math.max(8, h); }
+    let tw = 0; for (let c = 1; c <= maxC; c++) tw += cw(c);
+    const H = [`<section class="sheet" id="sheet-${si2}"><div class="sh-name">${E(at(shEl, 'name') || '')}</div>`];
+    if (trunc) H.push(`<div class="sh-note">시트가 커서 앞 ${maxR.toLocaleString()}행만 보여 줍니다 — 전체는 [📝 글만]으로.</div>`);
+    H.push(`<table class="xl" style="width:${tw}px"><colgroup>`); for (let c = 1; c <= maxC; c++) H.push(`<col style="width:${cw(c)}px">`); H.push('</colgroup><tbody>');
+    const val = (r, c) => cells.get(r + ',' + c)?.txt || '';
+    for (let r = 1; r <= maxR; r++) { const hp = rh(r); if (!hp) continue; const row = [];
+      for (let c = 1; c <= maxC; c++) { const k = r + ',' + c; if (covered.has(k) || !cw(c)) continue;
+        const cell = cells.get(k) || { txt: '', num: false, xf: { css: '', wrap: false } }, [rs, cs] = merges.get(k) || [1, 1];
+        let css = cell.xf.css; if (cell.num && !css.includes('text-align')) css += ';text-align:right';
+        const cls = [], pl = pics.get(k) || []; let dst = '';
+        if (cell.txt) { if (cell.xf.wrap) cls.push('w'); else { const nx = c + cs; const free = cs === 1 && !cell.num && nx <= maxC && !covered.has(r + ',' + nx) && !val(r, nx);
+          if (free) { cls.push('sp'); let av = cw(c) - 6, q = nx; while (q <= maxC && !covered.has(r + ',' + q) && !val(r, q) && !merges.has(r + ',' + q)) { av += cw(q); q++; } dst = ` style="width:${av}px"`; } else cls.push('w'); } }
+        if (pl.length) cls.push('pc');
+        const at2 = (rs > 1 ? ` rowspan="${rs}"` : '') + (cs > 1 ? ` colspan="${cs}"` : '') + (cls.length ? ` class="${cls.join(' ')}"` : '');
+        const im = pl.map(p => `<img class="pic" src="${p.u}" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px" alt="">`).join('');
+        row.push(`<td${at2} style="${css}">${im}${cell.txt ? `<div${dst}>${E(cell.txt).replace(/\n/g, '<br>')}</div>` : ''}</td>`); }
+      H.push(`<tr style="height:${hp}px">${row.join('')}</tr>`); }
+    H.push('</tbody></table></section>'); out.push(H.join('')); si2++;
+  }
+  if (!out.length) throw new Error('보이는 시트가 없습니다.');
+  return `<!doctype html><html><head><meta charset="utf-8">${XL_CSS}</head><body>${out.join('')}</body></html>`;
+}
 async function hwpxHtml(buf) {
   await loadScript('/lib/xlsx.full.min.js');
   const z = XLSX.CFB.read(new Uint8Array(buf), { type: 'array' });
