@@ -772,6 +772,91 @@ def note_run_html(request: Request, req: RunHtmlRequest):
     return {"ok": True, "where": "browser"}
 
 
+class ImportUrlRequest(BaseModel):
+    url: str
+
+
+_CLAUDE_PRIVATE = re.compile(r"^https?://(www\.)?claude\.(ai|com)/", re.I)
+_CT_EXT = {"text/html": ".html", "application/xhtml+xml": ".html", "application/pdf": ".pdf", "text/markdown": ".md",
+           "text/plain": ".txt", "text/csv": ".csv", "application/epub+zip": ".epub", "image/svg+xml": ".svg",
+           "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+           "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx"}
+IMPORT_MAX = 60 * 1024 * 1024
+
+
+@app.post("/api/notes/import-url")
+def note_import_url(request: Request, req: ImportUrlRequest):
+    """🔗 링크로 가져오기(2026-11-20): 웹 주소의 HTML·PDF·문서를 받아 기본 볼트 '받은 문서/'에 저장하고 색인.
+    HTML은 <base href=원래 주소>를 끼워 그 사이트의 CSS·그림이 그대로 보이게(▶ 실행해서 보기도 그대로).
+    claude.ai 링크는 내용이 로그인·내부 API 뒤에 있어 받을 수 없다 → 결과물 내려받기 안내. 이 PC 화면에서만."""
+    import html as _html
+    import requests as _rq
+    from urllib.parse import urlparse, unquote
+    if mobile_link.needs_token(request.scope):
+        raise HTTPException(403, "이 PC에서만")
+    url = (req.url or "").strip()
+    if not re.match(r"^https?://", url, re.I):
+        raise HTTPException(400, "http:// 또는 https://로 시작하는 주소를 넣어 주세요.")
+    if _CLAUDE_PRIVATE.match(url):
+        raise HTTPException(400, "claude.ai 링크는 내용을 직접 받을 수 없습니다(로그인·Claude 내부에서만 그려짐). "
+                                 "Claude 대화에서 그 결과물의 ⋯(또는 ⬇) → 내려받기로 .html 파일을 받아 [📤 가져오기]로 넣어 주세요.")
+    try:
+        r = _rq.get(url, timeout=(10, 60), stream=True, allow_redirects=True, headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 Hearth",
+            "Accept": "text/html,application/xhtml+xml,application/pdf,*/*;q=0.8"})
+    except Exception as e:
+        raise HTTPException(502, f"주소에 닿지 못했습니다: {e}")
+    if r.status_code >= 400:
+        raise HTTPException(502, f"사이트가 HTTP {r.status_code}로 답했습니다(로그인이 필요하거나 막힌 페이지일 수 있습니다).")
+    data = bytearray()
+    for part in r.iter_content(256 * 1024):
+        data += part
+        if len(data) > IMPORT_MAX:
+            raise HTTPException(413, "60MB 넘는 파일은 받지 않습니다.")
+    ct = (r.headers.get("content-type") or "").split(";")[0].strip().lower()
+    final = urlparse(r.url)
+    path_name = unquote(final.path.rstrip("/").split("/")[-1]) if final.path.strip("/") else ""
+    ext = Path(path_name).suffix.lower()
+    if ext not in SUPPORTED_EXTENSIONS:
+        ext = _CT_EXT.get(ct, "")
+    if not ext:
+        raise HTTPException(400, f"Hearth가 읽지 못하는 형식입니다({ct or '알 수 없음'}).")
+    body = bytes(data)
+    title = Path(path_name).stem if path_name else ""
+    if ext in (".html", ".htm"):
+        enc = r.encoding if r.encoding and r.encoding.lower() != "iso-8859-1" else None
+        text = body.decode(enc or "utf-8", errors="replace")
+        m = re.search(r"<title[^>]*>(.*?)</title>", text, re.I | re.S)
+        if m and m.group(1).strip():
+            title = _html.unescape(re.sub(r"\s+", " ", m.group(1))).strip()
+        if "challenge-platform" in text and len(re.sub(r"<[^>]+>", "", text).strip()) < 2000:
+            raise HTTPException(502, "사이트가 봇 확인 화면(Cloudflare 등)만 돌려줬습니다 — 브라우저에서 열어 '다른 이름으로 저장'으로 받아 넣어 주세요.")
+        if not re.search(r"<base\b", text, re.I):
+            tag = f'<base href="{_html.escape(r.url, quote=True)}">'
+            text = re.sub(r"(<head[^>]*>)", lambda mm: mm.group(1) + tag, text, count=1, flags=re.I) if re.search(r"<head[^>]*>", text, re.I) else tag + text
+        text = f"<!-- Hearth: {r.url} 에서 가져옴 ({datetime.now():%Y-%m-%d %H:%M}) -->\n" + text
+        body = text.encode("utf-8")
+        ext = ".html"
+    title = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", title or final.netloc).strip(" .")[:80] or "웹 문서"
+    vault = get_active_local_vault_dir(load_settings())
+    dest_dir = vault / RECEIVED_DIR
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / f"{title}{ext}"
+    n = 2
+    while dest.exists():
+        if dest.read_bytes() == body:
+            break
+        dest = dest_dir / f"{title} ({n}){ext}"
+        n += 1
+    if not dest.exists():
+        dest.write_bytes(body)
+        sync_manager._notes_cache = None
+        request_sync()
+    return {"ok": True, "path": dest.relative_to(vault).as_posix(), "name": dest.name, "url": r.url,
+            "has_script": ext == ".html" and bool(re.search(rb"<script\b", body, re.I))}
+
+
 @app.post("/api/open-external")
 def open_external(request: Request, req: OpenExternalRequest):
     """Windows 탐색기에서 '연결 프로그램 → Hearth'로 연 파일. 이 PC의 Hearth.exe만(휴대폰 ALLOWED에 없음 + loopback만)"""

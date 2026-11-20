@@ -655,6 +655,7 @@
           </button>
           <button onclick="openNewNoteEditor()" class="btn-ghost px-2.5 py-1.5 rounded-lg text-xs font-medium" title="새 노트">📝<span class="btn-label btn-label-inline">새 노트</span></button>
           <button onclick="recOpen()" class="btn-ghost px-2.5 py-1.5 rounded-lg text-xs font-medium" title="녹음 파일로 노트(받아 적고 정리)">🎧<span class="btn-label btn-label-inline">녹음</span></button>
+          <button onclick="urlOpen()" class="btn-ghost px-2.5 py-1.5 rounded-lg text-xs font-medium" title="링크로 가져오기 (웹 페이지·HTML·PDF 주소)">🔗<span class="btn-label btn-label-inline">링크</span></button>
           <label for="mdFileUpload" title="문서 가져오기 (.md, .txt, .docx, .hwp, .hwpx, .xlsx, .pdf, .epub, .mobi, .pptx, .csv)" class="btn-ghost px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer">
             📤<span class="btn-label btn-label-inline">가져오기</span>
             <input id="mdFileUpload" type="file" accept=".md,.markdown,.txt,.csv,.tsv,.json,.yaml,.yml,.html,.htm,.rtf,.docx,.hwp,.hwpx,.xlsx,.xlsm,.xls,.pdf,.epub,.mobi,.azw,.azw3,.fb2,.pptx" multiple class="hidden" onchange="handleMarkdownUpload(event)" />
@@ -1760,6 +1761,17 @@
     </div>
   </div>
   <!-- 🎧 녹음 파일로 노트 -->
+  <!-- 🔗 링크로 가져오기 (/api/notes/import-url) -->
+  <div id="urlModal" class="hidden fixed inset-0 z-[75] flex items-center justify-center bg-black/50 p-4" onmousedown="if (event.target === this) urlClose()">
+    <div class="w-full max-w-xl flex flex-col rounded-xl border shadow-2xl p-5" style="background: var(--bg-elevated); border-color: var(--border-strong);">
+      <div class="flex items-center gap-2 mb-1"><h3 class="text-sm font-semibold flex-1">🔗 링크로 가져오기</h3><button onclick="urlClose()" class="btn-ghost px-2 py-1 rounded-md text-xs">✕</button></div>
+      <p class="text-xs text-sec mb-3">웹 페이지·HTML·PDF·문서 주소를 넣으면 볼트의 <b>받은 문서</b> 폴더에 저장하고 색인합니다. 움직이는 HTML은 열어서 <b>▶ 실행해서 보기</b>.<br>
+        claude.ai 링크는 내용을 받을 수 없어요 — 대화에서 결과물을 <b>내려받기</b>한 뒤 [📤 가져오기]로 넣어 주세요.</p>
+      <input id="urlInput" class="px-3 py-2 rounded-md text-sm border" style="background: var(--bg-base); border-color: var(--border-subtle);" placeholder="https://…" onkeydown="if (event.key === 'Enter') urlImport(); if (event.key === 'Escape') urlClose();">
+      <div id="urlMsg" class="text-xs mt-2 min-h-[1.2em]"></div>
+      <div class="flex justify-end gap-2 mt-2"><button onclick="urlClose()" class="btn-ghost px-3 py-1.5 rounded-md text-xs">닫기</button><button id="urlGo" onclick="urlImport()" class="btn-primary px-4 py-1.5 rounded-md text-xs font-semibold">가져오기</button></div>
+    </div>
+  </div>
   <div id="recModal" class="hidden fixed inset-0 z-[75] flex items-center justify-center bg-black/50 p-4" onmousedown="if (event.target === this) recClose()">
     <div class="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-xl border shadow-2xl p-5" style="background: var(--bg-elevated); border-color: var(--border-strong);">
       <div class="flex items-center gap-2 mb-1"><h3 class="text-sm font-semibold flex-1">🎧 녹음 파일로 노트</h3><button onclick="recClose()" class="btn-ghost px-2 py-1 rounded-md text-xs">✕</button></div>
@@ -6853,7 +6865,7 @@ img{filter:var(--bk-img,none)}</style>`;
         const wrap = pv.querySelector('.rich-wrap'); if (!wrap) return;
         if (r.error) { wrap.innerHTML = `<div class="text-xs text-rose-300 py-4">⚠ ${escapeHtml(r.error)} — [📝 뽑은 글]로 보세요.</div>`; return; }
         pv.querySelector('.rich-bar').outerHTML = richBarHtml(kind, true);
-        const head = kind === 'ebook' ? BOOK_CSS + (r.title ? '' : '') : kind === 'docx' ? DOC_CSS : (r.base ? `<base href="${location.origin}${r.base}">` : '') + '<style>html{-webkit-text-size-adjust:100%}</style>';
+        const head = kind === 'ebook' ? BOOK_CSS + (r.title ? '' : '') : kind === 'docx' ? DOC_CSS : (r.base ? `<base href="${escapeHtml(/^https?:/i.test(r.base) ? r.base : location.origin + r.base)}">` : '') + '<style>html{-webkit-text-size-adjust:100%}</style>';
         const body = kind === 'ebook' ? `<div class="bk-title">${escapeHtml(r.title || d.title || '')}</div>${r.author ? `<div class="bk-author">${escapeHtml(r.author)}</div>` : ''}${r.html}` : r.html;
         const html = kind === 'html' ? (/<head[^>]*>/i.test(r.html) ? r.html.replace(/<head[^>]*>/i, m => m + head) : head + r.html)
           : `<!doctype html><html><head><meta charset="utf-8">${head}</head><body>${body}</body></html>`;
@@ -7185,6 +7197,29 @@ img{filter:var(--bk-img,none)}</style>`;
 
     // ---------- 🎧 녹음 파일로 노트 (/api/notes/transcribe — 키는 이 PC 설정의 Gemini/OpenAI) ----------
     const rec = { res: null, view: 'ai', timer: 0 };
+    // 🔗 링크로 가져오기
+    function urlOpen() {
+      const m = document.getElementById('urlModal'); m.classList.remove('hidden');
+      const i = document.getElementById('urlInput'); document.getElementById('urlMsg').textContent = '';
+      navigator.clipboard?.readText?.().then(t => { t = (t || '').trim(); if (!i.value && /^https?:\/\/\S+$/.test(t)) { i.value = t; i.select(); } }).catch(() => {});
+      setTimeout(() => i.focus(), 30);
+    }
+    function urlClose() { document.getElementById('urlModal').classList.add('hidden'); }
+    async function urlImport() {
+      const url = document.getElementById('urlInput').value.trim(), msg = document.getElementById('urlMsg'), go = document.getElementById('urlGo');
+      if (!url) return;
+      go.disabled = true; msg.style.color = ''; msg.textContent = '⏳ 받는 중…';
+      try {
+        const r = await fetch('/api/notes/import-url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.detail || ('HTTP ' + r.status));
+        urlClose(); document.getElementById('urlInput').value = '';
+        showToast(`🔗 '${j.name}'을(를) 받은 문서에 저장했습니다${j.has_script ? ' — ▶ 실행해서 보기로 움직이는 부분까지' : ''}`, 'success');
+        await refreshStatusAndNotes(false);
+        openNoteByTitleOrPath(j.path, true, true);
+      } catch (e) { msg.style.color = 'var(--danger, #fb464c)'; msg.textContent = '⚠ ' + e.message; }
+      finally { go.disabled = false; }
+    }
     function recOpen() { document.getElementById('recResult').classList.add('hidden'); document.getElementById('recProgress').classList.add('hidden'); document.getElementById('recPickRow').classList.remove('hidden'); document.getElementById('recModal').classList.remove('hidden'); }
     function recClose() { document.getElementById('recModal').classList.add('hidden'); clearInterval(rec.timer); }
     async function recSend(f) {
@@ -7383,6 +7418,7 @@ img{filter:var(--bk-img,none)}</style>`;
       { name: '📱 휴대폰 연결 (QR 코드로 짝짓기)', run: () => { switchMainTab('settings'); setTimeout(() => document.getElementById('mobileLinkCard').scrollIntoView({ block: 'start' }), 60); } },
       { name: '새 노트 만들기', run: () => openNewNoteEditor() },
       { name: '🎧 녹음 파일로 노트 (받아 적고 정리 — Gemini/OpenAI 키)', run: () => recOpen() },
+      { name: '🔗 링크로 가져오기 (웹 페이지·HTML·PDF 주소를 볼트로)', run: () => urlOpen() },
       { name: '🎤 말로 쓰기 (노트 편집기 커서 자리에 받아 적기)', run: () => { switchMainTab('note'); dictToggle(); } },
       { name: '🔔 업데이트 확인 (GitHub에 새 버전이 있는지)', run: () => updPoll(true) },
       { name: '🔖 이 문서의 북마크·주석', run: () => currentNoteDetail ? openMarksModal(false) : showToast('먼저 노트를 여세요.', 'warn') },

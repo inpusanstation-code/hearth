@@ -184,5 +184,11 @@ def render(path: Path, rel_path: str) -> dict:
         has_script = bool(re.search(r"<script\b", text, re.I))
         soup = _clean(BeautifulSoup(text, "html.parser"))
         d = posixpath.dirname(rel_path)
-        return {"kind": "html", "html": str(soup), "base": "/api/notes/asset/" + quote((d + "/") if d else "", safe="/@"), "has_script": has_script}
+        base = "/api/notes/asset/" + quote((d + "/") if d else "", safe="/@")
+        # 🔗 링크로 가져온 웹 문서: 원래 사이트 주소의 <base> — 그 사이트의 CSS·그림을 그대로(같은 폴더 파일 대신)
+        mb = re.search(r'<base\s[^>]*href=["\'](https?://[^"\']+)["\']', text[:20000], re.I)
+        if mb:
+            import html as _h
+            base = _h.unescape(mb.group(1))
+        return {"kind": "html", "html": str(soup), "base": base, "has_script": has_script}
     raise ValueError("서식 보기를 지원하지 않는 형식입니다.")

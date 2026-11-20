@@ -244,6 +244,11 @@
   (+ 탐색기 줄 우클릭·팔레트) → `POST /api/notes/run {path, browser}`(볼트·소스 안 .html/.htm/.svg, 휴대폰 ALLOWED에 없음): `webview.create_window`로 **file:// 주소** 새 창(`server.WINDOW`가 있을 때 — 없으면 기본 브라우저 `os.startfile`).
   출처가 앱(127.0.0.1)과 달라 그 페이지 스크립트는 노트·키 API 답을 읽지 못하고, 같은 폴더 CSS·그림은 상대 경로로 그대로. 본 창을 닫으면 `window.events.closed` → `os._exit(0)`(실행 창이 남아도 끝나게).
   시험(리눅스): 버튼·엔드포인트(200·md 400·볼트 밖 404). **실제 Windows의 새 창(WebView2 file://)은 아직.**
+- **🔗 링크로 가져오기**(2026-11-20): 탐색기 위 [🔗 링크]·팔레트 → `#urlModal`(클립보드의 주소를 미리 채움) → `POST /api/notes/import-url {url}`(이 PC만): requests로 받아(60MB까지) 기본 볼트 `받은 문서/<제목>.확장자`
+  (HTML은 `<title>`, 그 밖은 주소의 파일 이름 · 형식은 확장자 → content-type, 같은 내용이면 다시 쓰지 않음) + 색인 → 화면이 그 문서를 연다.
+  HTML엔 `<base href=원래 주소>`(+ 가져온 곳 주석)를 끼워 그 사이트의 CSS·그림이 그대로 — `doc_render`가 문서의 http(s) base를 보면 asset 경로 대신 그 주소를 base로. 봇 확인 화면만 오면 이유를 오류로.
+  **claude.ai 링크는 받지 않는다**(400 + 안내): `/chat/`은 로그인 뒤, `/public/artifacts/`도 빈 SPA 틀(Cloudflare)이고 내용은 Claude 내부 API로 그려진다 → 결과물을 내려받아 [📤 가져오기].
+  시험: 로컬 사이트 HTML(상대 CSS 색이 서식 보기에 적용·실행 단추)·PDF·claude.ai 거절·ftp 거절.
 - **FB2 색인**: `document_extractor`에 .fb2(`doc_render.fb2_markdown` — 장 제목 ##, 문단).
 - **한글(HWP·HWPX) 문서 모양**(2026-11-16, 사용자: "PC에서도 한글 문서 모양으로"): `hwp_render.py` — 휴대폰 화면 `hwpHtml`/`hwpxHtml`을 파이썬으로 옮김(olefile, 레코드 나무: 문단·글자 모양·문단 모양·표(병합 칸)·그림·글상자 / HWPX xml).
   압축 풀기는 `zlib.decompressobj(-15)`(끝 뒤 남은 바이트 괜찮음), 그림은 data: 주소 — **Pillow**(새 의존성)로 1200px 넘으면 줄이고 BMP 등은 JPEG(투명은 PNG): 사용자 15MB HWP가 38MB → 2.8MB HTML·1초. Pillow가 없으면 원본 그대로.
