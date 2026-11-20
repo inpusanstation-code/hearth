@@ -3032,20 +3032,35 @@ async function urlImportPick() {
   const url = ((await inputSheet('🔗 링크로 가져오기', pre, '웹 페이지·HTML·PDF·문서 주소. 브라우저·카톡에서 링크를 공유 → Hearth로 바로 가져올 수도 있어요.')) || '').trim();
   if (url) urlImportRun(url);
 }
-// claude.ai 링크(사용자: 공유했더니 막다른 안내만): 내용은 Claude 안에서만 그려져 받을 수 없다 → 휴대폰 브라우저로 보기 / 링크를 노트로 남겨 두기(나중에 Hearth에서 눌러 열기)
+// claude.ai 링크(사용자: 공유했더니 막다른 안내만): 내용은 Claude 안에서만 그려진다 → 앱 안 창에서 보기 / ⬇ 휴대폰에 저장(v1.23 — 앱 창이 결과물 HTML을 받아 '받은 문서'에, 인터넷 없이 다시 보기) /
+// 링크를 노트로 남겨 두기(나중에 Hearth에서 눌러 열기) / 휴대폰 브라우저
+function claudeSaveFolder() {
+  if (!LOCAL) return null;
+  const folders = localFolders();
+  return folders.find(x => x.uri === ls.get('hearth_l_memo_folder')) || folders[0] || null;
+}
 function claudeLinkSheet(url, title) {
   return new Promise(res => {
     actResolve = res;
-    const inApp = !!(APP && APP.openInApp);
-    openAct(`<div class="ttl">claude.ai 링크</div><div class="sub">claude.ai 결과물은 파일로 받아 올 수는 없지만 Hearth 안 전체 화면에서 바로 볼 수 있어요.</div>
+    const inApp = !!(APP && APP.openInApp), canSave = !!(APP && APP.claudeView);
+    const isArtifact = /^https:\/\/(www\.)?claude\.(ai|com)\/(code\/)?(artifact|public\/artifacts)\//i.test(url);
+    openAct(`<div class="ttl">claude.ai 링크</div><div class="sub">Hearth 안 전체 화면에서 바로 볼 수 있어요.${isArtifact ? ' 결과물은 휴대폰에 저장해 두면 다음부터 링크 없이·인터넷 없이 볼 수 있어요.' : ''}</div>
+      ${isArtifact && canSave && LOCAL ? `<button class="act" onclick="closeAct('save')">⬇ 휴대폰에 저장하고 보기 <span class="hint" style="margin:0">(받은 문서 — 인터넷 없이 ▶ 실행해서 보기)</span></button>` : ''}
       ${inApp ? `<button class="act" onclick="closeAct('app')">▶ 앱 안에서 보기</button>` : ''}
       <button class="act" onclick="closeAct('note')">🔖 링크를 노트로 남기고 보기 <span class="hint" style="margin:0">(받은 문서 — 나중에 눌러 다시 열기·검색)</span></button>
       <button class="act" onclick="closeAct('web')">🌍 휴대폰 브라우저로</button>
       ${inApp ? '' : '<div class="sub">앱 안에서 보기는 새 앱(v1.22)에서 돼요.</div>'}
+      ${isArtifact && inApp && !canSave && LOCAL ? '<div class="sub">결과물을 휴대폰에 저장하기는 새 앱(v1.23)에서 돼요 — 🔔에서 앱을 업데이트해 주세요.</div>' : ''}
       <button class="act cancel" onclick="closeAct(null)">취소</button>`);
   }).then(async v => {
     if (v === 'web') { if (APP && APP.openExternal) APP.openExternal(url); else window.open(url, '_blank', 'noopener'); return; }
-    if (v === 'app') { APP.openInApp(url); return; }
+    if (v === 'save') {
+      const f = claudeSaveFolder();
+      if (!f) return askSheet('폴더가 필요해요', '먼저 ⚙ 설정에서 휴대폰 폴더를 고르세요(받은 문서 폴더에 저장합니다).', '닫기');
+      toast('결과물이 뜨면 저장합니다 — 다 저장되면 왼쪽 위에 ✅', 3500);
+      APP.claudeView(url, f.uri, true); return;
+    }
+    if (v === 'app') { openClaudeInApp(url); return; }
     if (v !== 'note') return;
     const name = (title || '').replace(/[\\/:*?"<>|\r\n\t]+/g, ' ').trim().slice(0, 60) || ('Claude 결과물 ' + new Date().toISOString().slice(0, 10));
     const body = `---\nsource: ${url}\ntags: [claude링크]\n---\n# ${name}\n\n[🔗 claude.ai에서 열기](${url})\n\n- 저장: ${new Date().toLocaleString('ko-KR')}\n- 위 링크를 누르면 Hearth 안에서 열립니다(새 앱 v1.22~). 결과물 HTML을 내려받아 넣어 두면 파일로도 볼 수 있어요.\n`;
@@ -3053,12 +3068,28 @@ function claudeLinkSheet(url, title) {
       if (LOCAL && !localFolders().length) throw new Error('먼저 ⚙ 설정에서 휴대폰 폴더를 고르세요.');
       const r = await api('/api/notes', { method: 'POST', json: { file_name: `받은 문서/${name}.md`, content: body } });
       toast('🔖 링크를 노트로 남겼어요', 2500);
-      if (APP && APP.openInApp) { APP.openInApp(url); setTimeout(() => openDoc(r.rel_path), 800); return; }   // 바로 보고, 돌아오면 그 노트
+      if (APP && APP.openInApp) { openClaudeInApp(url); setTimeout(() => openDoc(r.rel_path), 800); return; }   // 바로 보고, 돌아오면 그 노트
       if (LOCAL) { await localSync(false); for (let i = 0; i < 40 && !L.files.has(r.rel_path); i++) { await new Promise(z => setTimeout(z, 250)); if (i % 8 === 7) await localSync(false); } }
       openDoc(r.rel_path);
     } catch (e) { if (!(e instanceof NeedPair)) askSheet('남기지 못했어요', esc(e.message || String(e)), '닫기'); }
   });
 }
+// 앱 안 창으로(v1.23 앱이면 메모 폴더를 넘겨 창의 [⬇ 휴대폰에 저장] 단추가 그 폴더에 저장)
+function openClaudeInApp(url) {
+  const f = claudeSaveFolder();
+  if (APP.claudeView) APP.claudeView(url, f ? f.uri : '', false); else APP.openInApp(url);
+}
+// 앱 창에서 저장하고 돌아오면(MainActivity.onResume) — {folder, path(폴더 안), title}: 색인하고 그 문서를 연다
+window.hearthClaudeSaved = async r => {
+  try {
+    const f = localFolders().find(x => x.uri === r.folder); if (!f) return;
+    const path = `${f.name}/${r.path}`;
+    toast('⬇ 받은 문서에 저장했어요 — 인터넷 없이 ▶ 실행해서 보기', 3500);
+    await localSync(false);
+    for (let i = 0; i < 60 && !L.files.has(path); i++) { await new Promise(z => setTimeout(z, 250)); if (i % 8 === 7) await localSync(false); }
+    if (L.files.has(path)) openDoc(path);
+  } catch (e) {}
+};
 async function urlImportRun(url, title = '') {
   if (!/^https?:\/\//i.test(url)) return toast('http:// 또는 https://로 시작하는 주소를 넣어 주세요', 3500);
   if (/^https?:\/\/(www\.)?claude\.(ai|com)\//i.test(url)) return claudeLinkSheet(url, title);

@@ -221,6 +221,9 @@
 - 이 저장소에 남은 휴대폰 쪽: 서버(`mobile_link.py`, `/api/mobile/*`, 짝짓기 답의 `port`·`addresses` — 앱이 PC의 다른 주소를 기억), 브라우저용 `/m` 화면 `ui/mobile.html`.
   **`ui/mobile.html`은 hearth-mobile에도 같은 파일이 있다** — 앱은 hearth-mobile main의 것을 GitHub에서 받아 쓰고, 이 저장소의 것은 PC가 브라우저에 내보낸다. 고치면 둘 다.
   앱용 코드는 `window.AndroidApp`이 있을 때만 돈다(앱 저장소·`pcPaired`·`reconnect`·`hearthBack`·`hearthUpdate`·📲 앱 업데이트 카드).
+- **⬇ claude.ai 결과물을 휴대폰에 저장**(2026-11-20, 앱 v1.23): 앱 안 창이 결과물 상자(`<uuid>.frame.claudeusercontent.com/_f/…?__frame_v=…` — 로그인 없이 받힘)를 받아
+  claude.ai 실행 틀(`<!-- frame-runtime -->…`)을 빼고 CDN 스크립트·CSS를 넣어 `받은 문서/<제목>.html`로(자세한 건 hearth-mobile CLAUDE.md, `ClaudeSave.kt`). 이 저장소엔 같은 `ui/mobile.html`만 맞춤(휴대폰 모드 기능이라 PC 쪽 API 변경 없음).
+  데스크톱도 같은 방식(pywebview 창에서 상자 주소를 알아내 받기)으로 만들 수 있다 — 아직 안 함.
 - 휴대폰 화면이 새 API를 쓰면 `mobile_link.ALLOWED`에도 넣는다(아니면 휴대폰에서 403).
 - **📲 휴대폰 폴더 → PC**(2026-11-13, 사용자: "폰에서는 PC 걸 볼 수 있는데 PC에서는 폰 걸 못 본다" — 휴대폰 모드 폴더의 문서는 휴대폰에만 있었다): 휴대폰 앱 v1.14(`PhoneSync.kt`)가 보낸다.
   `GET|PUT|DELETE /api/mobile/phone-files?path=`(+`&mtime=` 휴대폰 수정 시각을 그대로 `os.utime`) · `POST /api/mobile/phone-files/done`(색인 `request_sync`) — 기기 토큰만(`_phone_root`: 그 기기 이름 폴더 `볼트/휴대폰 문서/<기기 이름>/`),
