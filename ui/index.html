@@ -4578,6 +4578,7 @@
     function noteRowMenu(e, path) {
       showCtxMenu(e, [
         { icon: '📄', label: '열기', run: () => openNoteByTitleOrPath(path) },
+        ...(/\.html?$/i.test(path) ? [{ icon: '▶', label: '실행해서 보기 (새 창)', run: () => runHtml(path) }] : []),
         { icon: '📂', label: '파일 위치 열기 (탐색기)', run: () => revealInExplorer(path) },
         { icon: '🕸️', label: '이 문서와 링크로 이어진 문서 그래프', run: () => showLinkSetGraph(path) },
         ...(isReadOnlyPath(path) ? [] : ['-', { icon: '🗑', label: '삭제 (휴지통으로)', key: 'Del', danger: true, run: () => deleteDocument(path) }]),
@@ -6808,8 +6809,20 @@ img{filter:var(--bk-img,none)}</style>`;
           + BOOK_THEMES.map(x => `<button class="bk-sw${x.id === t ? ' on' : ''}" data-bk="${x.id}" onclick="setBookTheme('${x.id}')" title="${x.name}" style="background:${x.bg};color:${x.fg}">가</button>`).join('');
       }
       if (rich && kind === 'html' && richCache.get(currentNoteDetail?.rel_path)?.has_script)
-        h += `<span class="rich-note">⚙ 스크립트로 움직이는 부분은 멈춘 모양입니다 — <a href="#" onclick="revealInExplorer(currentNoteDetail.rel_path); return false;">파일 위치</a>에서 브라우저로 여세요</span>`;
+        h += `<span class="rich-gap"></span><button class="rich-seg on" onclick="runHtml(currentNoteDetail.rel_path)" title="스크립트까지 실제로 돌려 새 창에서 봅니다(앱과 떨어진 창 — 노트·키에 닿지 못함)">▶ 실행해서 보기</button>`
+          + `<button class="rich-seg" onclick="runHtml(currentNoteDetail.rel_path, true)" title="기본 브라우저로 엽니다">🌍 브라우저로</button>`
+          + `<span class="rich-note">⚙ 여기서는 움직이는 부분이 멈춘 모양입니다</span>`;
       return h + '</div>';
+    }
+    // ▶ 실행해서 보기 — 서버가 file:// 새 창(또는 브라우저)으로 연다
+    async function runHtml(path, browser = false) {
+      if (!path) return;
+      try {
+        const r = await fetch('/api/notes/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, browser }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.detail || r.status);
+        showToast(j.where === 'window' ? '▶ 새 창에서 실행합니다' : '🌍 기본 브라우저로 열었습니다', 'success');
+      } catch (e) { showToast('실행하지 못했습니다: ' + e.message, 'error'); }
     }
     function setRichView(kind, v) { lsSet('hearth_view_' + kind, v); renderNoteLivePreview(); }
     const bookFs = () => Math.max(12, Math.min(28, parseInt(lsGet('hearth_book_fs', '17'), 10) || 17));
@@ -7400,6 +7413,7 @@ img{filter:var(--bk-img,none)}</style>`;
       { name: '글자 작게', key: 'Ctrl+-', run: () => stepFontScale(-0.1) },
       { name: '지금 노트 저장', key: 'Ctrl+S', run: () => saveCurrentNote() },
       { name: '지금 문서의 파일 위치 열기 (탐색기)', run: () => revealInExplorer(currentNoteDetail?.rel_path) },
+      { name: '▶ 지금 HTML 실행해서 보기 (스크립트까지, 새 창)', run: () => /\.(x?html?|svg)$/i.test(currentNoteDetail?.rel_path || '') ? runHtml(currentNoteDetail.rel_path) : showToast('HTML 문서를 연 뒤에 쓰세요', 'info') },
       { name: '지금 문서 삭제 (휴지통으로)', key: 'Del', run: () => currentNoteDetail ? deleteDocument(currentNoteDetail.rel_path) : showToast('먼저 문서를 여세요.', 'warn') },
       { name: '지금 노트 AI 분석·정리', run: () => analyzeCurrentDocument('summary', false) },
       { name: '사용법', key: 'F1', run: () => openHelp() },

@@ -727,6 +727,51 @@ def _focus_window(req: Dict[str, Any]) -> None:
         pass
 
 
+class RunHtmlRequest(BaseModel):
+    path: str
+    browser: bool = False   # 기본 브라우저로
+
+
+RUN_WINDOWS: List[Any] = []
+
+
+@app.post("/api/notes/run")
+def note_run_html(request: Request, req: RunHtmlRequest):
+    """▶ 실행해서 보기(2026-11-20): 스크립트가 든 HTML을 따로 창에서 실제로 돌린다.
+    file:// 주소로 열어 앱(127.0.0.1:8765)과 출처가 다르다 — 그 페이지의 스크립트는 노트·설정·키 API의 답을 읽을 수 없다.
+    같은 폴더의 CSS·그림·스크립트는 상대 경로로 그대로. 이 PC 화면에서만(휴대폰 ALLOWED에 없음)."""
+    import os as _os
+    import sys as _sys
+    if mobile_link.needs_token(request.scope):
+        raise HTTPException(403, "이 PC에서만")
+    try:
+        target = sync_manager._resolve_safe_note_path(req.path, get_active_local_vault_dir(load_settings()))
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(404, str(e))
+    if not target.is_file() or target.suffix.lower() not in (".html", ".htm", ".xhtml", ".svg"):
+        raise HTTPException(400, "HTML 파일만 실행해서 볼 수 있습니다.")
+    url = target.resolve().as_uri()
+    if not req.browser and WINDOW is not None:
+        try:
+            import webview
+            RUN_WINDOWS[:] = [w for w in RUN_WINDOWS if getattr(w, "gui", True)]
+            w = webview.create_window(f"▶ {target.name} — Hearth", url=url, width=1280, height=820,
+                                      min_size=(480, 360), text_select=True, zoomable=True)
+            RUN_WINDOWS.append(w)
+            return {"ok": True, "where": "window"}
+        except Exception as e:
+            print(f"[WARN] run window failed, opening in browser: {e}")
+    try:
+        if _sys.platform == "win32":
+            _os.startfile(str(target))
+        else:
+            import webbrowser
+            webbrowser.open(url)
+    except Exception as e:
+        raise HTTPException(500, f"열지 못했습니다: {e}")
+    return {"ok": True, "where": "browser"}
+
+
 @app.post("/api/open-external")
 def open_external(request: Request, req: OpenExternalRequest):
     """Windows 탐색기에서 '연결 프로그램 → Hearth'로 연 파일. 이 PC의 Hearth.exe만(휴대폰 ALLOWED에 없음 + loopback만)"""
