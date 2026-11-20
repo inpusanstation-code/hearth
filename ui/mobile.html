@@ -296,6 +296,8 @@
   #runBar { display: flex; align-items: center; gap: 10px; border: 1px solid color-mix(in srgb, var(--ac) 45%, var(--line)); background: color-mix(in srgb, var(--ac) 10%, var(--bg2)); border-radius: 14px; padding: 10px 12px; margin: 0 0 10px; }
   #runBar .rb-t { flex: 1; min-width: 0; font-size: .84rem; line-height: 1.45; } #runBar .rb-t b { display: block; font-size: .9rem; } #runBar .rb-t span { color: var(--tx2); }
   #runBar .btn { flex: none; }
+  #runBar .rb-t span { display: block; }
+  #runBar.rb-claude { border-color: color-mix(in srgb, #f5a524 50%, var(--line)); background: color-mix(in srgb, #f5a524 12%, var(--bg2)); }
   #htmlWrap { width: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; position: relative; z-index: 0; }
   #htmlWrap.hidden { display: none; }
   #htmlFrame { width: 100%; height: 75vh; border: 0; background: #fff; display: block; transform-origin: 0 0; }
@@ -1726,6 +1728,7 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
     let html;
     if (!LOCAL) {   // PC 연결 모드: PC가 서식을 그려 준다(데스크톱 서식 보기와 같은 것)
       const j = await api('/api/notes/rendered?path=' + encodeURIComponent(relPath));
+      if (kind === 'html' && (j.claude_shell || j.has_script)) showRunBar('', relPath, !!j.claude_shell);   // PC 문서는 여기서 못 돌린다 — 안내만
       html = kind === 'docx' || kind === 'hwp' ? `<!doctype html><html><head>${DOC_CSS}</head><body>${j.html}</body></html>`
         : kind === 'ebook' ? `<!doctype html><html><head><meta charset="utf-8">${BOOK_CSS}</head><body><div class="bk-title">${esc(j.title || '')}</div>${j.author ? `<div class="bk-author">${esc(j.author)}</div>` : ''}${j.html}</body></html>`
         : '<!doctype html><html><head><meta charset="utf-8"></head><body>' + j.html + '</body></html>';
@@ -1738,7 +1741,7 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
       : decodeText(buf);
     if (kind === 'html') {
       // 스크립트로 움직이는 문서(발표 자료·시뮬레이션·차트): 이 상자에선 안전을 위해 스크립트를 막아 멈춘 모양 → 전체 화면 실행 단추
-      if (/<script\b/i.test(html) && folderUri) showRunBar(folderUri, relPath);
+      if (/<script\b/i.test(html)) showRunBar(folderUri, relPath, CLAUDE_SHELL.test(html.slice(0, 400000)));
       const base = htmlBase(relPath, folderUri);
       // 원래 있던 <base>는 지우고 이 문서 자리를 기준으로. 링크는 상자 밖으로 열리지 않게 막혀 있다(sandbox)
       html = html.replace(/<base\b[^>]*>/gi, '');
@@ -1759,12 +1762,19 @@ async function showHtml(uri, asHtml, kind = 'html', relPath = '', folderUri = ''
   htmlMode(asHtml, true);
 }
 window.addEventListener('resize', () => { if ($('htmlFrame')) htmlFit(); });
-function showRunBar(folderUri, relPath) {
+// claude.ai 화면을 저장한 HTML(데스크톱 doc_render.claude_shell과 같은 규칙): 결과물은 열 때 claude.ai 스크립트가 불러와서 스크립트를 막는 이 보기에선 빈 틀
+const CLAUDE_SHELL = /claudeusercontent\.com|assets-proxy\.anthropic\.com|사용자가 생성한 것으로 검증되지 않았습니다/;
+function showRunBar(folderUri, relPath, claude) {
   const wrap = $('htmlWrap'); if (!wrap || $('runBar')) return;
   const bar = document.createElement('div'); bar.id = 'runBar';
-  bar.innerHTML = `<div class="rb-t"><b>움직이는 문서예요</b><span>슬라이드·시뮬레이션·차트 같은 부분은 실행해야 보입니다. 전체 화면(가로)으로 열려요.</span></div>
-    <button class="btn pri" id="runBtn">${ic('send').replace('i-send', 'i-chev-right')} 실행해서 보기</button>`;
+  if (claude) bar.classList.add('rb-claude');
+  const t = claude ? `<b>claude.ai에서 저장한 화면이에요</b><span>결과물은 열 때 스크립트가 불러와서 여기서는 빈 틀만 보여요. 실행해서 보기로 여세요(인터넷이 필요할 수 있어요).</span>`
+    : `<b>움직이는 문서예요</b><span>슬라이드·시뮬레이션·차트 같은 부분은 실행해야 보입니다. 전체 화면(가로)으로 열려요.</span>`;
+  // PC 연결 모드의 PC 문서는 휴대폰에서 실행할 수 없다(파일이 PC에) → PC Hearth의 ▶ 실행해서 보기로
+  bar.innerHTML = `<div class="rb-t">${t}${folderUri ? '' : '<span>이 문서는 PC에 있어요 — PC Hearth에서 ▶ 실행해서 보기로 열어 주세요.</span>'}</div>`
+    + (folderUri ? `<button class="btn pri" id="runBtn">${ic('send').replace('i-send', 'i-chev-right')} 실행해서 보기</button>` : '');
   wrap.parentNode.insertBefore(bar, wrap);
+  if (!folderUri) return;
   $('runBtn').onclick = () => {
     if (!APP || !APP.runHtml) return toast('실행해서 보기는 새 앱(v1.11)에서 됩니다 — ⚙ 설정 → 📲 앱 업데이트', 4000);
     APP.runHtml(folderUri, relPath.split('/').slice(1).join('/'));   // 경로 맨 앞(폴더 이름)은 뺀다 — 앱은 그 폴더 안 경로로 찾는다

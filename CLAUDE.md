@@ -252,7 +252,8 @@
   **휴대폰도**(2026-11-20): PC 연결 모드는 이 API(`mobile_link.ALLOWED`에 넣음 — 기기 토큰은 문지기가 확인), 휴대폰 모드는 앱 v1.20 `UrlImport.kt`. HTML 머리 주석에 시각을 넣지 않는다(다시 가져와도 같은 파일).
 - **claude.ai 화면을 Ctrl+S로 저장한 HTML**(2026-11-20, 사용자: 공개 결과물 링크를 Ctrl+S → Hearth에선 빈 틀, **브라우저에선 잘 됨**): 결과물은 열 때 claude.ai 스크립트가 불러오므로
   스크립트를 막는 서식 보기에선 빈 틀. `doc_render`가 `claude_shell`(claudeusercontent·assets-proxy.anthropic·"사용자가 생성한 것으로 검증되지 않았습니다")을 알려 주면
-  보기 줄 아래 주황 안내 `.rich-warn` + 큰 [▶ 실행해서 보기]·[🌍 브라우저로](인터넷 필요, 글이 거의 없어 검색에는 안 쓰임). (처음엔 '결과물이 빠졌다'고 잘못 안내했다.)
+  보기 줄 아래 주황 안내 `.rich-warn` + 큰 [▶ 실행해서 보기]·[🌍 브라우저로](인터넷이 필요할 수 있음 — 오프라인으로 되는지는 확인 못 함, 글이 거의 없어 검색에는 안 쓰임). (처음엔 '결과물이 빠졌다'고 잘못 안내했다.)
+  휴대폰 화면도 같은 규칙(`CLAUDE_SHELL`) — 실행 띠 `#runBar.rb-claude`(주황), PC 연결 모드의 PC 문서는 실행 단추 없이 'PC Hearth에서 ▶ 실행해서 보기로' 안내(스크립트 HTML 모두).
 - **FB2 색인**: `document_extractor`에 .fb2(`doc_render.fb2_markdown` — 장 제목 ##, 문단).
 - **한글(HWP·HWPX) 문서 모양**(2026-11-16, 사용자: "PC에서도 한글 문서 모양으로"): `hwp_render.py` — 휴대폰 화면 `hwpHtml`/`hwpxHtml`을 파이썬으로 옮김(olefile, 레코드 나무: 문단·글자 모양·문단 모양·표(병합 칸)·그림·글상자 / HWPX xml).
   압축 풀기는 `zlib.decompressobj(-15)`(끝 뒤 남은 바이트 괜찮음), 그림은 data: 주소 — **Pillow**(새 의존성)로 1200px 넘으면 줄이고 BMP 등은 JPEG(투명은 PNG): 사용자 15MB HWP가 38MB → 2.8MB HTML·1초. Pillow가 없으면 원본 그대로.

@@ -6826,7 +6826,7 @@ img{filter:var(--bk-img,none)}</style>`;
       if (rich && kind === 'html' && richCache.get(currentNoteDetail?.rel_path)?.claude_shell)
         return h + `</div><div class="rich-warn">⚙ <b>claude.ai에서 저장한 화면입니다.</b> 결과물은 열 때 스크립트가 불러와서, 스크립트를 막는 이 보기에서는 빈 틀만 보여요.
           <div class="mt-2 flex gap-2 flex-wrap"><button class="rich-seg on" onclick="runHtml(currentNoteDetail.rel_path)">▶ 실행해서 보기</button><button class="rich-seg" onclick="runHtml(currentNoteDetail.rel_path, true)">🌍 브라우저로</button></div>
-          <div class="mt-1 text-[0.72rem] opacity-70">인터넷이 있어야 보이고(claude.ai에서 불러옴), 글이 거의 없어 검색·AI 답에는 쓰이지 않습니다.</div></div>`;
+          <div class="mt-1 text-[0.72rem] opacity-70">저장한 파일이 claude.ai 주소에서 스크립트를 불러오면 인터넷이 필요할 수 있어요. 글이 거의 없어 검색·AI 답에는 쓰이지 않습니다.</div></div>`;
       if (rich && kind === 'html' && richCache.get(currentNoteDetail?.rel_path)?.has_script)
         h += `<span class="rich-gap"></span><button class="rich-seg on" onclick="runHtml(currentNoteDetail.rel_path)" title="스크립트까지 실제로 돌려 새 창에서 봅니다(앱과 떨어진 창 — 노트·키에 닿지 못함)">▶ 실행해서 보기</button>`
           + `<button class="rich-seg" onclick="runHtml(currentNoteDetail.rel_path, true)" title="기본 브라우저로 엽니다">🌍 브라우저로</button>`
