@@ -1769,7 +1769,7 @@
     <div class="w-full max-w-xl flex flex-col rounded-xl border shadow-2xl p-5" style="background: var(--bg-elevated); border-color: var(--border-strong);">
       <div class="flex items-center gap-2 mb-1"><h3 class="text-sm font-semibold flex-1">🔗 링크로 가져오기</h3><button onclick="urlClose()" class="btn-ghost px-2 py-1 rounded-md text-xs">✕</button></div>
       <p class="text-xs text-sec mb-3">웹 페이지·HTML·PDF·문서 주소를 넣으면 볼트의 <b>받은 문서</b> 폴더에 저장하고 색인합니다. 움직이는 HTML은 열어서 <b>▶ 실행해서 보기</b>.<br>
-        claude.ai 링크는 내용을 받을 수 없어요 — 대화에서 결과물을 <b>내려받기</b>한 뒤 [📤 가져오기]로 넣어 주세요.</p>
+        claude.ai 링크는 내용 대신 <b>브라우저로 보기</b>·<b>링크를 노트로 남기기</b>를 고를 수 있어요.</p>
       <input id="urlInput" class="px-3 py-2 rounded-md text-sm border" style="background: var(--bg-base); border-color: var(--border-subtle);" placeholder="https://…" onkeydown="if (event.key === 'Enter') urlImport(); if (event.key === 'Escape') urlClose();">
       <div id="urlMsg" class="text-xs mt-2 min-h-[1.2em]"></div>
       <div class="flex justify-end gap-2 mt-2"><button onclick="urlClose()" class="btn-ghost px-3 py-1.5 rounded-md text-xs">닫기</button><button id="urlGo" onclick="urlImport()" class="btn-primary px-4 py-1.5 rounded-md text-xs font-semibold">가져오기</button></div>
@@ -7211,10 +7211,35 @@ img{filter:var(--bk-img,none)}</style>`;
       navigator.clipboard?.readText?.().then(t => { t = (t || '').trim(); if (!i.value && /^https?:\/\/\S+$/.test(t)) { i.value = t; i.select(); } }).catch(() => {});
       setTimeout(() => i.focus(), 30);
     }
+    // claude.ai 링크(휴대폰과 같게): 내용은 Claude 안에서만 그려져 받을 수 없다 → 브라우저로 보기 / 링크를 노트로 남기기
+    function urlClaudeChoices(url) {
+      const msg = document.getElementById('urlMsg'); msg.style.color = '';
+      const def = 'Claude 결과물 ' + new Date().toISOString().slice(0, 10);
+      msg.innerHTML = `<div class="rich-warn" style="margin-top:0">claude.ai 대화·결과물은 Claude 안에서만 그려져서 Hearth가 내용을 받아 올 수는 없어요. 대신:
+        <div class="mt-2 flex gap-2 flex-wrap items-center"><button class="rich-seg on" id="ucWeb">🌍 브라우저로 보기</button>
+        <input id="ucTitle" class="px-2 py-1 rounded-md text-xs border flex-1 min-w-[10rem]" style="background: var(--bg-base); border-color: var(--border-subtle);" value="${escapeHtml(def)}" title="노트 이름">
+        <button class="rich-seg" id="ucNote">🔖 링크를 노트로 남기기</button></div>
+        <div class="mt-1 text-[0.72rem] opacity-70">결과물 자체(HTML)를 두려면 브라우저에서 열어 Ctrl+S로 저장한 뒤 [📤 가져오기] → ▶ 실행해서 보기.</div></div>`;
+      document.getElementById('ucWeb').onclick = () => { window.open(url, '_blank', 'noopener'); };
+      document.getElementById('ucNote').onclick = async () => {
+        const name = (document.getElementById('ucTitle').value || def).replace(/[\\/:*?"<>|\r\n\t]+/g, ' ').trim().slice(0, 60) || def;
+        const content = `---\nsource: ${url}\ntags: [claude링크]\n---\n# ${name}\n\n[🔗 claude.ai에서 열기](${url})\n\n- 저장: ${new Date().toLocaleString('ko-KR')}\n- 내용은 Claude 안에서만 보입니다. 결과물 HTML을 받아 넣으면 Hearth에서 ▶ 실행해서 볼 수 있어요.\n`;
+        try {
+          const r = await fetch('/api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file_name: `받은 문서/${name}.md`, content }) });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.detail || r.status);
+          urlClose(); document.getElementById('urlInput').value = '';
+          showToast('🔖 링크를 노트로 남겼습니다', 'success');
+          await refreshStatusAndNotes(false);
+          openNoteByTitleOrPath(j.rel_path, true, true);
+        } catch (e) { showToast('남기지 못했습니다: ' + e.message, 'error'); }
+      };
+    }
     function urlClose() { document.getElementById('urlModal').classList.add('hidden'); }
     async function urlImport() {
       const url = document.getElementById('urlInput').value.trim(), msg = document.getElementById('urlMsg'), go = document.getElementById('urlGo');
       if (!url) return;
+      if (/^https?:\/\/(www\.)?claude\.(ai|com)\//i.test(url)) return urlClaudeChoices(url);
       go.disabled = true; msg.style.color = ''; msg.textContent = '⏳ 받는 중…';
       try {
         const r = await fetch('/api/notes/import-url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
