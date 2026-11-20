@@ -10,7 +10,7 @@ from typing import List, Dict, Any, Optional
 from dataclasses import dataclass
 from datetime import datetime
 
-from config import DATA_DIR, LOGS_DIR, VAULT_CACHE_DIR, SYNC_STATE_FILE, load_settings, get_active_local_vault_dir, AppSettings
+from config import BASE_DIR, DATA_DIR, LOGS_DIR, VAULT_CACHE_DIR, SYNC_STATE_FILE, load_settings, get_active_local_vault_dir, AppSettings
 from extract_worker import CHEAP as CHEAP_EXTS, ExtractWorker
 
 PF_MAX = 4   # 미리 읽기 프로세스 최대 수(하나에 100~200MB — 메모리가 넉넉하지 않은 PC도 있다)
@@ -55,6 +55,21 @@ def extra_sources(settings: AppSettings) -> List[Dict[str, Any]]:
         seen.add(name.lower())
         out.append({"name": name, "path": path, "enabled": raw.get("enabled", True) is not False})
     return out
+
+
+def _rel_inside(target: Path, root: Path) -> Optional[Path]:
+    """target이 root 안(같은 폴더 아님)이면 root 기준 상대 경로, 아니면 None"""
+    try:
+        rel = Path(target).resolve().relative_to(Path(root).expanduser().resolve())
+    except (ValueError, OSError):
+        return None
+    return rel if rel.parts else None
+
+
+def _app_inside(root: Path) -> Optional[Path]:
+    """훑지 않을 Hearth 자리(root 기준 상대 경로): root가 Hearth 폴더를 품으면 Hearth 폴더 통째로,
+    root가 Hearth 폴더 자체면 data 폴더(추출·서식 캐시·대화·색인), 그 밖(기본 볼트 data/vault_cache 등)은 None"""
+    return _rel_inside(BASE_DIR, root) or _rel_inside(DATA_DIR, root)
 
 
 def split_source(rel_path: str):
@@ -359,8 +374,20 @@ class CloudSyncManager:
     def _iter_supported_files(self, root: Path) -> List[Path]:
         if not root.exists() or not root.is_dir():
             return []
+        # 볼트·소스가 Hearth 폴더를 품고 있으면(예: 앱을 볼트 안에 두었거나 볼트를 그 위 폴더로) Hearth 폴더 안은 훑지 않는다.
+        # 안 그러면 data/의 추출 캐시(<해시>.json)·서식 캐시·대화 JSON까지 색인하고, 색인할 때마다 캐시 파일이 늘어 대상이 끝없이 불어난다
+        # (2026-11-20, 사용자: "추가 소스도 없는데 9만 개 넘는 색인이 멋대로 돈다"). 기본 볼트 data/vault_cache는 Hearth 폴더 안이라 그대로 훑는다.
+        app_rel = _app_inside(root)   # 볼트 기준 Hearth 폴더의 상대 경로(품고 있지 않으면 None)
+        n = len(app_rel.parts) if app_rel else 0
         results: List[Path] = []
         for p in root.rglob("*"):
+            if app_rel is not None:
+                try:
+                    parts = p.relative_to(root).parts
+                except ValueError:
+                    parts = ()
+                if len(parts) >= n and type(app_rel)(*parts[:n]) == app_rel:   # WindowsPath 비교는 대소문자를 가리지 않는다
+                    continue
             if (p.is_file() and is_supported_document(p) and not self._is_ignored(p, root)
                     and p.name not in IGNORED_FILES and not p.name.endswith((".min.js", ".min.css", ".map"))):
                 results.append(p)
