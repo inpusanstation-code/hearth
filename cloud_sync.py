@@ -13,9 +13,9 @@ from datetime import datetime
 from config import BASE_DIR, DATA_DIR, LOGS_DIR, VAULT_CACHE_DIR, SYNC_STATE_FILE, load_settings, get_active_local_vault_dir, AppSettings
 from extract_worker import CHEAP as CHEAP_EXTS, ExtractWorker
 
-PF_MAX = 4   # 미리 읽기 프로세스 최대 수(하나에 100~200MB — 메모리가 넉넉하지 않은 PC도 있다)
+PF_MAX = 6   # 미리 읽기 프로세스 최대 수(하나에 100~200MB — 메모리에 맞춰 더 줄인다: _total_ram_gb)
 STATE_SAVE_SEC = 5   # 색인하는 동안 색인 기록(sync_state.json)을 쓰는 간격(초)
-SCAN_REUSE_SEC = 20   # 색인 묶음 사이 볼트 훑기 결과를 다시 쓰는 시간(초) — 그사이 바뀐·새 파일은 다음 훑기에서
+SCAN_REUSE_SEC = 20   # 색인 묶음 사이 볼트 훑기 결과를 다시 쓰는 최소 시간(초, 훑기가 오래 걸리면 그 10배 — _reuse_sec) — 그사이 바뀐·새 파일은 다음 훑기에서
 from note_parser import NoteParser
 from document_extractor import (
     configure_extraction_cache,
@@ -55,6 +55,28 @@ def extra_sources(settings: AppSettings) -> List[Dict[str, Any]]:
         seen.add(name.lower())
         out.append({"name": name, "path": path, "enabled": raw.get("enabled", True) is not False})
     return out
+
+
+def _total_ram_gb() -> float:
+    """이 PC의 전체 메모리(GB) — 모르면 0"""
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class _MS(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            ms = _MS()
+            ms.dwLength = ctypes.sizeof(_MS)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
+                return ms.ullTotalPhys / 2 ** 30
+            return 0.0
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30
+    except Exception:
+        return 0.0
 
 
 def _rel_inside(target: Path, root: Path) -> Optional[Path]:
@@ -117,13 +139,16 @@ class CloudSyncManager:
         # 볼트 훑기 결과(시각, 폴더들, [(경로, 앱 경로, file_id, mtime, 크기, 우선순위)]) — 색인은 10개 묶음마다 sync_now를 부르는데
         # 매번 볼트 전체를 훑고(rglob + stat) 있었다: 1만 9천 문서면 묶음 1,900번 × 전체 훑기. 색인이 이어지는 동안 잠깐 다시 쓴다
         self._scan = None
+        self._queue = None   # 새로 훑은 뒤의 대기열(정렬된 대기 문서·다음 자리) — _next_from_queue
         # 문서 글 뽑기는 별도 프로세스에서(extract_worker.py): 문서 열기(fg)와 백그라운드 색인(bg)을 나눈다
         self.fg_worker = ExtractWorker("fg", DATA_DIR / "extracted_cache", LOGS_DIR)
         self.bg_worker = ExtractWorker("bg", DATA_DIR / "extracted_cache", LOGS_DIR)
         # 미리 읽기(pf): 여러 프로세스가 **동시에** 글을 뽑아 추출 캐시에 둔다(2026-11-20, 사용자: "병렬로 읽게" — 1만 9천 문서 색인에서
         # 글 뽑기가 한 프로세스씩이라 CPU 28%·GPU는 거의 놀았다). 수 = CPU 코어 절반(최대 PF_MAX). 임베딩과도 겹쳐 돈다.
         cores = os.cpu_count() or 4
-        self.pf_count = max(1, min(PF_MAX, cores // 2))
+        # 코어 절반, 최대 PF_MAX, 메모리 3GB에 하나(8GB → 2, 16GB → 5, 32GB → 6) — 예전엔 최대 4라 12코어 PC에서도 4개였다
+        ram = _total_ram_gb()
+        self.pf_count = max(1, min(PF_MAX, cores // 2, int(ram // 3) if ram else PF_MAX))
         self.pf_workers = [ExtractWorker(f"pf{i}", DATA_DIR / "extracted_cache", LOGS_DIR) for i in range(self.pf_count)]
         self._pf_queue: "collections.deque[Path]" = collections.deque()
         self._pf_threads: List[threading.Thread] = []
@@ -449,6 +474,13 @@ class CloudSyncManager:
         vault_dir_str = str(vault_dir)
         events: List[SyncedFileEvent] = []
 
+        # 훑기 결과를 다시 쓰는 동안은 줄 세워 둔 대기열에서 다음 묶음만 꺼낸다 — 묶음마다 볼트 전체(기록 복사·대기 목록·정렬)를
+        # 다시 만들면 문서 수의 제곱으로 늘었다(6천 문서: 정렬 열쇠 180만 번, 1만 9천이면 약 10배)
+        if not force_full:
+            fast = self._next_from_queue(settings, max_batch_files)
+            if fast is not None:
+                return fast
+
         prev_mtimes: Dict[str, float] = dict(self.state.get("local_mtimes", {}))
         prev_vault_path = self.state.get("active_local_path", "")
 
@@ -480,10 +512,11 @@ class CloudSyncManager:
         roots = list(self._roots(settings))
         scan_key = tuple(str(r) for _, r, _ in roots)
         sc = self._scan
-        reuse = (not force_full and sc is not None and sc[1] == scan_key and time.time() - sc[0] < SCAN_REUSE_SEC)
+        reuse = (not force_full and sc is not None and sc[1] == scan_key and time.time() - sc[0] < self._reuse_sec())
         if reuse:
             entries, missing_ids, missing = sc[2], sc[3], sc[4]
         else:
+            scan_t0 = time.time()
             files, missing, missing_ids = [], [], []
             for prefix, root, name in roots:
                 try:
@@ -510,6 +543,7 @@ class CloudSyncManager:
                 else:
                     prio = 3
                 entries.append((doc_path, rel_posix, self._file_id(rel_posix), stat.st_mtime, stat.st_size, prio))
+            self._scan_secs = time.time() - scan_t0
         for id_prefix in missing_ids:
             for k, v in prev_mtimes.items():
                 if k.startswith(id_prefix):
@@ -540,6 +574,12 @@ class CloudSyncManager:
         pending_candidates.sort(key=lambda item: (item[3] not in self.priority, item[0], item[1]))
         batch_items = pending_candidates[:max_batch_files]
         self.pending_local_count = max(0, len(pending_candidates) - len(batch_items))
+        if not reuse:
+            # 다음 묶음들은 이 대기열에서(_next_from_queue) — 사용자가 연 문서는 그때그때 앞으로 뺀다
+            items = sorted(pending_candidates, key=lambda c: (c[0], c[1]))
+            self._queue = {"t": self._scan[0], "key": scan_key, "items": items, "pos": 0,
+                           "by_rel": {c[3]: c for c in items}, "taken": {c[4] for c in batch_items},
+                           "remaining": self.pending_local_count}
 
         self.batch = {"n": len(batch_items), "read": 0}
         # 이번 묶음 + 다음 문서들을 여러 프로세스가 동시에 뽑게 먼저 맡긴다(이번 묶음부터 차례대로) — 아래 읽기는 다 뽑힌 것을 바로 가져간다
@@ -589,6 +629,81 @@ class CloudSyncManager:
         if vault_ok:
             self.state["active_local_path"] = vault_dir_str
         self.state["local_mtimes"] = updated_mtimes
+        return events
+
+    def _reuse_sec(self) -> float:
+        """훑기 결과를 다시 쓰는 시간 — 적어도 SCAN_REUSE_SEC, 훑기가 오래 걸리는 볼트(Drive 데스크톱 G:·네트워크 드라이브·수만 파일)는
+        훑는 데 든 시간의 10배(색인 시간의 1할 넘게 훑기에 쓰지 않게)"""
+        return max(SCAN_REUSE_SEC, 10 * getattr(self, "_scan_secs", 0.0))
+
+    def _next_from_queue(self, settings: AppSettings, max_batch_files: int) -> Optional[List[SyncedFileEvent]]:
+        """훑기 결과를 다시 쓰는 동안(SCAN_REUSE_SEC) 다음 묶음 — 대기열(새로 훑을 때 정렬해 둠)에서 차례대로, 사용자가 연 문서는 먼저.
+        이미 색인한 문서(기록의 수정 시각이 같거나 새로움 — 그사이 앱이 저장·문서 열기로 색인함)는 건너뛴다.
+        지우기·새 파일은 다음 새 훑기에서(그래서 다시 쓰는 동안은 기록을 지우지 않는다). 쓸 수 없으면 None → 보통 길"""
+        q, sc = self._queue, self._scan
+        if q is None or sc is None or q["t"] != sc[0] or time.time() - sc[0] >= self._reuse_sec():
+            return None
+        if q["key"] != tuple(str(r) for _, r, _ in self._roots(settings)):
+            return None
+        if self.missing_folders:   # sync_now가 묶음마다 비운다 — 안 보이는 폴더 안내는 그대로
+            self.last_error = "폴더를 찾을 수 없습니다(연결되면 저절로 이어서 색인): " + ", ".join(self.missing_folders)
+        mt = self.state.setdefault("local_mtimes", {})
+        items, taken = q["items"], q["taken"]
+
+        def todo(c) -> bool:
+            return c[4] not in taken and mt.get(c[4], -1.0) < c[5]
+
+        batch = []
+        for rel in list(self.priority):
+            c = q["by_rel"].get(rel)
+            if c is None or not todo(c):
+                self.priority.discard(rel)
+            elif len(batch) < max_batch_files:
+                batch.append(c)
+                taken.add(c[4])
+        while len(batch) < max_batch_files and q["pos"] < len(items):
+            c = items[q["pos"]]
+            q["pos"] += 1
+            if todo(c):
+                batch.append(c)
+                taken.add(c[4])
+            elif c[4] not in taken:   # 그사이 다른 길로 색인됨 — 남은 수에서 뺀다
+                taken.add(c[4])
+                q["remaining"] -= 1
+        q["remaining"] = max(0, q["remaining"] - len(batch))
+        self.pending_local_count = q["remaining"]
+
+        def ahead_paths(n: int) -> List[Path]:
+            out, i = [], q["pos"]
+            while len(out) < n and i < len(items):
+                if todo(items[i]):
+                    out.append(items[i][2])
+                i += 1
+            return out
+
+        ahead = max(max_batch_files * 2, self.pf_count * 6)
+        if batch or q["remaining"]:
+            self._prefetch([c[2] for c in batch] + ahead_paths(ahead))
+        else:
+            self._pf_idle_cleanup()
+        self.batch = {"n": len(batch), "read": 0}
+        events: List[SyncedFileEvent] = []
+        for _, _, doc_path, rel_posix, rel_id, mtime in batch:
+            self.current_file = rel_posix
+            if not doc_path.exists():   # 그사이 지워짐 — 다음 새 훑기가 기록에서 지운다
+                self.batch["read"] += 1
+                continue
+            content = self.read_doc(doc_path)
+            self.priority.discard(rel_posix)
+            self.batch["read"] += 1
+            events.append(SyncedFileEvent(file_id=rel_id, file_name=doc_path.name, action="upsert",
+                                          content=content, provider="local_vault", rel_path=rel_posix))
+            mt[rel_id] = mtime
+            time.sleep(0)
+        self.current_file = ""
+        if batch:
+            self._notes_cache = None
+        self._prefetch(ahead_paths(ahead))
         return events
 
     def sync_single_local_file(self, rel_path: str, settings: Optional[AppSettings] = None) -> Optional[SyncedFileEvent]:
