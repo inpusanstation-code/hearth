@@ -4079,7 +4079,7 @@
         pv.innerHTML = xlBar('rich') + '<iframe id="xlFrame" sandbox="allow-same-origin" style="width:100%;border:0;display:block;background:#fff;border-radius:8px"></iframe>';
         const fr = document.getElementById('xlFrame');
         const fit = () => { try { fr.style.height = (fr.contentDocument.documentElement.scrollHeight + 4) + 'px'; } catch (_) {} };
-        fr.onload = () => { fit(); setTimeout(fit, 300); try { fr.contentDocument.querySelectorAll('img').forEach(im => im.addEventListener('load', fit)); new ResizeObserver(fit).observe(fr.contentDocument.body); } catch (_) {} };
+        fr.onload = () => { fit(); setTimeout(fit, 300); hookFrameDrag(fr); try { fr.contentDocument.querySelectorAll('img').forEach(im => im.addEventListener('load', fit)); new ResizeObserver(fit).observe(fr.contentDocument.body); } catch (_) {} };
         fr.srcdoc = j.html;
         const sh = j.sheets || [];
         const imgs = sh.reduce((a, x) => a + (x.images || 0), 0);
@@ -6630,34 +6630,51 @@
       }
     }
 
+    // 오른쪽 버튼 끌기 — 앱 화면과 문서 상자(iframe: 엑셀·한글·워드·전자책·HTML 모양) 모두 같은 처리(2026-11-20, 사용자: "엑셀이나 다른 문서를 볼 때도 우클릭 브라우징").
+    // 상자 안의 마우스는 상자 문서에만 와서 예전엔 끌기가 안 됐다 → 상자 문서에도 같은 처리를 걸고, 좌표는 바깥 화면 기준(상자 위치 + 상자 안 좌표)으로 바꿔 넘긴다.
+    function dsDown(target, y, e) {
+      if (e.button !== 2 || (appSettings.drag_scroll || 'follow') === 'off') return;
+      if (target.closest && target.closest('#knowledgeGraphCanvas')) return;   // 그래프는 왼쪽 버튼으로 끌어 옮긴다
+      const el = scrollableAt(target) || mainScroller();
+      if (!el) return;
+      Object.assign(DS, { el, y, lastY: y, acc: 0, moved: false });
+      e.preventDefault();  // 끄는 동안 글자가 선택되지 않게(이미 고른 선택은 그대로)
+    }
+    function dsMove(y, buttons) {
+      if (!DS.el) return;
+      if (!(buttons & 2)) { DS.el = null; document.body.classList.remove('drag-scrolling'); return; }
+      if (!DS.moved && Math.abs(y - DS.y) < 4) return;
+      if (!DS.moved) { DS.moved = true; DS.lastY = DS.y; document.body.classList.add('drag-scrolling'); }
+      const dir = (appSettings.drag_scroll || 'follow') === 'follow' ? 1 : -1;
+      DS.acc += dir * (y - DS.lastY) * (+appSettings.drag_scroll_speed || 1.5);
+      DS.lastY = y;
+      const step = Math.trunc(DS.acc);  // 소수점은 모아 뒀다가 다음에 쓴다
+      if (step) { DS.acc -= step; scrollChain(DS.el, step); }
+    }
+    function dsUp(e) {
+      if (e.button !== 2 || !DS.el) return;
+      DS.eatMenu = DS.moved;
+      DS.el = null;
+      document.body.classList.remove('drag-scrolling');
+    }
+    function dsMenu(e) { if (DS.eatMenu) { e.preventDefault(); DS.eatMenu = false; } }
     function setupMouseGestureBrowsing() {
-      document.addEventListener('mousedown', (e) => {
-        if (e.button !== 2 || (appSettings.drag_scroll || 'follow') === 'off') return;
-        if (e.target.closest('#knowledgeGraphCanvas')) return;   // 그래프는 왼쪽 버튼으로 끌어 옮긴다
-        const el = scrollableAt(e.target) || mainScroller();
-        if (!el) return;
-        Object.assign(DS, { el, y: e.clientY, lastY: e.clientY, acc: 0, moved: false });
-        e.preventDefault();  // 끄는 동안 글자가 선택되지 않게(이미 고른 선택은 그대로)
-      });
-      document.addEventListener('mousemove', (e) => {
-        if (!DS.el) return;
-        if (!(e.buttons & 2)) { DS.el = null; document.body.classList.remove('drag-scrolling'); return; }
-        if (!DS.moved && Math.abs(e.clientY - DS.y) < 4) return;
-        if (!DS.moved) { DS.moved = true; DS.lastY = DS.y; document.body.classList.add('drag-scrolling'); }
-        const dir = (appSettings.drag_scroll || 'follow') === 'follow' ? 1 : -1;
-        DS.acc += dir * (e.clientY - DS.lastY) * (+appSettings.drag_scroll_speed || 1.5);
-        DS.lastY = e.clientY;
-        const step = Math.trunc(DS.acc);  // 소수점은 모아 뒀다가 다음에 쓴다
-        if (step) { DS.acc -= step; scrollChain(DS.el, step); }
-      });
-      document.addEventListener('mouseup', (e) => {
-        if (e.button !== 2 || !DS.el) return;
-        DS.eatMenu = DS.moved;
-        DS.el = null;
-        document.body.classList.remove('drag-scrolling');
-      });
-      document.addEventListener('contextmenu', (e) => { if (DS.eatMenu) { e.preventDefault(); DS.eatMenu = false; } });
+      document.addEventListener('mousedown', (e) => dsDown(e.target, e.clientY, e));
+      document.addEventListener('mousemove', (e) => dsMove(e.clientY, e.buttons));
+      document.addEventListener('mouseup', dsUp);
+      document.addEventListener('contextmenu', dsMenu);
       window.addEventListener('blur', () => { DS.el = null; document.body.classList.remove('drag-scrolling'); });
+    }
+    // 문서 상자(iframe)에도 끌기를 건다 — 상자를 불러올 때마다(onload) 부른다
+    function hookFrameDrag(fr) {
+      let d; try { d = fr.contentDocument; } catch (_) { return; }
+      if (!d || d.__hearthDrag) return;
+      d.__hearthDrag = true;
+      const top = () => fr.getBoundingClientRect().top;
+      d.addEventListener('mousedown', (e) => dsDown(fr, e.clientY + top(), e));
+      d.addEventListener('mousemove', (e) => dsMove(e.clientY + top(), e.buttons));
+      d.addEventListener('mouseup', dsUp);
+      d.addEventListener('contextmenu', dsMenu);
     }
 
     function updateGestureSummaryUi() {
@@ -6915,6 +6932,7 @@ img{filter:var(--bk-img,none)}</style>`;
         const fr = richFrame();
         fr.onload = () => {
           applyBookLook(); fitRichFrame(); setTimeout(fitRichFrame, 400); setTimeout(fitRichFrame, 1500);
+          hookFrameDrag(fr);
           try {
             const cd = fr.contentDocument;
             cd.querySelectorAll('img').forEach(im => im.addEventListener('load', fitRichFrame));

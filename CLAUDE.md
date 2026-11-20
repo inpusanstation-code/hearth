@@ -328,6 +328,8 @@
 - 오른쪽 버튼 끌기 스크롤은 스타터 키트 `common.js`와 같은 방식(`setupMouseGestureBrowsing`, 8-B): 커서 아래 칸만 위아래로,
   4px 넘게 끌어야 시작, 안쪽 칸이 끝나면 바깥 칸으로, 끈 뒤엔 우클릭 메뉴를 먹는다. 설정 `drag_scroll`(follow|grab|off)·`drag_scroll_speed`(기본 1.5).
   예전 제스처 엔진(양방향·여러 칸 동시·HUD·밀어 보이기)은 "너무 과하다"는 말을 듣고 2026-10-27에 걷어냈다 — 다시 키우지 않는다.
+  **문서 상자(iframe)에서도**(2026-11-20, 사용자: "엑셀이나 다른 문서를 볼 때도 우클릭 브라우징" — 엑셀·한글·워드·전자책·HTML 모양은 iframe이라 마우스가 상자 문서에만 가서 안 됐다):
+  처리를 `dsDown`·`dsMove`·`dsUp`·`dsMenu`로 떼어 `hookFrameDrag(fr)`가 상자 문서에도 건다(`#richFrame`·`#xlFrame` onload). 좌표는 바깥 화면 기준(상자 top + 상자 안 clientY), 굴리는 칸은 상자를 품은 칸(`scrollableAt(fr)`). 브라우저 PDF 보기(iframe)는 여전히 안 됨 — 앱 PDF 보기를 쓴다.
 
 ## 지식 그래프
 - 전체: 노트 → 폴더 → 위 폴더를 점·선으로 이어 폴더별로 묶는다(이 볼트는 [[위키링크]]가 거의 없어서 묶지 않으면 점만 흩어진다).
