@@ -34,7 +34,37 @@ def _db() -> sqlite3.Connection:
         _conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS k USING fts5(cid UNINDEXED, fid UNINDEXED, body, "
                       "tokenize='unicode61 remove_diacritics 2')")
         _conn.execute("CREATE TABLE IF NOT EXISTS info (key TEXT PRIMARY KEY, value TEXT)")
+        # 조각 줄(rowid) → 문서. fid는 FTS 표에서 UNINDEXED라 'WHERE fid = ?' 지우기가 표 전체를 훑었다 —
+        # 색인이 커질수록 문서 하나 다시 넣기가 느려져 6천 문서 색인에서 89초(2026-11-20). 이 표로 그 문서 줄만 지운다
+        _conn.execute("CREATE TABLE IF NOT EXISTS kmap (rid INTEGER PRIMARY KEY, fid TEXT)")
+        _conn.execute("CREATE INDEX IF NOT EXISTS kmap_fid ON kmap(fid)")
+        if not _conn.execute("SELECT 1 FROM info WHERE key = 'kmap'").fetchone():   # 예전 색인: 한 번 채운다
+            _conn.execute("DELETE FROM kmap")
+            _conn.execute("INSERT INTO kmap (rid, fid) SELECT rowid, fid FROM k")
+            _conn.execute("INSERT OR REPLACE INTO info (key, value) VALUES ('kmap', '1')")
+            _conn.commit()
     return _conn
+
+
+def _delete_fids(db: sqlite3.Connection, fids: Sequence[str]) -> None:
+    fids = list(dict.fromkeys(fids))
+    for s in range(0, len(fids), 500):
+        part = fids[s:s + 500]
+        ph = ",".join("?" * len(part))
+        rids = [r[0] for r in db.execute(f"SELECT rid FROM kmap WHERE fid IN ({ph})", part)]
+        if rids:
+            db.executemany("DELETE FROM k WHERE rowid = ?", [(r,) for r in rids])
+        db.execute(f"DELETE FROM kmap WHERE fid IN ({ph})", part)
+
+
+def _insert(db: sqlite3.Connection, rows: Sequence[tuple]) -> None:
+    """rows [(cid, fid, 색인할 글)] — rowid를 직접 정해 kmap과 맞춘다"""
+    if not rows:
+        return
+    base = (db.execute("SELECT MAX(rowid) FROM k").fetchone()[0] or 0) + 1
+    db.executemany("INSERT INTO k (rowid, cid, fid, body) VALUES (?, ?, ?, ?)",
+                   [(base + i, cid, fid, body) for i, (cid, fid, body) in enumerate(rows)])
+    db.executemany("INSERT INTO kmap (rid, fid) VALUES (?, ?)", [(base + i, fid) for i, (_, fid, _) in enumerate(rows)])
 
 
 def normalize(text: str) -> str:
@@ -53,9 +83,8 @@ def normalize(text: str) -> str:
 def add(file_id: str, ids: Sequence[str], texts: Sequence[str]) -> None:
     with _lock:
         db = _db()
-        db.execute("DELETE FROM k WHERE fid = ?", (file_id,))
-        db.executemany("INSERT INTO k (cid, fid, body) VALUES (?, ?, ?)",
-                       [(cid, file_id, normalize(t)) for cid, t in zip(ids, texts)])
+        _delete_fids(db, [file_id])
+        _insert(db, [(cid, file_id, normalize(t)) for cid, t in zip(ids, texts)])
         db.commit()
 
 
@@ -63,19 +92,15 @@ def replace_files(drop: Sequence[str], files: Sequence[tuple]) -> None:
     """묶음 하나를 한 번에(트랜잭션 하나): drop 문서는 지우고, files [(file_id, ids, texts)]는 새 조각으로 바꾼다"""
     with _lock:
         db = _db()
-        gone = list(drop) + [f for f, _, _ in files]
-        if gone:
-            db.executemany("DELETE FROM k WHERE fid = ?", [(f,) for f in gone])
-        rows = [(cid, fid, normalize(t)) for fid, ids, texts in files for cid, t in zip(ids, texts)]
-        if rows:
-            db.executemany("INSERT INTO k (cid, fid, body) VALUES (?, ?, ?)", rows)
+        _delete_fids(db, list(drop) + [f for f, _, _ in files])
+        _insert(db, [(cid, fid, normalize(t)) for fid, ids, texts in files for cid, t in zip(ids, texts)])
         db.commit()
 
 
 def delete_file(file_id: str) -> None:
     with _lock:
         db = _db()
-        db.execute("DELETE FROM k WHERE fid = ?", (file_id,))
+        _delete_fids(db, [file_id])
         db.commit()
 
 
@@ -83,7 +108,8 @@ def clear() -> None:
     with _lock:
         db = _db()
         db.execute("DELETE FROM k")
-        db.execute("DELETE FROM info")
+        db.execute("DELETE FROM kmap")
+        db.execute("DELETE FROM info WHERE key != 'kmap'")
         db.commit()
 
 
@@ -101,15 +127,16 @@ def rebuild(rows: Iterable[tuple]) -> int:
     with _lock:
         db = _db()
         db.execute("DELETE FROM k")
+        db.execute("DELETE FROM kmap")
         batch = []
         for cid, fid, text in rows:
             batch.append((cid, fid, normalize(text)))
             if len(batch) >= 2000:
-                db.executemany("INSERT INTO k (cid, fid, body) VALUES (?, ?, ?)", batch)
+                _insert(db, batch)
                 n += len(batch)
                 batch = []
         if batch:
-            db.executemany("INSERT INTO k (cid, fid, body) VALUES (?, ?, ?)", batch)
+            _insert(db, batch)
             n += len(batch)
         db.commit()
     return n

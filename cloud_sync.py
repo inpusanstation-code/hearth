@@ -14,6 +14,7 @@ from config import DATA_DIR, LOGS_DIR, VAULT_CACHE_DIR, SYNC_STATE_FILE, load_se
 from extract_worker import CHEAP as CHEAP_EXTS, ExtractWorker
 
 PF_MAX = 4   # 미리 읽기 프로세스 최대 수(하나에 100~200MB — 메모리가 넉넉하지 않은 PC도 있다)
+STATE_SAVE_SEC = 5   # 색인하는 동안 색인 기록(sync_state.json)을 쓰는 간격(초)
 SCAN_REUSE_SEC = 20   # 색인 묶음 사이 볼트 훑기 결과를 다시 쓰는 시간(초) — 그사이 바뀐·새 파일은 다음 훑기에서
 from note_parser import NoteParser
 from document_extractor import (
@@ -140,11 +141,20 @@ class CloudSyncManager:
             "last_error": None,
         }
 
-    def _save_state(self):
+    def _save_state(self, throttle: bool = False):
+        """색인 기록 저장. 색인 묶음마다(throttle) 1만 9천 문서의 수정 시각을 통째로 다시 쓰던 몫이 컸다(6천 문서에 10초) —
+        색인 중엔 5초에 한 번만. 그사이 앱이 꺼지면 마지막 몇 초 문서만 다음에 다시 색인한다(임베딩 캐시로 금방).
+        들여쓰기 없이, 임시 파일에 쓴 뒤 바꿔 넣는다(쓰다 꺼져도 파일이 깨지지 않게)"""
         self.state["last_sync_time"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         self.state["last_error"] = self.last_error
-        with open(SYNC_STATE_FILE, "w", encoding="utf-8") as f:
-            json.dump(self.state, f, ensure_ascii=False, indent=2)
+        now = time.time()
+        if throttle and now - getattr(self, "_state_saved_at", 0.0) < STATE_SAVE_SEC:
+            return
+        tmp = SYNC_STATE_FILE.with_name(SYNC_STATE_FILE.name + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.state, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, SYNC_STATE_FILE)
+        self._state_saved_at = now
 
     def _ensure_sample_notes(self):
         """최초 실행 시 시험용 예시 노트를 data/vault_cache에 만든다"""
@@ -395,7 +405,7 @@ class CloudSyncManager:
             if (settings.onedrive_access_token or "").strip():
                 events.extend(self._sync_onedrive(settings, force_full=force_full))
 
-        self._save_state()
+        self._save_state(throttle=self.pending_local_count > 0)   # 남은 문서가 없으면(색인 끝) 바로 저장
         return events
 
     def _sync_local_vault(
