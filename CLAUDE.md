@@ -86,6 +86,13 @@
   ④ **색인 기록**(sync_state.json, 문서마다 수정 시각)을 묶음마다 들여쓰기로 통째로(6천 문서에 10초) → 색인 중엔 5초에 한 번(`STATE_SAVE_SEC`, 다 끝나면 바로), 들여쓰기 없이, 임시 파일 → 바꿔 넣기.
   6천 문서(3만 2천 조각, 임베딩 제외): ①② 뒤 414.6초 — ChromaDB 저장 265초(조각 하나 약 8ms, ChromaDB 자체 몫이라 묶음을 키워도 안 줄어듦 — 이제 GPU 임베딩보다 길다), 키워드 107초, 훑기·읽기 28초, 기록 10초.
   ③④ 뒤 **320.8초**: ChromaDB 268초(84%) · 키워드 21.6초(대부분 낱말 나누기 `normalize`, 지우기 몫은 사라짐) · 훑기·읽기 17초 · 기록 저장은 상위에서 빠짐. 남은 큰 몫은 ChromaDB 자체.
+  ⑤ **조각 글을 ChromaDB 밖에** `chunk_store.py`(`data/chroma_db/chunks.sqlite`, id → 글·clean_snippet): ChromaDB는 넣은 글마다 자기 전문 검색 색인을 만드는데
+  Hearth는 쓰지 않는다(`where_document` 없음 — 키워드는 keyword_index). 잰 값(조각 2만 개 위에): 글+메타 6.36ms/조각 · 글 없이 2.55 · 글 없이 + clean_snippet 뺌 **1.12** · 벡터만 0.61
+  (HNSW ef_construction·M·sync_threshold는 바꿔도 그대로 — 벡터 몫은 작다). `StoredCollection`이 컬렉션을 감싸 upsert/add 때 글·clean_snippet을 빼서 저장하고
+  get/query 때 다시 채운다 → rag_engine 호출은 그대로. 벡터 없이 넣는 길(임베딩 실패 → ChromaDB가 계산)은 예전처럼 글째로.
+  **예전 색인은 다시 색인하지 않는다**: 저장소에 없는 조각은 ChromaDB에서 글을 읽는다(고친 문서부터 차차 옮겨짐). `reset_collection`이 저장소도 비운다.
+  시험: 예전 코드·새 코드로 같은 볼트 → 모든 조각 글·메타·문서 조각 목록·query 결과 같음, 예전 색인을 새 코드로 읽어도 같음, 올라온 뒤 고침·지움도 맞음. 색인 폴더 32MB → 19MB.
+  6천 문서 **94.3초**(ChromaDB 44초 · 키워드 21.6초(낱말 나누기) · 훑기·읽기 10.6초). 처음(①~⑤ 전)은 처음 1천 개에만 345초였다.
   **문서 읽기**: DOCX는 python-docx `p.style`이 문단마다 스타일 목록 전체를 훑었다 → 스타일 이름 표를 한 번(문단 3천 개 2.78초 → 0.19초, 결과 같음).
   XLSX 색인 글 뽑기는 **python-calamine**(Rust, 미리 빌드된 휠 — 새 의존성)으로(`_xlsx_sheets_calamine`, 3만 행 1.74초 → 0.51초, 못 읽으면 openpyxl).
   값을 openpyxl 꼴로 맞춘다(`_calamine_value`: 1.0 → 1, 날짜 → 자정 datetime, '' → None) — 글이 달라지면 임베딩 캐시를 못 쓴다. 시험 파일 3개에서 추출 글이 예전과 같음.

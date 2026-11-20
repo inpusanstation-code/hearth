@@ -11,6 +11,7 @@ from openai import OpenAI
 import llm
 import model_setup
 import keyword_index
+import chunk_store
 import prompts
 from config import CHROMA_DB_DIR, AppSettings, load_settings, save_settings
 from note_parser import NoteParser
@@ -103,10 +104,11 @@ class HybridRAGEngine:
 
     def _get_or_create_collection(self):
         with self._lock:
-            return self.chroma_client.get_or_create_collection(
+            # 조각 글은 ChromaDB 밖에(chunk_store) — ChromaDB가 글마다 만드는 전문 검색 색인이 저장 시간의 대부분이었다
+            return chunk_store.StoredCollection(self.chroma_client.get_or_create_collection(
                 name="obsidian_vault",
                 metadata={"hnsw:space": "cosine"},
-            )
+            ))
 
     def _get_all(self, include: List[str], page: int = 5000) -> Dict[str, Any]:
         """모든 조각을 나눠 읽는다 — 한 번에 get()하면 조각이 수만 개일 때 ChromaDB가 'too many SQL variables'로 실패한다
@@ -178,6 +180,7 @@ class HybridRAGEngine:
                 pass
             self.collection = self._get_or_create_collection()
             keyword_index.clear()
+            chunk_store.clear()
             self._cached_chunk_count = 0
             self._paths = None
             self._vec = None
