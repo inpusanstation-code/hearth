@@ -596,11 +596,12 @@ class HybridRAGEngine:
         self.progress = {"file": "", "i": 0, "n": len(events)}   # 화면 진행 표시(지금 색인하는 문서·몇 번째)
         parsed = []      # (사건, 조각 id, 글, 메타) — 다 나눈 뒤 한꺼번에 임베딩
         drop_ids = []    # 색인에서 지울 문서(지운 문서·조각이 없는 문서)
-        # 묶음 문서들의 문단 토큰 수를 한 번에 재 둔다(토크나이저 묶음 처리 — 조각 나누기 시간의 대부분이 토크나이저였다)
-        try:
-            self.parser.prefetch_docs([ev.content for ev in events if ev.action != "delete" and ev.content])
-        except Exception as e:
-            print(f"[조각 나누기] 토큰 수 미리 재기 실패(하나씩 잽니다): {e}")
+        # 묶음 문서들을 한꺼번에 나눈다(note_parser.parse_many — 토큰 재기를 묶음 전체로 모아 토크나이저를 크게 한 번씩)
+        self.parser.new_batch()
+        ups = [ev for ev in events if ev.action != "delete"]
+        chunk_lists = dict(zip((id(ev) for ev in ups), self.parser.parse_many([
+            dict(file_id=ev.file_id, file_name=ev.file_name, raw_content=ev.content,
+                 source_provider=ev.provider, rel_path=ev.rel_path or ev.file_name) for ev in ups])))
 
         for ev in events:
             self.progress["file"] = ev.rel_path or ev.file_name
@@ -608,13 +609,7 @@ class HybridRAGEngine:
                 drop_ids.append(ev.file_id)
                 deleted_files += 1
                 continue
-            chunks = self.parser.parse_markdown(
-                file_id=ev.file_id,
-                file_name=ev.file_name,
-                raw_content=ev.content,
-                source_provider=ev.provider,
-                rel_path=ev.rel_path or ev.file_name,
-            )
+            chunks = chunk_lists[id(ev)]
             if not chunks:
                 drop_ids.append(ev.file_id)
                 continue
