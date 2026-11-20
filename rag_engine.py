@@ -658,7 +658,8 @@ class HybridRAGEngine:
             except Exception:
                 pass
 
-        keyword_index.replace_files(drop_ids, [(ev.file_id, ids, docs) for ev, ids, docs, _ in parsed])
+        # 키워드 색인은 뒤 스레드가(GPU 임베딩·다음 묶음과 겹쳐서) — 찾기·개수 확인은 다 쓸 때까지 기다린다(keyword_index.flush)
+        keyword_index.replace_files_later(drop_ids, [(ev.file_id, ids, docs) for ev, ids, docs, _ in parsed])
         for ev, ids, _, _ in parsed:
             upserted_files += 1
             total_chunks += len(ids)
@@ -956,9 +957,10 @@ class HybridRAGEngine:
     _kw_building = False
 
     def _keyword_search(self, q_terms: List[set], limit: int) -> List[str]:
-        """키워드 색인에서 찾기. 색인이 조각 수와 안 맞으면(예전 판에서 올라옴) 뒤에서 다시 만들고 이번엔 건너뛴다"""
+        """키워드 색인에서 찾기. 색인이 조각 수와 안 맞거나(예전 판에서 올라옴) 지난번 뒤에서 쓰던 중 꺼졌으면(needs_rebuild)
+        뒤에서 다시 만들고 이번엔 건너뛴다"""
         n = self._cached_chunk_count
-        if n and abs(keyword_index.count() - n) > max(5, n // 100):
+        if n and (keyword_index.needs_rebuild() or abs(keyword_index.count() - n) > max(5, n // 100)):
             self._start_keyword_rebuild()
             return []
         return keyword_index.search(q_terms, limit)

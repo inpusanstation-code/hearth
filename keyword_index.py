@@ -8,6 +8,7 @@ FTS5는 디스크 색인이라 몇만 조각에서도 몇 ms 안에 찾는다.
 찾을 때는 앞부분 일치(피고인*)로 찾는다. (autonomous_rag_manus의 FTS5 + RRF를 한국어에 맞춰 들여옴, 2026-10-30)
 """
 import re
+import queue
 import sqlite3
 import threading
 from typing import Dict, Iterable, List, Optional, Sequence
@@ -92,6 +93,7 @@ def normalize(text: str) -> str:
 
 
 def add(file_id: str, ids: Sequence[str], texts: Sequence[str]) -> None:
+    flush()
     with _lock:
         db = _db()
         _delete_fids(db, [file_id])
@@ -108,7 +110,99 @@ def replace_files(drop: Sequence[str], files: Sequence[tuple]) -> None:
         db.commit()
 
 
+# ---------- 뒤에서 쓰기 ----------
+# 색인 묶음마다 키워드 색인 쓰기(낱말 나누기 + FTS5 넣기·합치기)가 6천 문서에 7초 — 색인을 붙잡을 이유가 없다.
+# SQLite는 일하는 동안 GIL을 놓으므로, GPU 임베딩을 기다리는 동안 뒤 스레드가 쓴다. 차례는 지킨다(한 줄로 차례대로).
+# 쓰기 전에 앱이 꺼지면(창 닫기 = os._exit) 남은 몫을 잃을 수 있다 → 'pending' 표시를 남겨 두고 다 쓰면 지운다,
+# 다음에 켤 때 표시가 남아 있으면 조각 저장소에서 다시 만든다(needs_rebuild → rag_engine).
+_jobs: "queue.Queue" = queue.Queue()
+_writer: Optional[threading.Thread] = None
+_writer_lock = threading.Lock()
+
+
+def _set_pending(on: bool) -> None:
+    with _lock:
+        db = _db()
+        if on:
+            db.execute("INSERT OR REPLACE INTO info (key, value) VALUES ('pending', '1')")
+        else:
+            db.execute("DELETE FROM info WHERE key = 'pending'")
+        db.commit()
+
+
+def _combine(jobs: List[tuple]) -> tuple:
+    """밀린 묶음들을 하나로 — 차례대로 적용한 것과 같게(문서마다 마지막 묶음이 이긴다: 지움 또는 새 조각)"""
+    state: Dict[str, Optional[tuple]] = {}
+    for drop, files in jobs:
+        for f in drop:
+            state[f] = None
+        for f, ids, texts in files:
+            state[f] = (ids, texts)
+    drop = [f for f, v in state.items() if v is None]
+    files = [(f, v[0], v[1]) for f, v in state.items() if v is not None]
+    return drop, files
+
+
+def _write_loop() -> None:
+    while True:
+        jobs = [_jobs.get()]
+        while True:   # 밀린 묶음은 한 번에(트랜잭션 하나)
+            try:
+                jobs.append(_jobs.get_nowait())
+            except queue.Empty:
+                break
+        try:
+            replace_files(*_combine(jobs))
+        except Exception as e:
+            print(f"[키워드 색인] 뒤에서 쓰기 실패: {e}")
+        finally:
+            with _writer_lock:   # 표시 지우기와 새 일 맡기기가 엇갈리지 않게(맡기는 쪽도 이 잠금 안에서 표시하고 넣는다)
+                for _ in jobs:
+                    _jobs.task_done()
+                if _jobs.unfinished_tasks == 0:
+                    try:
+                        _set_pending(False)
+                    except Exception:
+                        pass
+
+
+def replace_files_later(drop: Sequence[str], files: Sequence[tuple]) -> None:
+    """replace_files를 뒤 스레드에 맡긴다(곧바로 돌아옴). 읽기(찾기·개수)·지우기 전엔 flush()가 기다린다"""
+    global _writer
+    if not drop and not files:
+        return
+    with _writer_lock:
+        if _writer is None or not _writer.is_alive():
+            _writer = threading.Thread(target=_write_loop, name="keyword-writer", daemon=True)
+            _writer.start()
+        if _jobs.unfinished_tasks == 0:
+            _set_pending(True)
+        _jobs.put((list(drop), list(files)))
+
+
+def flush() -> None:
+    """뒤에 맡긴 쓰기가 다 끝날 때까지 기다린다"""
+    if _jobs.unfinished_tasks:
+        _jobs.join()
+
+
+def busy() -> bool:
+    return _jobs.unfinished_tasks > 0
+
+
+def needs_rebuild() -> bool:
+    """지난번에 뒤에서 쓰던 중 앱이 꺼졌다(남은 쓰기를 잃었을 수 있음) — 조각 저장소에서 다시 만들어야"""
+    if busy():
+        return False
+    try:
+        with _lock:
+            return bool(_db().execute("SELECT 1 FROM info WHERE key = 'pending'").fetchone())
+    except Exception:
+        return False
+
+
 def delete_file(file_id: str) -> None:
+    flush()
     with _lock:
         db = _db()
         _delete_fids(db, [file_id])
@@ -116,6 +210,7 @@ def delete_file(file_id: str) -> None:
 
 
 def clear() -> None:
+    flush()
     with _lock:
         db = _db()
         db.execute("DELETE FROM k")
@@ -125,6 +220,7 @@ def clear() -> None:
 
 
 def count() -> int:
+    flush()
     try:
         with _lock:
             return int(_db().execute("SELECT COUNT(*) FROM k").fetchone()[0])
@@ -135,6 +231,7 @@ def count() -> int:
 def rebuild(rows: Iterable[tuple]) -> int:
     """(cid, file_id, text)로 처음부터 — 키워드 색인이 없던 예전 색인을 업그레이드할 때"""
     n = 0
+    flush()
     with _lock:
         db = _db()
         db.execute("DELETE FROM k")
@@ -149,6 +246,7 @@ def rebuild(rows: Iterable[tuple]) -> int:
         if batch:
             _insert(db, batch)
             n += len(batch)
+        db.execute("DELETE FROM info WHERE key = 'pending'")   # 다시 만들었으니 '쓰다 꺼짐' 표시도 지운다
         db.commit()
     return n
 
