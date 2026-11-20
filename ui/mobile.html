@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
 <meta name="theme-color" content="#1e1e1e" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
@@ -239,6 +239,7 @@
   #pdfView .top { padding: calc(var(--safe-t) + 6px) 6px 6px; display: flex; align-items: center; gap: 2px; background: var(--bg); border-bottom: 1px solid var(--line); }
   #pdfView .top .t { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #pdfView .top .hint { margin: 0 4px; white-space: nowrap; }
+  html, body { touch-action: pan-x pan-y; }   /* 앱 화면 자체는 확대하지 않는다(사용자: "문서만 확대, 앱 전체가 확대될 필요 없다") */
   #pdfPages { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; padding: 8px 0 calc(var(--safe-b) + 24px); touch-action: pan-x pan-y; }
   #pdfPages .pg { position: relative; margin: 0 auto 8px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
   #pdfPages .pg canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -1637,6 +1638,9 @@ function setMdZoom(z, cy) {
   const nb = el.getBoundingClientRect(); body.scrollTop += (nb.top + fy * nb.height) - y;
   const zb = $('mdZoomVal'); if (zb) { zb.textContent = Math.round(z * 100) + '%'; zb.classList.toggle('hidden', z === 1); }
 }
+// 문서 보기가 받지 않은 두 손가락(목록·위 줄 등)이 브라우저 확대로 새지 않게 — 화면 전체에서 막는다(문서 확대는 각 보기가 먼저 받아 처리)
+document.addEventListener('touchmove', e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+document.addEventListener('gesturestart', e => e.preventDefault());
 (function hookMdPinch() {
   const body = document.getElementById('docBody'); if (!body) return;
   let pz = null;
@@ -1674,6 +1678,7 @@ function setHtmlZoom(z, cy) {
 // 상자(iframe) 안에서 두 손가락: 움직이는 동안은 그림만 늘리고 줄이다가 손을 떼면 그 배율로 다시 그린다(PDF 보기와 같은 방식)
 function hookHtmlPinch(fr) {
   const d = fr.contentDocument; if (!d) return;
+  try { d.documentElement.style.touchAction = 'pan-x pan-y'; } catch (e) {}   // 상자 안 두 손가락도 앱 전체 확대로 새지 않게
   let pz = null;
   const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   d.addEventListener('touchstart', e => {
