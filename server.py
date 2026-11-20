@@ -21,8 +21,8 @@ import link_store
 import mobile_link
 import llm
 import prompts
-from config import DATA_DIR, AppSettings, SECRET_FIELDS, load_settings, save_settings, get_active_local_vault_dir, vault_missing
-from cloud_sync import CloudSyncManager, SyncedFileEvent
+from config import BASE_DIR, DATA_DIR, VAULT_CACHE_DIR, AppSettings, SECRET_FIELDS, load_settings, save_settings, get_active_local_vault_dir, vault_missing
+from cloud_sync import CloudSyncManager, SyncedFileEvent, extra_sources
 from document_extractor import SUPPORTED_EXTENSIONS, read_document_content
 from rag_engine import HybridRAGEngine, embed_signature, provider_label
 import rag_engine as rag_engine_module
@@ -558,6 +558,39 @@ def _live_work() -> Dict[str, Any]:
             "indexing_file": sync_manager.current_file, "opening_file": sync_manager.fg_worker.current}
 
 
+def _folder_warning(p: Path) -> str:
+    """색인 폴더로 너무 넓거나 Hearth 폴더를 품은 곳이면 이유(설정 화면 경고), 괜찮으면 ''"""
+    try:
+        r = p.expanduser().resolve()
+    except OSError:
+        return ""
+    app = BASE_DIR.resolve()
+    if r == r.parent:
+        return "드라이브 맨 위 폴더입니다 — 드라이브의 모든 문서를 색인합니다."
+    try:
+        if r == Path.home().resolve():
+            return "사용자 폴더 전체입니다 — 문서·다운로드·바탕 화면·프로그램 폴더까지 모두 색인합니다."
+    except Exception:
+        pass
+    if r == app:
+        return "Hearth 앱 폴더 자체입니다 — 앱 코드까지 색인합니다(data 폴더는 건너뜀). 문서 폴더를 따로 고르세요."
+    if app.is_relative_to(r):
+        return "Hearth 앱 폴더를 품은 폴더입니다 — 앱 폴더 안(캐시·대화)은 건너뛰지만, 그 옆 다른 폴더·프로그램까지 모두 색인합니다."
+    return ""
+
+
+def _vault_info(settings: AppSettings, vault_dir: Path) -> Dict[str, Any]:
+    """설정 화면: 실제로 색인하는 폴더(기본 볼트 + 켠 자료 소스)와 경고 — 칸이 비어 보여도 실제 값을 알 수 있게"""
+    try:
+        is_default = vault_dir.resolve() == VAULT_CACHE_DIR.resolve()
+    except OSError:
+        is_default = False
+    srcs = [{"name": s["name"], "path": s["path"], "warn": _folder_warning(Path(s["path"]))}
+            for s in extra_sources(settings) if s["enabled"]]
+    return {"path": str(vault_dir), "is_default": is_default, "warn": _folder_warning(vault_dir),
+            "sources": srcs, "total_files": getattr(sync_manager, "total_local_count", 0)}
+
+
 @app.get("/api/status")
 def get_status():
     settings = load_settings()
@@ -578,6 +611,7 @@ def get_status():
         "work": _live_work(),
         "vault_missing": vault_missing(settings),
         "missing_folders": sync_manager.missing_folders,
+        "vault_info": _vault_info(settings, vault_dir),
         "keys": keystore.status(),
         "keyring": keystore.available(),
         "default_system_prompt": prompts.DEFAULT_RAG_SYSTEM,

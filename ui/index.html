@@ -1265,6 +1265,7 @@
                   </button>
                 </div>
                 <p class="text-[0.6875rem] text-mut mt-1">기본 볼트: 앱에서 만든 노트·정리본·링크 메모가 여기에 저장됩니다.</p>
+                <div id="vaultActual" class="text-[0.6875rem] mt-1.5"></div>
               </div>
 
               <!-- 추가 자료 소스: 읽기만 하고 답에 쓴다 -->
@@ -2342,6 +2343,8 @@
         const notesData = await notesRes.json();
 
         appSettings = statusData.settings || {};
+        vaultInfo = statusData.vault_info || null;
+        renderVaultActual();
         allNotes = notesData.notes || [];
         buildNoteIndex();
         allTags = notesData.tags || [];
@@ -6087,7 +6090,20 @@
     let cloudModelsFetchTimer = null;
     let currentCloudModelsList = [];
 
+    // 설정 화면 볼트 칸 아래: 지금 실제로 색인하는 폴더(서버가 알려 줌) — 칸이 비어 보여도 실제 값·문서 수·넓은 폴더 경고(2026-11-20, 사용자: "추가 소스도 없는데 9만 개 색인")
+    let vaultInfo = null, settingsFormFilled = false;
+    function renderVaultActual() {
+      const box = document.getElementById('vaultActual');
+      if (!box || !vaultInfo) return;
+      const warn = (w) => w ? `<div class="mt-1 px-2 py-1 rounded-md" style="background: rgba(224,163,58,.12); border: 1px solid rgba(224,163,58,.45); color: var(--accent-amber)">⚠ ${escapeHtml(w)}</div>` : '';
+      const src = (vaultInfo.sources || []).map(s => `<div class="mt-0.5">📦 ${escapeHtml(s.name)}: <code class="font-mono">${escapeHtml(s.path)}</code></div>${warn(s.warn)}`).join('');
+      box.innerHTML = `<div class="text-sec">지금 색인하는 폴더: <code class="font-mono text-violet-300">${escapeHtml(vaultInfo.path)}</code>${vaultInfo.is_default ? ' <span class="text-mut">(기본)</span>' : ''}`
+        + `${vaultInfo.total_files ? ` <span class="text-mut">· 문서 ${Number(vaultInfo.total_files).toLocaleString()}개(소스 포함)</span>` : ''}</div>${warn(vaultInfo.warn)}${src}`;
+    }
+
     function fillSettingsForm() {
+      settingsFormFilled = true;
+      renderVaultActual();
       SETTINGS_FIELDS.forEach(key => {
         const el = document.getElementById(`set_${key}`);
         if (!el || appSettings[key] === undefined) return;
@@ -6250,6 +6266,12 @@
       btn.innerText = '저장 및 적용 중...';
 
       try {
+        // 설정을 아직 못 받았으면(색인으로 서버가 바쁠 때 등) 빈 칸을 그대로 저장하면 볼트·AI 설정이 기본값으로 돌아간다 → 막고 다시 받기
+        if (!settingsFormFilled || !appSettings || !Object.keys(appSettings).length) {
+          await refreshStatusAndNotes(true);
+          if (!settingsFormFilled || !Object.keys(appSettings).length) throw new Error('설정을 아직 불러오지 못했습니다 — 잠시 뒤 다시 저장해 주세요(빈 값으로 덮어쓰지 않게 멈췄습니다).');
+          throw new Error('설정을 방금 다시 불러왔습니다 — 칸을 확인한 뒤 한 번 더 저장해 주세요.');
+        }
         const payload = collectSettingsForm();
         const res = await fetch('/api/settings', {
           method: 'POST',
