@@ -190,6 +190,8 @@
 
     /* 명령 팔레트 · 빠른 열기 */
     .palette-item { display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.8rem; border-radius: 6px; font-size: 0.82rem; cursor: pointer; color: var(--text-secondary); }
+    .rich-warn { margin: 0.5rem 0; padding: 0.6rem 0.8rem; border-radius: 8px; font-size: 0.8rem; line-height: 1.55; border: 1px solid color-mix(in srgb, #f5a524 45%, transparent); background: color-mix(in srgb, #f5a524 12%, transparent); color: var(--text-primary); }
+    .rich-warn code { font-size: 0.75rem; }
     .palette-item.sel { background: color-mix(in srgb, var(--accent-primary) 22%, transparent); color: var(--text-primary); box-shadow: inset 3px 0 0 var(--accent-primary); }
     #paletteInput.pal-in { box-shadow: inset 0 -2px 0 var(--accent-primary); }
     .palette-item mark { background: transparent; color: var(--accent-primary); font-weight: 700; }
@@ -6821,6 +6823,9 @@ img{filter:var(--bk-img,none)}</style>`;
         h += `<span class="rich-gap"></span>${seg(false, '가−', 'bookFont(-1)', '글자 작게')}<span class="rich-val" id="bfsVal">${bookFs()}</span>${seg(false, '가+', 'bookFont(1)', '글자 크게')}<span class="rich-gap"></span>`
           + BOOK_THEMES.map(x => `<button class="bk-sw${x.id === t ? ' on' : ''}" data-bk="${x.id}" onclick="setBookTheme('${x.id}')" title="${x.name}" style="background:${x.bg};color:${x.fg}">가</button>`).join('');
       }
+      if (rich && kind === 'html' && richCache.get(currentNoteDetail?.rel_path)?.claude_shell)
+        return h + `</div><div class="rich-warn">⚠ <b>claude.ai 화면을 저장한 파일이라 결과물이 빠져 있습니다.</b> Ctrl+S는 바깥 틀(제목 줄·공유 단추)만 저장하고, 결과물은 다른 주소에서 그려지는 상자라 들어가지 않아요.<br>
+          → Claude 대화에서 그 결과물을 열고 <b>⋯(또는 ⬇) → 내려받기</b>, 또는 <b>코드 보기 &lt;/&gt; → 복사</b>해 메모장에 붙여 <code>.html</code>로 저장한 뒤 그 파일을 넣어 주세요.</div>`;
       if (rich && kind === 'html' && richCache.get(currentNoteDetail?.rel_path)?.has_script)
         h += `<span class="rich-gap"></span><button class="rich-seg on" onclick="runHtml(currentNoteDetail.rel_path)" title="스크립트까지 실제로 돌려 새 창에서 봅니다(앱과 떨어진 창 — 노트·키에 닿지 못함)">▶ 실행해서 보기</button>`
           + `<button class="rich-seg" onclick="runHtml(currentNoteDetail.rel_path, true)" title="기본 브라우저로 엽니다">🌍 브라우저로</button>`

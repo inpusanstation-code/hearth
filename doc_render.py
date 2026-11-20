@@ -190,5 +190,7 @@ def render(path: Path, rel_path: str) -> dict:
         if mb:
             import html as _h
             base = _h.unescape(mb.group(1))
-        return {"kind": "html", "html": str(soup), "base": base, "has_script": has_script}
+        # claude.ai 화면을 Ctrl+S로 저장한 파일: 바깥 틀(제목 줄·공유 단추)만 있고 결과물은 다른 주소(claudeusercontent)의 상자라 빠져 있다
+        claude_shell = bool(re.search(r"claudeusercontent\.com|assets-proxy\.anthropic\.com|사용자가 생성한 것으로 검증되지 않았습니다", text[:400000]))
+        return {"kind": "html", "html": str(soup), "base": base, "has_script": has_script, "claude_shell": claude_shell}
     raise ValueError("서식 보기를 지원하지 않는 형식입니다.")
