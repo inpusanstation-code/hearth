@@ -94,6 +94,7 @@
 
   /* 목록 */
   .search { position: sticky; top: -12px; z-index: 2; background: var(--bg); padding: 0 0 10px; margin-top: -2px; }
+  .search-row { display: flex; gap: 8px; align-items: center; } .search-row input { flex: 1; min-width: 0; } .search-row .btn { flex: none; padding: 9px 12px; white-space: nowrap; }
   .search input, .field { width: 100%; border: 1px solid var(--line); background: var(--bg2); border-radius: 12px; padding: 10px 12px; outline: none; }
   .search input:focus, .field:focus { border-color: var(--ac); }
   .row { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 11px 2px; }
@@ -423,8 +424,9 @@
     <!-- 📄 문서 -->
     <section class="view hidden" id="notesView">
       <div class="notes-head" id="notesHead">
-      <div class="search">
+      <div class="search search-row">
         <input id="noteFilter" type="search" placeholder="제목·경로·#태그로 찾기" oninput="noteLimit = 60; renderNotes()" />
+        <button class="btn" id="urlBtn" onclick="urlImportPick()" title="링크로 가져오기 — 웹 페이지·HTML·PDF 주소를 받은 문서로 (다른 앱에서 링크를 공유 → Hearth로도 돼요)">🔗 링크</button>
       </div>
       <div class="og-sum" id="noteSrc"></div>
       <div class="filters" id="noteFilters"></div>
@@ -450,7 +452,6 @@
           <button class="seg" id="vmLang" onclick="voiceLangToggle()" title="말하는 언어">한국어</button>
         </div>
         <button class="btn" id="recBtn" onclick="recPick()">🎧 녹음 파일로 메모 <span class="hint" style="margin:0 0 0 2px">(회의·강의·통화 녹음 → 받아 적고 정리)</span></button>
-        <button class="btn" id="urlBtn" onclick="urlImportPick()">🔗 링크로 가져오기 <span class="hint" style="margin:0 0 0 2px">(웹 페이지·HTML·PDF 주소 → 받은 문서)</span></button>
         <input type="file" id="recFile" accept="audio/*,.m4a,.mp3,.wav,.ogg,.aac,.flac,.amr,.3gp,.opus,.webm" class="hidden" onchange="recFromFile(this.files[0])" />
         <div id="recLive" class="hidden">
           <div class="vm-top"><span>🎧</span><span id="recName" class="rec-name"></span><button class="btn" style="padding:3px 9px;font-size:.8rem;margin-left:auto" onclick="recStop()">⏹ 멈추기</button></div>
@@ -1862,6 +1863,7 @@ window.hearthOpenPending = async () => {
   const j = APP && APP.takeOpen ? APP.takeOpen() : '';
   if (!j) return;
   let info; try { info = JSON.parse(j); } catch (e) { return; }
+  if (info.url) return urlImportRun(info.url);   // 🔗 다른 앱에서 링크를 공유 → Hearth (v1.21)
   OPENED.backToPc = !!info.fromPc;
   let name = info.name || '받은 문서', ext = extOf(name);
   // 카톡 등은 이름에 확장자가 없거나 형식을 '일반 파일'(octet-stream)로 넘긴다 → 파일 첫 부분(서명)으로 알아본다
@@ -3025,12 +3027,14 @@ async function memoFromRaw(raw, kind, before0) {
 async function urlImportPick() {
   let pre = '';
   try { const t = ((await navigator.clipboard.readText()) || '').trim(); if (/^https?:\/\/\S+$/.test(t)) pre = t; } catch (e) {}
-  const url = ((await inputSheet('🔗 링크로 가져오기', pre, '웹 페이지·HTML·PDF·문서 주소. claude.ai 링크는 받을 수 없어요 — 결과물을 내려받아 Hearth로 여세요.')) || '').trim();
-  if (!url) return;
+  const url = ((await inputSheet('🔗 링크로 가져오기', pre, '웹 페이지·HTML·PDF·문서 주소. 브라우저·카톡에서 링크를 공유 → Hearth로 바로 가져올 수도 있어요.')) || '').trim();
+  if (url) urlImportRun(url);
+}
+async function urlImportRun(url) {
   if (!/^https?:\/\//i.test(url)) return toast('http:// 또는 https://로 시작하는 주소를 넣어 주세요', 3500);
   if (/^https?:\/\/(www\.)?claude\.(ai|com)\//i.test(url))
     return askSheet('claude.ai 링크', 'claude.ai 대화·결과물 링크는 로그인한 Claude 안에서만 그려져서 내용을 받을 수 없어요.<br>대화에서 결과물의 <b>⋯ → 내려받기</b>로 .html 파일을 받은 뒤, 그 파일을 <b>Hearth로 열기</b>(또는 휴대폰 폴더에 넣기) 해 주세요.', '알겠어요');
-  const btn = $('urlBtn'); btn.disabled = true; toast('⏳ 받는 중…', 8000);
+  const btn = $('urlBtn'); if (btn) btn.disabled = true; toast('⏳ 링크를 받는 중…', 8000);
   try {
     let path, hasScript;
     if (LOCAL) {
@@ -3050,7 +3054,7 @@ async function urlImportPick() {
     toast(`🔗 받은 문서에 저장했습니다${hasScript ? ' — 움직이는 HTML은 ▶ 실행해서 보기' : ''}`, 3500);
     openDoc(path);
   } catch (e) { if (!(e instanceof NeedPair)) askSheet('가져오지 못했어요', esc(e.message || String(e)), '닫기'); }
-  finally { btn.disabled = false; }
+  finally { if (btn) btn.disabled = false; }
 }
 
 // ===== 🎧 녹음 파일로 메모(사용자 요청): 녹음 파일 → AI가 받아 적고(Gemini는 소리를 직접 듣는다, 없으면 OpenAI Whisper) → 메모로 정리 =====
@@ -4980,6 +4984,7 @@ async function start() {
   } catch (e) { if (e instanceof NeedPair) return; }
   setMode(mode);
   if (chatId) openChat(chatId).then(() => showTab('ask')); else renderEmpty();
+  setTimeout(() => window.hearthOpenPending(), 0);   // 🔗 공유한 링크를 들고 켜졌으면(PC 모드는 PC가 받는다)
   pollStatus();
   clearInterval(pollTimer);
   pollTimer = setInterval(() => { if (!document.hidden) pollStatus(); }, 6000);

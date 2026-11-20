@@ -249,7 +249,7 @@
   HTML엔 `<base href=원래 주소>`(+ 가져온 곳 주석)를 끼워 그 사이트의 CSS·그림이 그대로 — `doc_render`가 문서의 http(s) base를 보면 asset 경로 대신 그 주소를 base로. 봇 확인 화면만 오면 이유를 오류로.
   **claude.ai 링크는 받지 않는다**(400 + 안내): `/chat/`은 로그인 뒤, `/public/artifacts/`도 빈 SPA 틀(Cloudflare)이고 내용은 Claude 내부 API로 그려진다 → 결과물을 내려받아 [📤 가져오기].
   시험: 로컬 사이트 HTML(상대 CSS 색이 서식 보기에 적용·실행 단추)·PDF·claude.ai 거절·ftp 거절.
-  **휴대폰도**(2026-11-20): PC 연결 모드는 이 API(`mobile_link.ALLOWED`에 넣음 — 기기 토큰은 문지기가 확인), 휴대폰 모드는 앱 v1.20 `UrlImport.kt`. HTML 머리 주석에 시각을 넣지 않는다(다시 가져와도 같은 파일).
+  **휴대폰도**(2026-11-20, 문서 탭 [🔗 링크] · v1.21부터 다른 앱에서 공유 → Hearth): PC 연결 모드는 이 API(`mobile_link.ALLOWED`에 넣음 — 기기 토큰은 문지기가 확인), 휴대폰 모드는 앱 v1.20 `UrlImport.kt`. HTML 머리 주석에 시각을 넣지 않는다(다시 가져와도 같은 파일).
 - **claude.ai 화면을 Ctrl+S로 저장한 HTML**(2026-11-20, 사용자: 공개 결과물 링크를 Ctrl+S → Hearth에선 빈 틀, **브라우저에선 잘 됨**): 결과물은 열 때 claude.ai 스크립트가 불러오므로
   스크립트를 막는 서식 보기에선 빈 틀. `doc_render`가 `claude_shell`(claudeusercontent·assets-proxy.anthropic·"사용자가 생성한 것으로 검증되지 않았습니다")을 알려 주면
   보기 줄 아래 주황 안내 `.rich-warn` + 큰 [▶ 실행해서 보기]·[🌍 브라우저로](인터넷이 필요할 수 있음 — 오프라인으로 되는지는 확인 못 함, 글이 거의 없어 검색에는 안 쓰임). (처음엔 '결과물이 빠졌다'고 잘못 안내했다.)
