@@ -3564,7 +3564,7 @@ async function syncNow() {
 // 저장은 IndexedDB(files·texts·chunks·chats). 화면 쪽은 PC 모드와 같은 코드를 쓰고, api()가 여기(localApi)로 온다.
 const EXTRACT_VER = 1;          // 글 뽑기·조각 나누기 방식을 바꾸면 올린다(모든 문서를 다시 읽는다)
 const EXTRACT_VERS = { docx: 2, html: 2, htm: 2, hwp: 3, hwpx: 2 };   // hwp·hwpx 2: 특수 빈칸·표 안 글 두 번(2026-11-13)   // 형식별 판: 그 형식만 다시 읽는다(DOCX 표·그림, HTML 구조 — 2026-11-13)
-const extractVer = ext => EXTRACT_VERS[ext] || EXTRACT_VER;
+const extractVer = ext => EXTRACT_VERS[ext] || (CODE_LANG[ext] ? 2 : EXTRACT_VER);   // 코드 2: 함수·클래스 단위 조각(2026-12-04) — 코드 파일만 다시 읽는다
 const CHUNK_TARGET = 380, CHUNK_MAX = 520;   // 글자 수(한국어 약 256토큰 안)
 const E5_MODEL = 'Xenova/multilingual-e5-small';
 // 💻 코드 파일(데스크톱 CODE_LANGUAGES와 같은 뜻) — 확장자 → 언어 이름. 휴대폰 모드에서도 목록·색인·색칠 보기
@@ -4959,6 +4959,92 @@ function chunkDoc(text) {
   return out;
 }
 
+// --- 💻 코드 조각(데스크톱 note_parser._parse_code와 같은 규칙, 2026-12-04): 함수·클래스 경계로 자르고 조각 머리 = 위치("class A > def b (줄 10–42)"),
+// 가져온 라이브러리(import)는 조각마다 앞에 한 줄 — "langchain 쓰는 파일" 같은 질문이 낱말 찾기에 걸리게. 예전엔 글처럼 빈 줄·마침표에서 잘랐다(self.x에서 끊김, '# 주석'이 섹션 제목)
+const CODE_TARGET = 640;   // 글자 수(코드는 한 토큰에 3~4글자 — 머리를 빼고 e5가 읽는 256토큰 안)
+const IMPORT_RES = {
+  python: [/^\s*import\s+([\w.]+(?:\s*,\s*[\w.]+)*)/gm, /^\s*from\s+([\w.]+)\s+import\b/gm],
+  js: [/\bimport\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g, /\brequire\(\s*['"]([^'"]+)['"]\s*\)/g, /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g],
+  jvm: [/^\s*import\s+(?:static\s+)?([\w.*]+)/gm],
+  c: [/^\s*#\s*include\s*[<"]([^>"]+)[>"]/gm],
+  go: [/^\s*import\s+(?:\w+\s+)?"([^"]+)"/gm, /^\s+(?:\w+\s+)?"([^"]+)"\s*$/gm],
+  rust: [/^\s*(?:pub\s+)?use\s+([\w:]+)/gm, /^\s*extern\s+crate\s+(\w+)/gm],
+  csharp: [/^\s*using\s+(?:static\s+)?([\w.]+)\s*;/gm],
+  php: [/^\s*use\s+([\w\\]+)/gm, /\b(?:require|include)(?:_once)?\s*\(?\s*['"]([^'"]+)['"]/g],
+  ruby: [/^\s*require(?:_relative)?\s+['"]([^'"]+)['"]/gm],
+};
+const IMPORT_GROUP = { python: 'python', javascript: 'js', typescript: 'js', jsx: 'js', tsx: 'js', vue: 'js', svelte: 'js', java: 'jvm', kotlin: 'jvm', scala: 'jvm', groovy: 'jvm',
+  c: 'c', cpp: 'c', objectivec: 'c', go: 'go', rust: 'rust', csharp: 'csharp', php: 'php', ruby: 'ruby' };
+const DEF_LINE = /^(\s*)(?:export\s+)?(?:default\s+)?(?:(?:public|private|protected|internal|static|final|abstract|async|override|virtual|inline|sealed|open|suspend|pub(?:\(crate\))?)\s+)*(def|class|function|func|fun|fn|interface|struct|enum|trait|impl|module|object|namespace|record)\s+([A-Za-z_$][\w$]*)/;   // fun(코틀린)은 데스크톱보다 하나 더
+const CLIKE_METHOD = /^(\s*)[\w:<>\[\],*&\s]*?[\w>\]*&]\s+\**([A-Za-z_]\w*)\s*\([^;{}]*\)\s*(?:const\s*)?(?:->\s*[\w:<>\s]+)?\{?\s*$/;
+const NOT_DEF = new Set(['if', 'for', 'while', 'switch', 'return', 'catch', 'else', 'do', 'sizeof', 'new', 'elif', 'with', 'foreach']);
+const indentOf = s => s.replace(/\t/g, '    ').length;
+function extractImports(lang, text) {   // 앞쪽 400줄만(가져오기는 대개 위에 있다)
+  const g = IMPORT_GROUP[lang]; if (!g) return [];
+  const head = text.split('\n').slice(0, 400).join('\n'), found = [];
+  for (const re of IMPORT_RES[g]) for (const m of head.matchAll(re))
+    for (let n of m[1].split(/\s*,\s*/)) { n = n.trim().replace(/;$/, ''); if (n && n.length < 120 && !found.includes(n)) found.push(n); }
+  return found.slice(0, 80);
+}
+function chunkCode(text, lang) {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const imports = extractImports(lang, text);
+  const impLine = imports.length ? `[가져온 것: ${imports.slice(0, 12).join(', ')}${imports.length > 12 ? ' …' : ''}]\n` : '';
+  const budget = Math.max(200, CODE_TARGET - impLine.length);
+  // 줄마다 그 자리에서 열린 정의 경로(들여쓰기로 겹침을 따진다)
+  const stack = [], defAt = new Map(), pathAt = [];
+  const noClike = ['python', 'yaml', 'json', 'ini', 'toml', 'xml', 'sql', 'kotlin', 'swift', 'go', 'rust', 'scala', 'ruby'].includes(lang);   // 함수를 낱말(fun·func·fn·def)로 여는 언어는 C식 짐작을 하지 않는다(코틀린 'JSONObject()' 줄을 메서드로 봤다)
+  lines.forEach((ln, i) => {
+    let ind = 0, name = null;
+    const m = DEF_LINE.exec(ln);
+    if (m) { ind = indentOf(m[1]); name = `${m[2]} ${m[3]}`; }
+    else if (!noClike) { const m2 = CLIKE_METHOD.exec(ln); if (m2 && !NOT_DEF.has(m2[2])) { ind = indentOf(m2[1]); name = m2[2] + '()'; } }
+    if (name) { while (stack.length && stack[stack.length - 1][0] >= ind) stack.pop(); stack.push([ind, name]); defAt.set(i, stack.map(x => x[1]).join(' > ')); }
+    pathAt.push(stack.map(x => x[1]).join(' > '));
+  });
+  // 단위: 빈 줄로 나뉜 덩어리, 정의 줄에서도 새로 시작
+  const units = []; let cur = null;
+  lines.forEach((ln, i) => {
+    if (!ln.trim()) { if (cur) { units.push(cur); cur = null; } return; }
+    if (cur && defAt.has(i)) { units.push(cur); cur = null; }
+    if (!cur) cur = [i, i];
+    cur[1] = i;
+  });
+  if (cur) units.push(cur);
+  const cost = (a, b) => { let n = 0; for (let i = a; i <= b; i++) n += lines[i].length + 1; return n; };
+  const sized = [];
+  for (const [a, b] of units) {
+    const c = cost(a, b);
+    if (c <= budget) { sized.push([a, b, c]); continue; }
+    for (let st = a; st <= b;) {   // 너무 긴 덩어리는 줄 단위로 예산만큼(아주 긴 한 줄은 그 줄 하나로)
+      let end = st, acc = 0;
+      while (end <= b) { const lc = lines[end].length + 1; if (acc && acc + lc > budget) break; acc += lc; end++; }
+      sized.push([st, end - 1, acc]); st = end;
+    }
+  }
+  // 묶기: 예산 안에서, 반쯤 찼으면 새 정의에서 끊는다(조각이 함수 단위로 맞게)
+  const pieces = []; cur = null;
+  for (const [a, b, c] of sized) {
+    if (!cur) cur = [a, b, c];
+    else if (cur[2] + c <= budget && !(defAt.has(a) && cur[2] >= budget * 0.45)) { cur[1] = b; cur[2] += c; }
+    else { pieces.push(cur); cur = [a, b, c]; }
+  }
+  if (cur) pieces.push(cur);
+  const out = [];
+  for (const [a, b] of pieces) {
+    let body = lines.slice(a, b + 1).join('\n').replace(/^\n+|\n+$/g, '');
+    if (!body.trim()) continue;
+    const parts = [];   // 아주 긴 한 줄(압축된 코드 등)은 예산만큼 글자로 자른다
+    while (body.length > budget * 1.5) { parts.push(body.slice(0, budget)); body = body.slice(budget); }
+    parts.push(body);
+    const inner = []; for (let i = a; i <= b; i++) if (defAt.has(i)) inner.push(defAt.get(i));
+    let where = pathAt[a] || inner[0] || '파일 앞부분';
+    if (inner.length > 1) where += ' · ' + inner.slice(1, 4).map(x => x.split(' > ').pop()).join(', ') + (inner.length > 4 ? ' …' : '');
+    parts.forEach((t, n) => out.push({ head: `${lang} · ${where} (줄 ${a + 1}–${b + 1}${parts.length > 1 ? ` · ${n + 1}/${parts.length}` : ''})`, text: impLine + t }));
+  }
+  return { chunks: out, imports };
+}
+
 // --- 낱말 색인(BM25): 영어·숫자는 낱말, 한글은 두 글자씩(조사가 붙어도 걸리게) ---
 function kwTokens(s) {
   const out = [];
@@ -5131,7 +5217,8 @@ async function indexLocalFile(f) {
   try { text = (await extractLocal(f)) || ''; } catch (e) { error = String(e.message || e); }
   // 코드는 #include·# 주석을 태그로 읽지 않는다 — 태그 = 언어(데스크톱과 같게)
   const meta = CODE_LANG[ext] ? { title: f.path.split('/').pop(), tags: [CODE_LANG[ext]], links: [], preview: text.split('\n').filter(l => l.trim()).slice(0, 3).join(' · ').slice(0, 160) } : parseMeta(f.path, text);
-  const parts = text.trim() ? chunkDoc(text) : [];
+  const code = CODE_LANG[ext] && text.trim() ? chunkCode(text, CODE_LANG[ext]) : null;   // 💻 코드는 함수·클래스 단위
+  const parts = code ? code.chunks : text.trim() ? chunkDoc(text) : [];
   const old = L.byPath.get(f.path) || [];
   old.forEach(id => L.chunks.delete(id));
   if (old.length) await dbDel('chunks', old);
@@ -5139,7 +5226,7 @@ async function indexLocalFile(f) {
   recs.forEach(r => L.chunks.set(r.id, r));
   L.byPath.set(f.path, recs.map(r => r.id));
   const rec = { path: f.path, uri: f.uri, folder: f.folder, size: f.size, mtime: f.mtime, ver: extractVer(ext), ext,
-    title: meta.title, tags: meta.tags, links: meta.links, preview: meta.preview || (error ? '⚠ ' + error : ''), n: recs.length, error };
+    title: meta.title, tags: meta.tags, links: meta.links, preview: meta.preview || (error ? '⚠ ' + error : ''), n: recs.length, error, imports: code ? code.imports : undefined };
   L.files.set(f.path, rec);
   await dbPut('texts', { path: f.path, text });
   if (recs.length) await dbPut('chunks', recs);
