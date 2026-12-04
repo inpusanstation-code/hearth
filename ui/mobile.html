@@ -3359,6 +3359,7 @@ window.hearthSync = (st) => {
 };
 // ---------- ☁ Google Drive (앱 v1.25~, DriveSync.kt) ----------
 let DR = null;   // 앱이 준 상태 {email, links, target, targetName, auto, running, last}
+let DRP = null;  // 받는 동안 앱이 알려 준 진행(hearthDrive) — 앱은 끝난 뒤에야 last를 저장해서, 다시 그릴 때 이걸 쓴다
 const DRIVE_SETUP = `<details class="hint" style="margin-top:8px"><summary>처음 한 번: 구글 로그인 설정(앱 주인이 Google Cloud에서)</summary>
   <ol style="padding-left:1.2em;margin:6px 0">
   <li><b>console.cloud.google.com</b> → 프로젝트 만들기(이름 아무거나, 예: Hearth).</li>
@@ -3373,7 +3374,7 @@ function drFmt(st) {
   if (!st || !st.state) return '아직 받은 적 없음';
   const when = st.at ? fmtTime(st.at) : '';
   switch (st.state) {
-    case 'running': return st.step === 'list' ? `⏳ 드라이브 폴더를 훑는 중…${st.found ? ` (${st.found}개)` : ''}` : `⏳ 받는 중 ${st.done + 1} / ${st.total} · ${esc((st.file || '').split('/').pop())}`;
+    case 'running': return st.step === 'list' ? `⏳ 드라이브 폴더를 훑는 중…${st.found ? ` (받을 파일 ${st.found}개)` : ''}<br><span class="mut">폴더가 많으면(내 드라이브 전체 등) 몇 분 걸립니다 — 다 훑은 뒤 받기 시작</span>` : `⏳ 받는 중 ${st.done + 1} / ${st.total} · ${esc((st.file || '').split('/').pop())}`;
     case 'done': return `✅ ${when} — 새로·바뀐 것 ${st.got}개${st.del ? ` · 지운 사본 ${st.del}개` : ''} · 같은 것 ${st.same}개${st.bytes ? ` · ${(st.bytes / 1048576).toFixed(1)}MB` : ''}${(st.errors || []).length ? ` · ⚠ 못 받은 것 ${st.errors.length}개` : ''}`;
     case 'stopped': return '⏹ 멈췄습니다';
     case 'need_login': return '⚠ 다시 로그인해야 합니다 — [🔑 구글 계정 연결]';
@@ -3387,8 +3388,9 @@ function drRender(force) {
   const box = $('drBody'); if (!box) return;
   if (!APP || !APP.driveInfo) { box.innerHTML = '<div class="hint">새 앱(v1.25)에서 됩니다 — ⚙ 설정 → 📲 앱 업데이트</div>'; return; }
   const d = drInfo(); if (!d) { box.innerHTML = '<div class="hint">⚠ 상태를 읽지 못했습니다</div>'; return; }
-  const fs = localFolders(), st = d.last || {}, run = d.running || st.state === 'running';
-  const key = JSON.stringify([d, fs]); if (!force && key === drRender._k && box.firstChild) return; drRender._k = key;   // 설정 탭은 몇 초마다 다시 그린다 — 바뀐 게 없으면 그대로(열어 둔 고르기 칸·오류 글이 사라지지 않게)
+  const fs = localFolders(), run = !!d.running;
+  const st = run ? (DRP && DRP.state === 'running' ? DRP : { state: 'running', step: 'list' }) : (d.last || {});   // 받는 중이면 앱이 알려 준 진행(없으면 '훑는 중')
+  const key = JSON.stringify([d, fs, run && st]); if (!force && key === drRender._k && box.firstChild) return; drRender._k = key;   // 설정 탭은 몇 초마다 다시 그린다 — 바뀐 게 없으면 그대로(열어 둔 고르기 칸·오류 글이 사라지지 않게)
   if (!d.email) {
     box.innerHTML = `<div class="dact" style="margin:4px 0 0"><button class="btn pri" id="drLoginBtn" onclick="drLogin()">🔑 구글 계정 연결</button></div><div class="hint" id="drMsg"></div>${DRIVE_SETUP}`;
     return;
@@ -3454,6 +3456,7 @@ function drNow(start) {
   setTimeout(() => drRender(true), 200);
 }
 window.hearthDrive = (st) => {
+  DRP = st.state === 'running' ? st : null;
   if (DR) DR.last = st;
   const el = $('drState');
   if (el && st.state === 'running') el.innerHTML = drFmt(st); else drRender();
@@ -5574,7 +5577,7 @@ async function pollLocal() {
     showBanner(`🧠 검색 모델로 색인하는 중 ${w.embedDone} / ${w.embedTotal} 조각 (${pct}%) — 앱을 켜 둔 동안 진행됩니다.<div class="bar"><i style="width:${pct}%"></i></div>`);
   } else if ((status.missing || []).length) showBanner(`⚠ 폴더를 읽지 못했습니다: ${esc(status.missing.join(', '))} — 다시 고르세요.`, true);
   else if (status.error) showBanner('⚠ ' + esc(status.error), true);
-  else if (!(DR && DR.last && DR.last.state === 'running')) hideBanner();   // ☁ 드라이브에서 받는 중이면 그 띠를 둔다
+  else if (!(DR && DR.running)) hideBanner();   // ☁ 드라이브에서 받는 중이면 그 띠를 둔다
   if (tab === 'link') renderLocalCards();
   clearTimeout(pollLocal._t);
   pollLocal._t = setTimeout(() => { if (!document.hidden) pollLocal(); }, status.syncing || m.state === 'loading' ? 1500 : 6000);
@@ -5598,7 +5601,7 @@ function setModel(on) {
   setTimeout(pollLocal, 200);
 }
 function renderLocalCards() {
-  if (!DR || !(DR.last && DR.last.state === 'running')) drRender();
+  drRender();
   const fs = localFolders();
   $('lcFolders').innerHTML = fs.length ? fs.map(f => `<div class="kv"><span>📁 ${esc(f.name)}</span><span><button class="btn" style="padding:2px 9px;font-size:.78rem" data-u="${esc(f.uri)}" data-n="${esc(f.name)}" onclick="removeFolder(this.dataset.u, this.dataset.n)">빼기</button></span></div>`).join('')
     : '<div class="hint">아직 고른 폴더가 없습니다.</div>';
