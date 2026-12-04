@@ -209,6 +209,10 @@
   그 라이브러리를 쓰는 파일마다 그 이름이 가장 많이 나오는 조각 2개씩(최대 16파일)을 후보에 넣고, 답 프롬프트에 "파일별로 무엇을 위해 쓰는지 정리" 안내(`rag_user(note)`), 순위 다시 매기기는 건너뛴다.
   시험: langchain 쓰는 파일 3개(+안 쓰는 2개) → 3개 모두 용도별로 정리한 답.
 - 읽기 화면은 코드로(줄 번호, `.code-view`), 메타 줄은 '나가는 위키링크' 대신 '가져온 것(import)'.
+- **코틀린 `fun`**(2026-12-04, 사용자 요청 — 휴대폰 `chunkCode`와 맞춤): `_DEF_LINE`에 `fun`이 없어 코틀린 함수를 못 알아보고 앞의 한 줄 클래스 이름이 뒤 함수들에 붙었다 → `fun` 추가,
+  함수를 낱말로 여는 언어(kotlin·swift·go·rust·scala·ruby, `_NO_CLIKE`)는 C식 메서드 짐작(`_CLIKE_METHOD`)을 하지 않는다(코틀린 `JSONObject()` 줄을 메서드로 봤다).
+  **전체 재색인 대신 그 형식만**: `CHUNKER_VERSION`은 그대로 두고 `CODE_CHUNK_REV`(2)·`CODE_CHUNK_EXTS`(.kt .kts .swift .go .rs .scala .rb) → 켤 때 `server._migrate_code_chunks`가 색인 기록(sync_state `local_mtimes`)에서 그 파일들의 수정 시각을 지워
+  다음 색인이 바뀐 파일로 다시 조각 낸다(글이 같은 조각은 임베딩 캐시), 한 번만(`code_chunk_rev` — 새 기록·전체 재색인 기록엔 처음부터 2). 시험: Drive.kt 조각 머리 'class Drive > fun get', JSONObject() 없음, 가짜 기록에서 .kt·.GO·.rs만 지우고 .py·.md 그대로·두 번째는 0, 서버 켜기.
 
 ## 그래프: 문서를 연 뒤 그래프로 오면 그 문서 위주 (2026-10-29)
 - `graphFocusPending`: 사용자가 문서를 열면(remember=true) 켜지고, 그래프 탭으로 오면 `showDocFocusGraph(지금 문서)`. [전체] 등을 누르면 그대로 바뀌고, 다시 문서를 열기 전까지는 유지.

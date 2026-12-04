@@ -179,6 +179,7 @@ class CloudSyncManager:
             "gdrive_page_token": None,
             "onedrive_delta_link": None,
             "onedrive_mtimes": {},
+            "code_chunk_rev": 2,   # 새 색인 기록은 지금 코드 조각 판으로 만든다(note_parser.CODE_CHUNK_REV)
             "last_sync_time": None,
             "last_error": None,
         }
@@ -467,6 +468,7 @@ class CloudSyncManager:
             "gdrive_page_token": None,
             "onedrive_delta_link": None,
             "onedrive_mtimes": {},
+            "code_chunk_rev": 2,   # 새 색인 기록은 지금 코드 조각 판으로 만든다(note_parser.CODE_CHUNK_REV)
             "last_sync_time": None,
             "last_error": None,
         }

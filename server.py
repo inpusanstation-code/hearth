@@ -198,9 +198,36 @@ def scheduled_sync_job(force_full: bool = False):
         sync_lock.release()
 
 
+def _migrate_code_chunks() -> int:
+    """코드 조각 나누기를 바꾼 형식(코틀린 fun 등, note_parser.CODE_CHUNK_EXTS)의 파일만 다시 색인하게 — 전체 재색인(CHUNKER_VERSION) 대신.
+    색인 기록에서 그 파일들의 수정 시각을 지우면 다음 색인이 바뀐 파일로 보고 다시 조각 낸다(글이 같은 조각은 임베딩 캐시). 한 번만(code_chunk_rev)"""
+    try:
+        from note_parser import CODE_CHUNK_EXTS, CODE_CHUNK_REV
+        st = sync_manager.state
+        if int(st.get("code_chunk_rev", 1)) >= CODE_CHUNK_REV:
+            return 0
+        mt = st.get("local_mtimes", {})
+        drop = [k for k in mt if k.lower().endswith(CODE_CHUNK_EXTS)]
+        for k in drop:
+            mt.pop(k, None)
+        st["local_mtimes"] = mt
+        st["code_chunk_rev"] = CODE_CHUNK_REV
+        sync_manager._scan = None   # 다음 색인이 새로 훑게(다시 쓰는 훑기 결과로는 이 파일들을 못 본다)
+        if hasattr(sync_manager, "_queue"):
+            sync_manager._queue = None
+        sync_manager._save_state()
+        if drop:
+            print(f"[Index] 코드 조각 판 {CODE_CHUNK_REV}: {len(drop)}개 파일만 다시 색인합니다(코틀린 fun 등).")
+        return len(drop)
+    except Exception as e:
+        print(f"[WARN] code chunk migration: {e}")
+        return 0
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings = load_settings()
+    _migrate_code_chunks()
     model_setup.ON_READY = _on_model_ready
     if _needs_local_model(settings):
         model_setup.start_background_download()   # 없으면 뒤에서 받는다(화면 아래 진행률)

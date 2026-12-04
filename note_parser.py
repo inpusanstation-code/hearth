@@ -24,10 +24,15 @@ _IMPORT_GROUP = {"python": "python", "javascript": "js", "typescript": "js", "vu
                  "go": "go", "rust": "rust", "csharp": "csharp", "php": "php", "ruby": "ruby"}
 # 함수·클래스 정의 줄(대부분의 언어) / C·자바식 메서드 머리
 _DEF_LINE = re.compile(r"^(\s*)(?:export\s+)?(?:default\s+)?(?:(?:public|private|protected|internal|static|final|abstract|async|override|"
-                       r"virtual|inline|sealed|open|suspend|pub(?:\(crate\))?)\s+)*(def|class|function|func|fn|interface|struct|enum|"
+                       r"virtual|inline|sealed|open|suspend|pub(?:\(crate\))?)\s+)*(def|class|function|func|fun|fn|interface|struct|enum|"
                        r"trait|impl|module|object|namespace|record)\s+([A-Za-z_$][\w$]*)")
 _CLIKE_METHOD = re.compile(r"^(\s*)[\w:<>\[\],\*&\s]*?[\w>\]\*&]\s+\**([A-Za-z_]\w*)\s*\([^;{}]*\)\s*(?:const\s*)?(?:->\s*[\w:<>\s]+)?\{?\s*$")
 _NOT_DEF = {"if", "for", "while", "switch", "return", "catch", "else", "do", "sizeof", "new", "elif", "with", "foreach"}
+# 함수를 낱말(fun·func·fn·def)로 여는 언어는 C식 메서드 짐작을 하지 않는다(코틀린 'JSONObject()' 같은 줄을 메서드로 봤다) — 휴대폰 화면 chunkCode와 같게
+_NO_CLIKE = {"python", "yaml", "json", "ini", "toml", "xml", "sql", "kotlin", "swift", "go", "rust", "scala", "ruby"}
+# 코드 조각 나누기를 바꾼 판(2: 코틀린 fun·C식 짐작 끔, 2026-12-04) — 전체 재색인 대신 이 형식의 파일만 다시 색인(server._migrate_code_chunks)
+CODE_CHUNK_REV = 2
+CODE_CHUNK_EXTS = (".kt", ".kts", ".swift", ".go", ".rs", ".scala", ".rb")
 
 
 def extract_imports(lang: str, text: str) -> List[str]:
@@ -248,7 +253,7 @@ class NoteParser:
                 ind, kind, nm = len(m.group(1).expandtabs(4)), m.group(2), m.group(3)
                 name = f"{kind} {nm}"
             else:
-                m2 = _CLIKE_METHOD.match(ln) if lang not in ("python", "yaml", "json", "ini", "toml", "xml", "sql") else None
+                m2 = _CLIKE_METHOD.match(ln) if lang not in _NO_CLIKE else None
                 if m2 and m2.group(2) not in _NOT_DEF:
                     ind, name = len(m2.group(1).expandtabs(4)), m2.group(2) + "()"
             if name:
