@@ -508,10 +508,10 @@
             <button class="btn" onclick="if (confirm('모든 문서를 처음부터 다시 읽을까요?')) { localSync(true); setTimeout(pollLocal, 300); }">전체 다시 읽기</button>
           </div>
         </div>
-        <!-- ☁ Google Drive (앱 v1.25~): 구글 계정으로 로그인해 고른 드라이브 폴더를 휴대폰 폴더 'Google Drive/'에 받아 둔다 -->
+        <!-- ☁ Google Drive (앱 v1.25 로그인 · v1.26 둘러보기): 드라이브를 둘러보고 누른 것만 열고, 고른 것만 휴대폰 폴더 'Google Drive/'에 저장 -->
         <div class="card" id="driveCard">
           <h3>☁ Google Drive</h3>
-          <div class="hint" style="margin-bottom:6px">구글 계정으로 로그인해 고른 드라이브 폴더의 문서를 휴대폰 폴더 안 <b>'Google Drive/'</b>에 받아 둡니다 — 휴대폰 문서처럼 읽고 찾고, 인터넷 없이도 열립니다. 읽기만 합니다(드라이브의 파일은 바꾸지 않음). 구글 문서·시트·프레젠테이션은 DOCX·XLSX·PPTX로 받습니다.</div>
+          <div class="hint" style="margin-bottom:6px">구글 계정으로 로그인해 드라이브를 Hearth 안에서 둘러보고 엽니다 — 받지 않고 보기만, 계속 둘 문서만 골라 휴대폰 폴더 <b>'Google Drive/'</b>에 저장합니다. 읽기만 합니다(드라이브의 파일은 바꾸지 않음). 구글 문서·시트·프레젠테이션은 DOCX·XLSX·PPTX로 엽니다.</div>
           <div id="drBody"></div>
         </div>
         <div class="card">
@@ -1483,7 +1483,7 @@ function renderFolders(pins) {
 })();
 function renderNotes() {
   renderSrcSummary();
-  const viewSegs = `<button class="seg ${noteView === 'recent' ? 'on' : ''}" onclick="setNoteView('recent')">🕘 최근</button><button class="seg ${noteView === 'folder' ? 'on' : ''}" onclick="setNoteView('folder')">📁 폴더별</button><button class="seg ${noteView === 'marks' ? 'on' : ''}" onclick="setNoteView('marks')">🔖 북마크</button><span style="width:6px;flex:none"></span>`;
+  const viewSegs = `<button class="seg ${noteView === 'recent' ? 'on' : ''}" onclick="setNoteView('recent')">🕘 최근</button><button class="seg ${noteView === 'folder' ? 'on' : ''}" onclick="setNoteView('folder')">📁 폴더별</button><button class="seg ${noteView === 'marks' ? 'on' : ''}" onclick="setNoteView('marks')">🔖 북마크</button>${drOn() || noteView === 'drive' ? `<button class="seg ${noteView === 'drive' ? 'on' : ''}" onclick="setNoteView('drive')">☁ 드라이브</button>` : ''}<span style="width:6px;flex:none"></span>`;
   $('noteFilters').innerHTML = viewSegs + [`<button class="seg ${noteTag ? '' : 'on'}" onclick="noteTag='';noteLimit=60;renderNotes()">전체 ${notes.length}</button>`]
     .concat(tags.slice(0, 20).map(t => `<button class="seg ${noteTag === t.name ? 'on' : ''}" data-t="${esc(t.name)}" onclick="noteTag=this.dataset.t;noteLimit=60;renderNotes()">#${esc(t.name)} ${t.count}</button>`)).join('');
   let f = $('noteFilter').value.trim().toLowerCase();
@@ -1497,6 +1497,7 @@ function renderNotes() {
     return words.every(w => hay.includes(w));
   });
   if (noteView === 'marks') { $('noteCrumb').classList.add('hidden'); return renderMarksList(words.concat(tagQ ? [tagQ] : [])); }
+  if (noteView === 'drive') { $('noteCrumb').classList.add('hidden'); return renderDrive(words); }
   const pins = docPins();
   // 폴더별 보기: 찾는 글·태그가 없을 때만(찾을 때는 모든 폴더에서 찾은 결과를 그대로 보여 준다)
   const folderMode = noteView === 'folder' && !words.length && !tagQ && !noteTag;
@@ -1538,7 +1539,7 @@ async function openDoc(path, back) {
       : (() => { mdCtx = { relPath: d.rel_path, folder: (LOCAL && L.files.get(d.rel_path) || {}).folder || '' };
           try { return `<div class="md"${isHtml ? '' : ' id="docMd"'}>${renderMd(big ? content.slice(0, 400000) : content, { props: d.ext === '.md' || d.ext === '.markdown' })}</div>`; } finally { mdCtx = null; } })();
     $('docBody').innerHTML = `
-      <div class="dmeta">${d.temp ? '<span class="og-badge ph">📥 다른 앱에서 연 문서 · 보기만(폴더·색인에 넣지 않음)</span><br>' : ''}${LOCAL || isPhoneDoc(d.rel_path, d.origin, d.content) ? '' : '<span class="og-badge pc">💻 PC</span>'} ${esc(d.format || '')} · ${esc(d.modified_at || '')} · ${esc(d.rel_path)}${d.read_only ? ' · 📦 읽기 전용' : ''}
+      <div class="dmeta">${d.temp ? (d.drive ? `<span class="og-badge ph">☁ 구글 드라이브 문서 · 보기만(휴대폰에 저장하지 않음)</span> <button class="btn pri" style="padding:3px 10px;font-size:.8rem" data-p="${esc(d.rel_path)}" onclick="drSave(this.dataset.p)">⬇ 휴대폰에 저장</button><br>` : '<span class="og-badge ph">📥 다른 앱에서 연 문서 · 보기만(폴더·색인에 넣지 않음)</span><br>') : ''}${LOCAL || isPhoneDoc(d.rel_path, d.origin, d.content) ? '' : '<span class="og-badge pc">💻 PC</span>'} ${esc(d.format || '')} · ${esc(d.modified_at || '')} · ${esc(d.rel_path)}${d.read_only ? ' · 📦 읽기 전용' : ''}
         ${(d.tags || []).length ? '<br>' + d.tags.map(t => `<span class="tag">#${esc(t)}</span>`).join(' ') : ''}</div>
       <div class="dact">
         <button class="btn" onclick="askAbout()">💬 이 문서에 묻기</button>
@@ -1819,6 +1820,7 @@ window.hearthBack = function () {
   if (tab === 'notes' && noteView === 'folder' && noteDir && $('docView').classList.contains('hidden') && $('pdfView').classList.contains('hidden') && $('actSheet').classList.contains('hidden') && !$('noteFilter').value.trim()) {
     goDir(noteDir.includes('/') ? noteDir.slice(0, noteDir.lastIndexOf('/')) : ''); return true;
   }
+  if (tab === 'notes' && noteView === 'drive' && DRV.path.length && $('docView').classList.contains('hidden') && $('pdfView').classList.contains('hidden') && $('actSheet').classList.contains('hidden')) { drGo(DRV.path.length - 2); return true; }   // ☁ 드라이브 보기: 위 폴더로
   if (!$('tapAns').classList.contains('hidden')) { tapCloseAns(); return true; }
   if (TAP.sel) { tapClose(); return true; }
   if (!$('docBox').classList.contains('hidden')) { docClose(); return true; }
@@ -1890,6 +1892,10 @@ window.hearthOpenPending = async () => {
   let info; try { info = JSON.parse(j); } catch (e) { return; }
   if (info.url) return urlImportRun(info.url, info.title || '');   // 🔗 다른 앱에서 링크를 공유 → Hearth (v1.21)
   OPENED.backToPc = !!info.fromPc;
+  openTempFile(info, '📥 받은 문서/');
+};
+// 앱 캐시(opened/<id>)에 받아 둔 파일을 보기만으로 연다 — 다른 앱에서 연 문서(📥)·☁ 드라이브에서 연 문서(drive = {openedId, name})
+async function openTempFile(info, prefix, drive) {
   let name = info.name || '받은 문서', ext = extOf(name);
   // 카톡 등은 이름에 확장자가 없거나 형식을 '일반 파일'(octet-stream)로 넘긴다 → 파일 첫 부분(서명)으로 알아본다
   if (!EXT_LABEL[ext] || ['hwp', 'hwpx', 'pdf', 'docx', 'xlsx', 'epub', 'ppt', 'pptx'].includes(ext)) {
@@ -1899,7 +1905,7 @@ window.hearthOpenPending = async () => {
   if (!EXT_LABEL[ext] && MIME_EXT[info.mime]) { ext = MIME_EXT[info.mime]; name += '.' + ext; }
   else if (!EXT_LABEL[ext] && (info.mime || '').startsWith('text/')) { ext = 'txt'; name += '.txt'; }
   if (!EXT_LABEL[ext]) return showBanner(`⚠ Hearth가 알아보지 못한 형식입니다 — 받은 이름 "${esc(info.name || '')}" · 형식 "${esc(info.mime || '없음')}" · ${(info.size || 0).toLocaleString()}바이트`, true);
-  const f = { path: '📥 받은 문서/' + name, uri: 'opened:' + info.id, folder: '', size: info.size || 0, mtime: Date.now(), ext };
+  const f = { path: prefix + name, uri: 'opened:' + info.id, folder: '', size: info.size || 0, mtime: Date.now(), ext };
   $('docView').classList.remove('hidden');
   $('docTitle').textContent = name;
   $('docBody').innerHTML = '<div class="empty">⏳ 문서를 읽는 중…</div>';
@@ -1907,9 +1913,9 @@ window.hearthOpenPending = async () => {
   try { text = (await extractLocal(f)) || ''; } catch (e) { error = String(e.message || e); }
   const meta = CODE_LANG[ext] ? { title: name, tags: [CODE_LANG[ext]], links: [], preview: '' } : parseMeta(f.path, text);
   L.files.set(f.path, { ...f, ver: 0, title: meta.title || stemOf(name), tags: meta.tags || [], links: meta.links || [], preview: '', n: 0,
-    error, temp: true, text: text || (error ? `⚠ 글을 읽지 못했습니다: ${error}` : '') });
+    error, temp: true, drive: drive || null, text: text || (error ? `⚠ 글을 읽지 못했습니다: ${error}` : '') });
   docStack = []; openDoc(f.path);
-};
+}
 // ===== 📄 PDF 원본 보기(앱 안): pdf.js로 쪽을 그린다. 보이는 쪽 근처만 그리고 멀어지면 비운다(메모리) =====
 const PV = { doc: null, scale: 1, base: 1, seq: 0, pages: [], auto: false, closeDoc: false };
 const pdfSrc = d => LOCAL ? '/file?u=' + encodeURIComponent(d.uri || '') : '/api/notes/original?path=' + encodeURIComponent(d.rel_path);
@@ -3357,9 +3363,10 @@ window.hearthSync = (st) => {
   PS = st; psRender();
   if (st.state === 'done' && st.up + st.del > 0 && !LOCAL) setTimeout(() => { try { loadNotes(true); } catch (e) {} }, 4000);   // PC 연결 모드면 PC가 색인한 뒤 목록에
 };
-// ---------- ☁ Google Drive (앱 v1.25~, DriveSync.kt) ----------
-let DR = null;   // 앱이 준 상태 {email, links, target, targetName, auto, running, last}
-let DRP = null;  // 받는 동안 앱이 알려 준 진행(hearthDrive) — 앱은 끝난 뒤에야 last를 저장해서, 다시 그릴 때 이걸 쓴다
+// ---------- ☁ Google Drive (앱 v1.25 로그인 · v1.26 둘러보기, Drive.kt) ----------
+// 드라이브를 통째로 받지 않는다(사용자: "클라우드에 있는 걸 읽게만, 골라서 받게"): 📄 문서 탭 ☁ 드라이브에서 둘러보고,
+// 누른 파일만 앱 캐시로 받아 '다른 앱에서 연 문서'처럼 보기만(색인 안 함), [⬇ 휴대폰에 저장]한 것만 휴대폰 폴더 'Google Drive/'에 → 그때부터 검색·AI 답에도.
+let DR = null;   // 앱이 준 상태 {email, target, browse}
 const DRIVE_SETUP = `<details class="hint" style="margin-top:8px"><summary>처음 한 번: 구글 로그인 설정(앱 주인이 Google Cloud에서)</summary>
   <ol style="padding-left:1.2em;margin:6px 0">
   <li><b>console.cloud.google.com</b> → 프로젝트 만들기(이름 아무거나, 예: Hearth).</li>
@@ -3370,99 +3377,83 @@ const DRIVE_SETUP = `<details class="hint" style="margin-top:8px"><summary>처�
   <li>몇 분 뒤 여기서 [🔑 구글 계정 연결].</li></ol>
   앱에는 비밀번호·키를 넣지 않습니다 — 로그인과 권한은 휴대폰의 Google Play 서비스가 맡습니다.</details>`;
 function drInfo() { try { DR = JSON.parse(APP.driveInfo()); } catch (e) { DR = null; } return DR; }
-function drFmt(st) {
-  if (!st || !st.state) return '아직 받은 적 없음';
-  const when = st.at ? fmtTime(st.at) : '';
-  switch (st.state) {
-    case 'running': return st.step === 'list' ? `⏳ 드라이브 폴더를 훑는 중…${st.found ? ` (받을 파일 ${st.found}개)` : ''}<br><span class="mut">폴더가 많으면(내 드라이브 전체 등) 몇 분 걸립니다 — 다 훑은 뒤 받기 시작</span>` : `⏳ 받는 중 ${st.done + 1} / ${st.total} · ${esc((st.file || '').split('/').pop())}`;
-    case 'done': return `✅ ${when} — 새로·바뀐 것 ${st.got}개${st.del ? ` · 지운 사본 ${st.del}개` : ''} · 같은 것 ${st.same}개${st.bytes ? ` · ${(st.bytes / 1048576).toFixed(1)}MB` : ''}${(st.errors || []).length ? ` · ⚠ 못 받은 것 ${st.errors.length}개` : ''}`;
-    case 'stopped': return '⏹ 멈췄습니다';
-    case 'need_login': return '⚠ 다시 로그인해야 합니다 — [🔑 구글 계정 연결]';
-    case 'no_folder': return '⚠ 받아 둘 휴대폰 폴더가 없습니다 — 위 📁에서 폴더를 먼저 고르세요.';
-    case 'no_links': return '받을 드라이브 폴더를 고르세요.';
-    case 'error': return '⚠ ' + esc(st.error || '');
-    default: return '—';
-  }
-}
+const drBrowse = () => !!(LOCAL && APP && APP.driveItems);
+const drOn = () => drBrowse() && !!(DR || drInfo() || {}).email;
 function drRender(force) {
   const box = $('drBody'); if (!box) return;
-  if (!APP || !APP.driveInfo) { box.innerHTML = '<div class="hint">새 앱(v1.25)에서 됩니다 — ⚙ 설정 → 📲 앱 업데이트</div>'; return; }
+  if (!APP || !APP.driveInfo) { box.innerHTML = '<div class="hint">새 앱(v1.26)에서 됩니다 — ⚙ 설정 → 📲 앱 업데이트</div>'; return; }
   const d = drInfo(); if (!d) { box.innerHTML = '<div class="hint">⚠ 상태를 읽지 못했습니다</div>'; return; }
-  const fs = localFolders(), run = !!d.running;
-  const st = run ? (DRP && DRP.state === 'running' ? DRP : { state: 'running', step: 'list' }) : (d.last || {});   // 받는 중이면 앱이 알려 준 진행(없으면 '훑는 중')
-  const key = JSON.stringify([d, fs, run && st]); if (!force && key === drRender._k && box.firstChild) return; drRender._k = key;   // 설정 탭은 몇 초마다 다시 그린다 — 바뀐 게 없으면 그대로(열어 둔 고르기 칸·오류 글이 사라지지 않게)
-  if (!d.email) {
-    box.innerHTML = `<div class="dact" style="margin:4px 0 0"><button class="btn pri" id="drLoginBtn" onclick="drLogin()">🔑 구글 계정 연결</button></div><div class="hint" id="drMsg"></div>${DRIVE_SETUP}`;
-    return;
-  }
+  // v1.25(폴더 통째로 받아 두기)가 남긴 설정은 거둔다 — 30분마다 저절로 받지 않게
+  if ((d.links || []).length && APP.driveRemove) { d.links.forEach(l => native('driveRemove', l.id)); if (APP.driveAuto) APP.driveAuto(false); d.links = []; }
+  const fs = localFolders();
+  const key = JSON.stringify([d, fs]); if (!force && key === drRender._k && box.firstChild) return; drRender._k = key;   // 설정 탭은 몇 초마다 다시 그린다 — 바뀐 게 없으면 그대로
+  if (!d.email) { box.innerHTML = `<div class="dact" style="margin:4px 0 0"><button class="btn pri" id="drLoginBtn" onclick="drLogin()">🔑 구글 계정 연결</button></div><div class="hint" id="drMsg"></div>${DRIVE_SETUP}`; return; }
+  if (!drBrowse()) { box.innerHTML = `<div class="kv"><span>계정</span><span>${esc(d.email)}</span></div><div class="hint">드라이브를 둘러보고 골라 받는 새 방식은 새 앱(v1.26)에서 됩니다 — ⚙ 설정 → 📲 앱 업데이트(예전 판의 '폴더 통째로 받기'는 껐습니다).</div>`; return; }
   const tgt = d.target && fs.some(f => f.uri === d.target) ? d.target : (fs[0] || {}).uri || '';
   box.innerHTML = `<div class="kv"><span>계정</span><span>${esc(d.email)} <button class="btn" style="padding:2px 9px;font-size:.78rem" onclick="drLogout()">연결 끊기</button></span></div>
-    <div class="kv"><span>받아 둘 곳</span><span>${fs.length ? `<select class="field" style="padding:4px 6px;width:auto;max-width:12rem" onchange="APP.driveTarget(this.value); drRender(true)">${fs.map(f => `<option value="${esc(f.uri)}"${f.uri === tgt ? ' selected' : ''}>📁 ${esc(f.name)}</option>`).join('')}</select> / Google Drive` : '<span class="mut">먼저 위 📁에서 폴더 추가</span>'}</span></div>
-    <div style="margin-top:6px">${(d.links || []).length ? d.links.map(l => `<div class="kv"><span>☁ ${esc(l.path || l.name)}</span><span><button class="btn" style="padding:2px 9px;font-size:.78rem" data-id="${esc(l.id)}" data-n="${esc(l.path || l.name)}" onclick="drRemove(this.dataset.id, this.dataset.n)">빼기</button></span></div>`).join('') : '<div class="hint">아직 고른 드라이브 폴더가 없습니다.</div>'}</div>
-    <label class="ps-row"><input type="checkbox" ${d.auto ? 'checked' : ''} onchange="APP.driveAuto(this.checked)"> 앱을 열 때 저절로 받기 (30분에 한 번)</label>
-    <div class="kv"><span>상태</span><span id="drState">${drFmt(st)}</span></div>
-    ${(st.errors || []).length ? `<details class="hint"><summary>못 받은 것 ${st.errors.length}개</summary>${st.errors.slice(0, 30).map(e => `<div>${esc(e)}</div>`).join('')}</details>` : ''}
-    <div class="dact" style="margin:10px 0 0">
-      <button class="btn" onclick="drPick('')">＋ 드라이브 폴더 추가</button>
-      <button class="btn pri" onclick="drNow()" ${(d.links || []).length && fs.length ? '' : 'disabled'}>${run ? '⏹ 멈추기' : '⬇ 지금 받기'}</button>
-    </div>`;
+    <div class="kv"><span>저장할 곳</span><span>${fs.length ? `<select class="field" style="padding:4px 6px;width:auto;max-width:12rem" onchange="APP.driveTarget(this.value); drRender(true)">${fs.map(f => `<option value="${esc(f.uri)}"${f.uri === tgt ? ' selected' : ''}>📁 ${esc(f.name)}</option>`).join('')}</select> / Google Drive` : '<span class="mut">먼저 위 📁에서 폴더 추가</span>'}</span></div>
+    <div class="hint" style="margin-top:6px">📄 문서 탭 → <b>☁ 드라이브</b>에서 둘러보고 누르면 열립니다(받지 않고 보기만). 계속 둘 문서만 [⬇ 휴대폰에 저장] — 그때부터 검색·AI 답에도 쓰입니다.</div>
+    <div class="dact" style="margin:10px 0 0"><button class="btn pri" onclick="showTab('notes'); setNoteView('drive')">☁ 드라이브 둘러보기</button></div>`;
 }
 async function drLogin() {
   const b = $('drLoginBtn'); if (b) { b.disabled = true; b.textContent = '⏳ 구글 로그인…'; }
   const r = await native('driveLogin');
-  if (r.ok) { toast(`☁ ${r.about.email} 연결됨 — 받을 드라이브 폴더를 고르세요`, 3500); drRender(true); drPick(''); return; }
+  if (r.ok) { toast(`☁ ${r.about.email} 연결됨 — 문서 탭 ☁ 드라이브에서 둘러보세요`, 3500); drRender(true); if (drBrowse()) { showTab('notes'); setNoteView('drive'); } return; }
   drRender(true);
   const m = $('drMsg'); if (m && !r.cancelled) m.innerHTML = '⚠ ' + esc(r.error || '로그인하지 못했습니다');
 }
 async function drLogout() {
-  if (!await askSheet('구글 계정 연결 끊기', 'Hearth에 준 드라이브 읽기 권한을 거두고 고른 폴더 목록을 지웁니다. 이미 받아 둔 문서는 휴대폰에 그대로 남습니다(필요 없으면 📁 폴더에서 \'Google Drive\'를 지우세요).', '연결 끊기', true)) return;
-  await native('driveLogout'); toast('☁ 연결을 끊었습니다'); drRender();
+  if (!await askSheet('구글 계정 연결 끊기', 'Hearth에 준 드라이브 읽기 권한을 거둡니다. 휴대폰에 저장한 문서는 그대로 남습니다.', '연결 끊기', true)) return;
+  await native('driveLogout'); DRV.cache.clear(); toast('☁ 연결을 끊었습니다'); drRender(true);
 }
-async function drRemove(id, name) {
-  if (!await askSheet('드라이브 폴더 빼기', `'${esc(name)}'을(를) 더는 받지 않고, 휴대폰에 받아 둔 사본도 지웁니다(드라이브의 원본은 그대로).`, '빼기', true)) return;
-  const r = await native('driveRemove', id);
-  toast(`☁ 뺐습니다${r.removed ? ` — 사본 ${r.removed}개 지움` : ''}`); drRender();
-  if (r.removed) { localSync(false); setTimeout(pollLocal, 300); }
-}
-// 드라이브 폴더 고르기: 맨 위(내 드라이브·공유 문서함·공유 드라이브) → 하위 폴더로 내려가며 [이 폴더 받기]
-let drNav = [];   // [{id, name}] 지금까지 내려온 길
-async function drPick(id, name) {
-  if (!id) drNav = [];
-  else { const k = drNav.findIndex(x => x.id === id); drNav = k >= 0 ? drNav.slice(0, k + 1) : [...drNav, { id, name }]; }
-  const path = drNav.map(x => x.name).join(' / ');
-  openAct(`<div class="ttl">☁ ${esc(path || 'Google Drive')}</div><div class="sub">⏳ 폴더를 읽는 중…</div><button class="act cancel" onclick="closeAct()">닫기</button>`);
-  const r = await native('driveList', id || '');
-  if ($('actSheet').classList.contains('hidden')) return;
-  if (r.error) {
-    openAct(`<div class="ttl">☁ Google Drive</div><div class="sub">⚠ ${r.error === 'need_login' ? '다시 로그인해야 합니다 — [🔑 구글 계정 연결]' : esc(r.error)}</div><button class="act cancel" onclick="closeAct()">닫기</button>`);
-    return;
+// ☁ 문서 탭의 드라이브 보기: 길(DRV.path = [{id, name}])을 따라 들어가며 폴더 → 파일. 받은 목록은 2분 기억
+const DRV = { path: [], cache: new Map(), seq: 0 };
+async function renderDrive(words) {
+  const list = $('noteList');
+  if (!drOn()) {
+    list.innerHTML = `<div class="empty">${drBrowse() ? '☁ 구글 계정을 먼저 연결하세요' : '새 앱(v1.26)에서 됩니다'}<br><button class="btn pri" style="margin-top:10px" onclick="showTab('link')">⚙ 설정 → ☁ Google Drive</button></div>`; return;
   }
-  window._drList = r.folders || [];
-  const up = drNav.length ? `<button class="act" onclick="drPick(${drNav.length > 1 ? `drNav[${drNav.length - 2}].id, drNav[${drNav.length - 2}].name` : "''"})">↩ 위로</button>` : '';
-  const take = id && id !== 'shared' ? `<button class="act" style="color:var(--ac);font-weight:700" onclick="drTake()">⬇ 이 폴더 받기 (${esc(drNav[drNav.length - 1].name)}${r.files ? ` · 파일 ${r.files}개 + 하위 폴더` : ''})</button>` : '';
-  const list = window._drList.map((f, i) => `<button class="act" onclick="drPick(_drList[${i}].id, _drList[${i}].name)">📁 ${esc(f.name)}</button>`).join('');
-  openAct(`<div class="ttl">☁ ${esc(path || 'Google Drive')}</div><div class="sub">${id ? '폴더를 눌러 들어가고, 받을 폴더에서 [⬇ 이 폴더 받기]' : '어디서 고를까요?'}</div>${take}${up}${list || (id ? '<div class="sub">하위 폴더가 없습니다</div>' : '')}<button class="act cancel" onclick="closeAct()">닫기</button>`);
+  const cur = DRV.path[DRV.path.length - 1], id = cur ? cur.id : '';
+  const crumb = `<div class="hint" style="margin:2px 2px 8px;display:flex;flex-wrap:wrap;gap:4px;align-items:center"><a href="#" onclick="drGo(-1);return false">☁ 드라이브</a>${DRV.path.map((p, i) => ` › <a href="#" onclick="drGo(${i});return false">${esc(p.name)}</a>`).join('')}</div>`;
+  let r = DRV.cache.get(id);
+  if (!r || Date.now() - r.at > 120000) {
+    const seq = ++DRV.seq;
+    list.innerHTML = crumb + '<div class="empty">⏳ 드라이브를 읽는 중…</div>';
+    r = await native('driveItems', id);
+    if (seq !== DRV.seq || noteView !== 'drive') return;
+    if (r.error) { list.innerHTML = crumb + `<div class="empty">⚠ ${r.error === 'need_login' ? '다시 로그인해야 합니다 — ⚙ 설정 → ☁ Google Drive → 🔑 구글 계정 연결' : esc(r.error)}<br><button class="btn" style="margin-top:10px" onclick="DRV.cache.delete('${esc(id)}'); renderNotes()">다시 시도</button></div>`; return; }
+    r.at = Date.now(); DRV.cache.set(id, r);
+  }
+  const hit = n => words.every(w => n.toLowerCase().includes(w));
+  window._drvF = (r.folders || []).filter(f => hit(f.name));
+  window._drvL = (r.files || []).filter(f => EXT_LABEL[extOf(f.name)] && hit(f.name));
+  const skipped = (r.files || []).length - (r.files || []).filter(f => EXT_LABEL[extOf(f.name)]).length;
+  const size = b => !b ? '' : b > 1048576 ? (b / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(b / 1024)) + 'KB';
+  list.innerHTML = crumb
+    + _drvF.map((f, i) => `<button class="row" onclick="drEnter(${i})"><div class="t">📁 ${esc(f.name)}</div></button>`).join('')
+    + _drvL.map((f, i) => `<button class="row" onclick="drOpenFile(${i})"><div class="t"><span class="badge">${esc(extOf(f.name).toUpperCase())}</span>${esc(stemOf(f.name))}</div><div class="s">${esc((f.mod || '').slice(0, 10))}${f.size ? ' · ' + size(f.size) : ''}${/^application\/vnd\.google-apps\./.test(f.mime) ? ' · 구글 문서' : ''}</div></button>`).join('')
+    + (!_drvF.length && !_drvL.length ? `<div class="empty">${words.length ? '맞는 것이 없습니다' : '비어 있습니다'}</div>` : '')
+    + (skipped ? `<div class="hint" style="margin:8px 2px">Hearth가 읽지 못하는 파일 ${skipped}개(사진·동영상 등)는 숨겼습니다.</div>` : '');
 }
-function drTake() {
-  const f = drNav[drNav.length - 1]; if (!f) return;
-  const path = drNav.filter(x => x.id !== 'root').map(x => x.name).join(' / ') || f.name;
-  APP.driveAdd(f.id, f.name, path);
-  closeAct(); toast(`☁ '${path}'을(를) 받습니다`); drRender(); drNow(true);
+function drEnter(i) { const f = _drvF[i]; if (!f) return; DRV.path.push({ id: f.id, name: f.name }); $('noteFilter').value = ''; renderNotes(); $('notesView').scrollTop = 0; }
+function drGo(i) { DRV.path = i < 0 ? [] : DRV.path.slice(0, i + 1); renderNotes(); $('notesView').scrollTop = 0; }
+async function drOpenFile(i) {
+  const f = _drvL[i]; if (!f) return;
+  $('docView').classList.remove('hidden'); $('docTitle').textContent = f.name;
+  $('docBody').innerHTML = `<div class="empty">⏳ 드라이브에서 받는 중…${f.size ? ` (${(f.size / 1048576).toFixed(1)}MB)` : ''}</div>`;
+  const r = await native('driveOpen', f.id, f.name, f.mime);
+  if (r.error) { $('docBody').innerHTML = `<div class="empty">⚠ ${r.error === 'need_login' ? '다시 로그인해야 합니다 — ⚙ 설정 → ☁ Google Drive' : esc(r.error)}</div>`; return; }
+  const where = DRV.path.map(p => p.name).join('/');
+  openTempFile(r, '☁ 드라이브/' + (where ? where + '/' : ''), { openedId: r.id, name: f.name });
 }
-function drNow(start) {
-  const d = drInfo();
-  if (!start && d && (d.running || (d.last || {}).state === 'running')) { APP.driveStop(); return; }
-  APP.driveSync(JSON.stringify(Object.keys(EXT_LABEL)));
-  setTimeout(() => drRender(true), 200);
+async function drSave(path) {
+  const f = L.files.get(path); if (!f || !f.drive) return;
+  const r = await native('driveSave', f.drive.openedId, f.drive.name);
+  if (r.error) return toast(r.error === 'no_folder' ? '⚠ 먼저 ⚙ 설정 → 📁에서 휴대폰 폴더를 고르세요' : '⚠ 저장하지 못했습니다: ' + r.error, 4500);
+  toast(`⬇ 저장했습니다 — ${r.path}`, 3000);
+  await localSync(false);
+  if (L.files.get(r.path)) { docStack = []; openDoc(r.path); }
 }
-window.hearthDrive = (st) => {
-  DRP = st.state === 'running' ? st : null;
-  if (DR) DR.last = st;
-  const el = $('drState');
-  if (el && st.state === 'running') el.innerHTML = drFmt(st); else drRender();
-  if (st.state === 'running' && st.step === 'get' && LOCAL) showBanner(`☁ Google Drive에서 받는 중 ${st.done + 1} / ${st.total} · ${esc((st.file || '').split('/').pop())}<div class="bar"><i style="width:${Math.floor(100 * st.done / Math.max(1, st.total))}%"></i></div>`);
-  if (st.state !== 'running') { hideBanner(); if (st.got || st.del) { toast(`☁ Google Drive: 새로·바뀐 것 ${st.got}개${st.del ? ` · 지운 사본 ${st.del}개` : ''} — 읽기 시작합니다`, 3000); localSync(false); setTimeout(pollLocal, 300); } else if (st.state === 'need_login') toast('☁ Google Drive: 다시 로그인해야 합니다(⚙ 설정)', 4000); else if (st.state === 'error') toast('☁ Google Drive: ' + (st.error || '오류'), 4000); }
-};
 function renderApp() {
   if (!APP) return;
   let a = {}; try { a = JSON.parse(APP.appInfo()); } catch (e) { return; }
@@ -5509,7 +5500,7 @@ async function localApi(path, opts = {}) {
     const keys = new Set([f.title.toLowerCase(), stemOf(f.path).toLowerCase(), f.path.split('/').pop().toLowerCase()]);
     const backlinks = [...L.files.values()].filter(x => x.path !== f.path && (x.links || []).some(l => keys.has(l.toLowerCase())))
       .map(x => ({ rel_path: x.path, title: x.title, preview: x.preview }));
-    return { ...noteItem(f), temp: !!f.temp, content: (t && t.text) || (f.error ? `⚠ 글을 읽지 못했습니다: ${f.error}` : ''), backlinks, uri: f.uri, local: true, chunks: f.n, language: CODE_LANG[f.ext] || '' };
+    return { ...noteItem(f), temp: !!f.temp, drive: f.drive || null, content: (t && t.text) || (f.error ? `⚠ 글을 읽지 못했습니다: ${f.error}` : ''), backlinks, uri: f.uri, local: true, chunks: f.n, language: CODE_LANG[f.ext] || '' };
   }
   if (p === '/api/notes' && method === 'POST') {
     const folders = localFolders();
@@ -5577,7 +5568,7 @@ async function pollLocal() {
     showBanner(`🧠 검색 모델로 색인하는 중 ${w.embedDone} / ${w.embedTotal} 조각 (${pct}%) — 앱을 켜 둔 동안 진행됩니다.<div class="bar"><i style="width:${pct}%"></i></div>`);
   } else if ((status.missing || []).length) showBanner(`⚠ 폴더를 읽지 못했습니다: ${esc(status.missing.join(', '))} — 다시 고르세요.`, true);
   else if (status.error) showBanner('⚠ ' + esc(status.error), true);
-  else if (!(DR && DR.running)) hideBanner();   // ☁ 드라이브에서 받는 중이면 그 띠를 둔다
+  else hideBanner();
   if (tab === 'link') renderLocalCards();
   clearTimeout(pollLocal._t);
   pollLocal._t = setTimeout(() => { if (!document.hidden) pollLocal(); }, status.syncing || m.state === 'loading' ? 1500 : 6000);
