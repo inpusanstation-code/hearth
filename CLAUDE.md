@@ -300,6 +300,8 @@
   서버가 알리는 곳: `_apply_events`·`scheduled_sync_job`(→ `_feed_triggers`), 색인 끝(`triggers.feed("index_done")`). 실행은 뒤 스레드(큐) — 색인을 붙잡지 않는다.
   되풀이 막기: 자기 결과 폴더(`OWN_DIRS`)·연결 메모는 안 걸림, 쉬는 시간(기본 60초)·한 시간 20번·한 번에 문서 5개, **한꺼번에 30개 넘게 색인하는 중(전체 재색인·처음 색인)은 문서 조건을 건너뜀**(1만 9천 문서마다 AI를 부르지 않게).
   API `/api/triggers`(GET·POST·DELETE /{id}·POST /{id}/test) · `/api/agent/config` — **`mobile_link.ALLOWED`에 넣지 않는다**(Python 파일을 실행하는 기능이라 이 PC에서만). 휴대폰은 대화의 mode `agent`만 쓸 수 있다(읽기 도구뿐).
+- **휴대폰 화면**(`ui/mobile.html`, hearth-mobile 브랜치 `feat/agent-triggers`와 같은 파일): 묻기 탭 [🤖 에이전트] — PC 연결 모드는 mode `agent`를 보내 이 서버의 에이전트를 쓰고(한 일 목록·저장 제안 [💾 저장] = `POST /api/notes`),
+  휴대폰 모드는 화면 안 `localAgent`가 같은 흐름을 JS로(도구 search·read·list·save_note 제안). 프롬프트 두 개는 `prompts.py`와 같은 글 — 고치면 둘 다. 앱은 hearth-mobile **main**의 화면만 받아 가므로 합치기 전엔 브라우저 `/m`에서만 보인다.
 - 같이 고침: `config.save_settings`에 잠금 — 두 요청이 같은 `settings.tmp`를 동시에 쓰면 한쪽이 500이었다(키를 keyring에 못 옮기는 환경에서 load마다 다시 저장해 드러남).
 - 시험: `tests/test_agent.py`(9)·`tests/test_triggers.py`(8) — 가짜 AI, 임시 폴더. 실제 서버 + 흉내 AI + 브라우저(Playwright)로 에이전트 답·저장 제안 → 저장, 자동 실행 등록·시험 실행·문서 저장 → 에이전트가 돌아 결과 노트(결과 노트로 다시 돌지 않음), 설정 [저장] 뒤 agent_on 유지.
   **실제 AI·실제 볼트·Windows 창(스타일 포함 — 시험 환경은 Tailwind CDN이 막힘)은 아직.**

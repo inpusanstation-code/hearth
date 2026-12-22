@@ -138,6 +138,9 @@ guard → rewrite → gather → library ┬→ plan → split_search → finali
 - 매일 시각은 앱이 켜져 있는 동안 그 시각을 지날 때만 돕니다(늦게 켠 날은 건너뜀).
 - 이 PC에서만 다룰 수 있습니다(휴대폰에서는 등록·실행 불가).
 
+### 휴대폰에서
+휴대폰 화면 묻기 탭에도 **🤖 에이전트**가 있습니다. PC에 연결해 쓰면 PC의 에이전트가 일하고, 휴대폰 모드(PC 없이)에서는 휴대폰에 넣은 AI 키로 휴대폰 문서를 조사합니다(찾기·읽기·목록·저장 제안). 자동 실행은 PC에서만 됩니다.
+
 ### 구조와 시험
 - `graph_rag/agent.py`: `guard → search → think ⇄ act → answer`. 도구는 `graph_rag/tools.py`의 `Tool` — 웹 검색·사내 API 같은 도구를 더하려면 `Tool`을 만들어 `make_agent_context(tools=[…])`에 넣습니다.
 - `triggers.py`: `collect → match → run → record`. 등록은 `data/triggers.json`, 기록은 `data/trigger_log.jsonl`.
