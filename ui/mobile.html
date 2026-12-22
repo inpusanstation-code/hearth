@@ -1516,7 +1516,7 @@ function renderNotes() {
     const folder = n.rel_path.includes('/') ? n.rel_path.slice(0, n.rel_path.lastIndexOf('/')) : '';
     if (n._temp) return `<button class="row" data-tid="${esc(n._temp.id)}" onclick="reopenTemp(this.dataset.tid)">
       <div class="t"><span class="badge">${esc(EXT_LABEL[extOf(n.title)] || 'FILE')}</span>${esc(n.title)}</div>
-      <div class="s">🕘 ${esc(ago(n._t / 1000))} 봄 · ${n._temp.drive ? '☁ 드라이브에서 연 문서' : '📥 다른 앱에서 연 문서'}</div></button>`;
+      <div class="s">🕘 ${esc(ago(n._t / 1000))} 봄 · ${n._temp.drive ? '☁ 드라이브에서 연 문서' : n._temp.where ? '📁 ' + esc(n._temp.where.replace(/^\/storage\/emulated\/0\//, '').replace(/\/[^\/]*$/, '') || '내장 저장소') : '📥 다른 앱에서 연 문서(사본)'}</div></button>`;
     const seen = opens[n.rel_path] && opens[n.rel_path] >= ms(n.mtime) ? `🕘 ${esc(ago(opens[n.rel_path] / 1000))} 봄 · ` : '';
     return `<button class="row" data-doc="${esc(n.rel_path)}" onclick="openDoc(this.dataset.doc)">
       <div class="t">${pins.includes(n.rel_path) ? '📌 ' : ''}${n.ext && n.ext !== '.md' ? `<span class="badge">${esc(n.format || n.ext.slice(1).toUpperCase())}</span>` : ''}${esc(n.title)}${originChip(n.rel_path, n.origin)}</div>
@@ -1541,7 +1541,7 @@ const tempKept = t => String(t.id || '').startsWith('k') && !!(APP && APP.opened
 function tempOpens() { try { return (JSON.parse(ls.get('hearth_l_tempopens') || '[]') || []).filter(t => tempKept(t) || Date.now() - t.ts < 24 * 3600 * 1000); } catch (e) { return []; } }
 function tempRemember(info, prefix, drive, name) {
   const list = tempOpens().filter(t => t.id !== info.id && !(t.name === name && t.prefix === prefix));
-  list.unshift({ id: info.id, name, mime: info.mime || '', size: info.size || 0, prefix, drive: drive || null, ts: Date.now() });
+  list.unshift({ id: info.id, name, mime: info.mime || '', size: info.size || 0, prefix, drive: drive || null, ts: Date.now(), where: info.path || info.where || '' });
   for (const t of list.slice(30)) if (tempKept(t)) try { APP.openedForget(t.id); } catch (e) {}
   ls.set('hearth_l_tempopens', JSON.stringify(list.slice(0, 30)));
   try { if (noteView === 'recent') renderNotes(); } catch (e) {}
@@ -1552,7 +1552,7 @@ async function reopenTemp(id) {
   if (!ok) { try { ok = (await fetch('/file?u=' + encodeURIComponent('opened:' + id))).ok; } catch (e) {} }
   if (!ok) { ls.set('hearth_l_tempopens', JSON.stringify(tempOpens().filter(x => x.id !== id))); renderNotes();
     return toast(tempKept(t) ? '원본 파일을 찾지 못했어요(옮겼거나 지워짐) — 원래 앱에서 다시 열어 주세요' : '받아 둔 파일이 없어요 — 원래 앱에서 다시 열어 주세요(새 앱 v1.27부터는 계속 남습니다)', 4000); }
-  openTempFile({ id: t.id, name: t.name, mime: t.mime, size: t.size }, t.prefix, t.drive);
+  openTempFile({ id: t.id, name: t.name, mime: t.mime, size: t.size, where: t.where || '' }, t.prefix, t.drive);
 }
 let docStack = [];
 async function openDoc(path, back) {
@@ -1943,8 +1943,18 @@ window.hearthOpenPending = async () => {
   let info; try { info = JSON.parse(j); } catch (e) { return; }
   if (info.url) return urlImportRun(info.url, info.title || '');   // 🔗 다른 앱에서 링크를 공유 → Hearth (v1.21)
   OPENED.backToPc = !!info.fromPc;
-  openTempFile(info, '📥 받은 문서/');
+  await openTempFile(info, '📥 받은 문서/');
+  allFilesOffer(info);
 };
+// 받은 파일을 사본 없이 원래 경로로 읽으려면 안드로이드의 '모든 파일 접근'이 있어야 한다(앱 v1.27) — 사본으로 열렸을 때 한 번 권한다(일주일에 한 번까지)
+async function allFilesOffer(info) {
+  if (!info || !info.copied || !info.askAll || !APP.allFilesAsk) return;
+  if (Date.now() - (+ls.get('hearth_allfiles_asked') || 0) < 7 * 86400 * 1000) return;
+  ls.set('hearth_allfiles_asked', String(Date.now()));
+  await new Promise(r => setTimeout(r, 900));
+  if (await askSheet('📁 사본 없이 원래 위치의 파일로 열기', "지금은 안드로이드가 다른 앱의 파일을 '한 번만 읽기'로 넘겨줘서 Hearth가 사본을 만들어 열었어요.<br>'모든 파일 접근'을 허용하면 다음부터는 <b>사본 없이 원래 위치(예: Download)의 파일을 그대로</b> 열고, 최근 목록에도 그 경로로 남습니다.", '허용 화면 열기'))
+    APP.allFilesAsk();
+}
 // 앱 캐시(opened/<id>)에 받아 둔 파일을 보기만으로 연다 — 다른 앱에서 연 문서(📥)·☁ 드라이브에서 연 문서(drive = {openedId, name})
 async function openTempFile(info, prefix, drive) {
   // 그 파일이 이미 Hearth에 등록한 폴더(예: Download) 안에 있으면 사본을 쓰지 않고 원본 문서를 그대로 연다(사용자: "받은 위치의 경로만 기억하면 되지 왜 사본을")
