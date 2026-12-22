@@ -502,6 +502,7 @@
           <div class="hint" style="margin-bottom:6px">고른 폴더 안의 MD·TXT·PDF·DOCX·XLSX·HWP·HWPX·EPUB·MOBI를 휴대폰에서 읽고 색인합니다(휴대폰 밖으로 보내지 않음). Obsidian 볼트, Download, Drive 오프라인 폴더 등.</div>
           <div id="lcFolders"></div>
           <div class="hint" id="lcIndex" style="margin-top:6px"></div>
+          <div id="lcOutside" style="margin-top:10px"></div>
           <div class="dact" style="margin:10px 0 0">
             <button class="btn pri" onclick="addFolder()">＋ 폴더 추가</button>
             <button class="btn" onclick="localSync(false); toast('🔄 바뀐 파일을 다시 훑습니다'); setTimeout(pollLocal, 300)">🔄 다시 훑기</button>
@@ -1943,9 +1944,52 @@ window.hearthOpenPending = async () => {
   let info; try { info = JSON.parse(j); } catch (e) { return; }
   if (info.url) return urlImportRun(info.url, info.title || '');   // 🔗 다른 앱에서 링크를 공유 → Hearth (v1.21)
   OPENED.backToPc = !!info.fromPc;
-  await openTempFile(info, '📥 받은 문서/');
+  const t = await openTempFile(info, '📥 받은 문서/');
+  if (t && await outsideImport(info, t)) return;
   allFilesOffer(info);
 };
+// 📥 볼트 밖 파일을 열면 볼트로(사용자: "볼트 밖 파일을 Hearth로 읽으면 볼트로 자동으로 이동되게", 앱 v1.28): 고른 폴더의 '받은 문서/'로 옮기거나 복사 → 색인·검색에도 쓰인다.
+// 처음 한 번 묻고 기억(hearth_l_outside: move|copy|keep, 설정에서 바꿈). '옮기기'는 경로를 아는 원본만 지운다(모르면 복사만).
+const OUTSIDE_LABEL = { move: '볼트로 옮기기', copy: '볼트로 복사해 두기', keep: '그대로 두기(보기만)' };
+function outsideAsk(name) {
+  return new Promise(res => {
+    actResolve = res;
+    openAct(`<div class="ttl">📥 볼트 밖 파일을 열었어요</div><div class="sub">「${esc(name)}」 — 볼트(고른 폴더) 밖의 파일을 열 때 어떻게 할까요? 고른 대로 다음부터 저절로 합니다(⚙ 설정 → 휴대폰 문서 폴더에서 바꿀 수 있어요).</div>
+      <button class="act" onclick="closeAct('move')">📥 볼트로 옮기기 <span class="hint">— '받은 문서'로 옮기고 원래 자리 파일은 지움</span></button>
+      <button class="act" onclick="closeAct('copy')">📄 볼트로 복사해 두기 <span class="hint">— 원래 파일은 그대로</span></button>
+      <button class="act" onclick="closeAct('keep')">👁 그대로 두기 <span class="hint">— 보기만, 볼트에 넣지 않음</span></button>
+      <button class="act cancel" onclick="closeAct(null)">이번만 그대로</button>`);
+  });
+}
+async function outsideImport(info, t) {
+  if (!LOCAL || !APP.openedImport || !String(info.id || '').startsWith('k')) return false;
+  const folders = localFolders(); if (!folders.length) return false;
+  let mode = ls.get('hearth_l_outside') || '';
+  if (!mode) { await new Promise(r => setTimeout(r, 700)); mode = await outsideAsk(t.name); if (!mode) return false; ls.set('hearth_l_outside', mode); renderOutsideSetting(); }
+  if (mode === 'keep') return false;
+  const target = folders.find(x => x.uri === ls.get('hearth_l_memo_folder')) || folders[0];
+  const r = await native('openedImport', info.id, target.uri, t.name, mode === 'move');
+  if (r.error) { toast('⚠ 볼트로 가져오지 못했습니다: ' + r.error, 5000); return false; }
+  ls.set('hearth_l_tempopens', JSON.stringify(tempOpens().filter(x => x.id !== info.id)));
+  L.files.delete(t.path);
+  await localSync(false);
+  notes = []; loadNotes(true);
+  if (!$('docView').classList.contains('hidden') && L.files.has(r.path)) { docStack = [r.path]; openDoc(r.path, true); }   // 아직 보고 있으면 볼트의 문서로 바꿔 보여 준다
+  const where = `${target.name}/받은 문서`;
+  if (mode === 'move' && r.moved) toast(`📥 볼트로 옮겼어요 — ${where}`, 3500);
+  else if (mode === 'move') { toast(`📄 볼트에 복사했어요 — ${where}${r.hadOrig ? ' (원래 파일은 지우지 못함)' : ' (원래 자리 경로를 몰라 원본은 그대로)'}`, 5000); allFilesOffer({ ...info, copied: true }); }
+  else toast(`📄 볼트에 복사했어요 — ${where}`, 3500);
+  return true;
+}
+function renderOutsideSetting() {
+  const el = $('lcOutside'); if (!el) return;
+  if (!APP || !APP.openedImport) { el.innerHTML = '<span class="hint">볼트 밖 파일을 열 때 볼트로 가져오기는 새 앱(v1.28)에서 됩니다.</span>'; return; }
+  const cur = ls.get('hearth_l_outside') || '';
+  el.innerHTML = `<div class="hint" style="margin-bottom:4px">📥 볼트 밖 파일(다른 앱에서 'Hearth로 열기')을 열 때</div>
+    <select class="field" onchange="ls.set('hearth_l_outside', this.value); toast('바꿨어요')">
+      <option value=""${cur === '' ? ' selected' : ''}>열 때 물어보기</option>
+      ${Object.entries(OUTSIDE_LABEL).map(([k, v]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${v}</option>`).join('')}</select>`;
+}
 // 받은 파일을 사본 없이 원래 경로로 읽으려면 안드로이드의 '모든 파일 접근'이 있어야 한다(앱 v1.27) — 사본으로 열렸을 때 한 번 권한다(일주일에 한 번까지)
 async function allFilesOffer(info) {
   if (!info || !info.copied || !info.askAll || !APP.allFilesAsk) return;
@@ -1962,7 +2006,7 @@ async function openTempFile(info, prefix, drive) {
     const hit = [...L.files.values()].find(f => !f.temp && !f.gdrive && f.size === info.size && f.path.split('/').pop() === info.name);
     if (hit) { try { if (APP.openedForget) APP.openedForget(info.id); } catch (e) {}
       ls.set('hearth_l_tempopens', JSON.stringify(tempOpens().filter(x => x.id !== info.id)));
-      docStack = []; return openDoc(hit.path); }
+      docStack = []; openDoc(hit.path); return null; }
   }
   let name = info.name || '받은 문서', ext = extOf(name);
   // 카톡 등은 이름에 확장자가 없거나 형식을 '일반 파일'(octet-stream)로 넘긴다 → 파일 첫 부분(서명)으로 알아본다
@@ -1984,6 +2028,7 @@ async function openTempFile(info, prefix, drive) {
   L.files.set(f.path, { ...f, ver: 0, title: meta.title || stemOf(name), tags: meta.tags || [], links: meta.links || [], preview: '', n: 0,
     error, temp: true, drive: drive || null, text: text || (error ? `⚠ 글을 읽지 못했습니다: ${error}` : '') });
   docStack = []; openDoc(f.path);
+  return { name, path: f.path };
 }
 // ===== 📄 PDF 원본 보기(앱 안): pdf.js로 쪽을 그린다. 보이는 쪽 근처만 그리고 멀어지면 비운다(메모리) =====
 const PV = { doc: null, scale: 1, base: 1, seq: 0, pages: [], auto: false, closeDoc: false };
@@ -3708,7 +3753,7 @@ window.hearthUpdate = function (info) {
 function applyLocalUi() {
   // 휴대폰 모드: 연결 탭 → ⚙ 설정, 메모는 휴대폰 폴더에, 파일 보내기 대신 폴더
   const nb = document.querySelector('nav button[data-tab=link]'); nb.innerHTML = '<b>⚙️</b>설정';
-  $('localCards').classList.remove('hidden'); $('pcCards').classList.add('hidden');
+  $('localCards').classList.remove('hidden'); $('pcCards').classList.add('hidden'); renderOutsideSetting();
   $('memoSave').textContent = '💾 휴대폰에 저장';
   $('memoFolderLbl').parentElement.innerHTML = '고른 폴더 안 <b>Hearth 메모</b> 폴더에 .md로 저장하고 바로 색인합니다.';
   $('upCard').classList.add('hidden');
