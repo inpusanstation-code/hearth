@@ -286,7 +286,7 @@
 - 평가 `eval/run_eval.py`(시험지 `eval/questions.json`, gold는 Dan이 채움) → CSV, `eval/compare.py` → 비교표. 찾을 수 없는 상태(색인 준비 전 등)는 0점이 아니라 멈춤, 실패한 AI 호출은 따로 센다.
 - 남은 것: gold 채우기 → classic 점수 → graph 점수·비교표(볼트가 있는 PC에서) → 그다음 웹 검색 갈림길(no_answer).
 
-## 🤖 에이전트 · ⚡ 자동 실행 (2026-12-22, 브랜치 `feat/langgraph-rag`, 사용자: "st_monitor처럼 langgraph 붙여 agent처럼" → 둘 다)
+## 🤖 에이전트 · ⚡ 자동 실행 (2026-12-22, 브랜치 `feat/agent-triggers` — `feat/langgraph-rag` 위에 쌓음, 사용자: "st_monitor처럼 langgraph 붙여 agent처럼" → 둘 다)
 - 켜기: 설정 카드 7(`#agentCard`)의 스위치 = 설정 `agent_on` → `hearth_setup.graph_extra`·`run.sh`가 `--extra graph`를 붙인다(engine=graph일 때와 같음). `agent_max_steps`(기본 6, 1~12).
   이 두 칸은 설정 [저장]이 아니라 `POST /api/agent/config`로 바꾼다(화면은 `appSettings`도 같이 고쳐 [저장]이 예전 값으로 덮지 않게). 패키지가 없으면 에이전트 답·카드가 켜는 법을 안내(`server.GRAPH_HINT`).
 - **에이전트** `graph_rag/agent.py`(대화 mode `agent` → `server._agent_events`, 흘려 받기 사건은 classic과 같은 꼴 + meta의 `steps`·done의 `proposals`):

@@ -108,7 +108,7 @@ guard → rewrite → gather → library ┬→ plan → split_search → finali
   uv run --extra graph python tests/test_graph_parity.py
   ```
 
-## 🤖 에이전트 · ⚡ 자동 실행 (브랜치 `feat/langgraph-rag`)
+## 🤖 에이전트 · ⚡ 자동 실행 (브랜치 `feat/agent-triggers`)
 
 둘 다 LangGraph 패키지를 씁니다. **설정 → 🤖 7. 에이전트 · 자동 실행**의 스위치를 켜고 앱을 다시 켜면 `run.bat`이 설치합니다
 (직접 하려면 앱을 끄고 `uv sync --extra graph`). 꺼 두면 평소 앱은 예전과 같습니다.
