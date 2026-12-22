@@ -297,7 +297,7 @@
   #pdfPages .pg .textLayer span, #pdfPages .pg .textLayer br { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
   #pdfPages .pg .textLayer ::selection { background: rgba(109,74,255,.3); }
   #pdfPages .pg .n { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #999; font-size: .85rem; }
-  #pdfPages.pinch { transform-origin: 0 0; }
+  #pdfPages.pinch { transform-origin: 0 0; will-change: transform; }
   #runBar { display: flex; align-items: center; gap: 10px; border: 1px solid color-mix(in srgb, var(--ac) 45%, var(--line)); background: color-mix(in srgb, var(--ac) 10%, var(--bg2)); border-radius: 14px; padding: 10px 12px; margin: 0 0 10px; }
   #runBar .rb-t { flex: 1; min-width: 0; font-size: .84rem; line-height: 1.45; } #runBar .rb-t b { display: block; font-size: .9rem; } #runBar .rb-t span { color: var(--tx2); }
   #runBar .btn { flex: none; }
@@ -1655,25 +1655,29 @@ function setMdZoom(z, cy) {
 // 문서 보기가 받지 않은 두 손가락(목록·위 줄 등)이 브라우저 확대로 새지 않게 — 화면 전체에서 막는다(문서 확대는 각 보기가 먼저 받아 처리)
 document.addEventListener('touchmove', e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
 document.addEventListener('gesturestart', e => e.preventDefault());
+// 두 손가락 거리는 **화면 좌표**(screenX/Y)로 잰다 — 늘리고 있는 상자 안 좌표(clientX)로 재면 상자가 커질수록 거리가 줄어 보여 배율이 오르락내리락 떨렸다(사용자: "줌 할 때 화면이 심하게 떨린다")
+const pinchDist = t => Math.hypot(t[0].screenX - t[1].screenX, t[0].screenY - t[1].screenY);
+// 손가락 이벤트마다가 아니라 화면 프레임마다 한 번만 그린다(부드럽게)
+function pinchPaint(st, fn) { st.fn = fn; if (st.raf) return; st.raf = requestAnimationFrame(() => { st.raf = 0; if (st.fn) st.fn(); }); }
 (function hookMdPinch() {
   const body = document.getElementById('docBody'); if (!body) return;
   let pz = null;
-  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const dist = pinchDist;
   body.addEventListener('touchstart', e => {
     const el = $('docMd'); if (!el || e.touches.length !== 2 || !el.offsetParent) return;
     const r = el.getBoundingClientRect(), cx = (e.touches[0].clientX + e.touches[1].clientX) / 2, cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
     pz = { d: dist(e.touches), f: 1, z0: mdZoom(), cy };
-    el.style.transformOrigin = `${cx - r.left}px ${cy - r.top}px`;
+    el.style.transformOrigin = `${cx - r.left}px ${cy - r.top}px`; el.style.willChange = 'transform';
   }, { passive: true });
   body.addEventListener('touchmove', e => {
     if (!pz || e.touches.length !== 2) return;
     e.preventDefault();
     pz.f = Math.max(MZ_MIN / pz.z0, Math.min(MZ_MAX / pz.z0, dist(e.touches) / pz.d));
-    $('docMd').style.transform = `scale(${pz.f})`;
+    const st = pz; pinchPaint(st, () => { const el = $('docMd'); if (el && pz === st) el.style.transform = `scale(${st.f})`; });
   }, { passive: false });
   const end = () => {
     if (!pz) return; const p = pz; pz = null;
-    const el = $('docMd'); if (el) { el.style.transform = ''; el.style.transformOrigin = ''; }
+    p.fn = null; const el = $('docMd'); if (el) { el.style.transform = ''; el.style.transformOrigin = ''; el.style.willChange = ''; }
     if (Math.abs(p.f - 1) > 0.03) setMdZoom(p.z0 * p.f, p.cy);
   };
   body.addEventListener('touchend', e => { if (e.touches.length < 2) end(); });
@@ -1694,22 +1698,22 @@ function hookHtmlPinch(fr) {
   const d = fr.contentDocument; if (!d) return;
   try { d.documentElement.style.touchAction = 'pan-x pan-y'; } catch (e) {}   // 상자 안 두 손가락도 앱 전체 확대로 새지 않게
   let pz = null;
-  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const dist = pinchDist;
   d.addEventListener('touchstart', e => {
     if (e.touches.length !== 2) return;
     const fr2 = fr.getBoundingClientRect(), k = fr2.width / (fr.offsetWidth || fr2.width);
     pz = { d: dist(e.touches), f: 1, z0: htmlZoomOf(), cy: fr2.top + (e.touches[0].clientY + e.touches[1].clientY) / 2 * k, cx: fr2.left + (e.touches[0].clientX + e.touches[1].clientX) / 2 * k };
-    const w = $('htmlWrap'), r = w.getBoundingClientRect(); w.style.transformOrigin = `${pz.cx - r.left}px ${pz.cy - r.top}px`;
+    const w = $('htmlWrap'), r = w.getBoundingClientRect(); w.style.transformOrigin = `${pz.cx - r.left}px ${pz.cy - r.top}px`; w.style.willChange = 'transform';
   }, { passive: true });
   d.addEventListener('touchmove', e => {
     if (!pz || e.touches.length !== 2) return;
     e.preventDefault();
     pz.f = Math.max(HZ_MIN / pz.z0, Math.min(HZ_MAX / pz.z0, dist(e.touches) / pz.d));
-    $('htmlWrap').style.transform = `scale(${pz.f})`;
+    const st = pz; pinchPaint(st, () => { const w = $('htmlWrap'); if (w && pz === st) w.style.transform = `scale(${st.f})`; });
   }, { passive: false });
   const end = () => {
     if (!pz) return; const p = pz; pz = null;
-    const w = $('htmlWrap'); w.style.transform = ''; w.style.transformOrigin = '';
+    p.fn = null; const w = $('htmlWrap'); if (!w) return; w.style.transform = ''; w.style.transformOrigin = ''; w.style.willChange = '';
     if (Math.abs(p.f - 1) > 0.03) setHtmlZoom(p.z0 * p.f, p.cy);
   };
   d.addEventListener('touchend', e => { if (e.touches.length < 2) end(); });
@@ -2015,7 +2019,7 @@ function pdfAsText() { ls.set('hearth_pdf_view2', 'text'); PV.auto = false; toas
   box.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; pdfRender(); }); });
   // 두 손가락으로 벌리고 모으기: 움직이는 동안은 그림만 늘리고, 손을 떼면 그 배율로 다시 그린다
   let pinch = null;
-  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const dist = pinchDist;
   box.addEventListener('touchstart', e => {
     if (e.touches.length === 2) {
       const r = box.getBoundingClientRect();
@@ -2027,11 +2031,11 @@ function pdfAsText() { ls.set('hearth_pdf_view2', 'text'); PV.auto = false; toas
     if (!pinch || e.touches.length !== 2) return;
     e.preventDefault();
     pinch.f = Math.max(0.4, Math.min(4, dist(e.touches) / pinch.d));
-    box.style.transform = `translate(${pinch.cx * (1 - pinch.f)}px, ${pinch.cy * (1 - pinch.f)}px) scale(${pinch.f})`;
+    const st = pinch; pinchPaint(st, () => { if (pinch === st) box.style.transform = `translate(${st.cx * (1 - st.f)}px, ${st.cy * (1 - st.f)}px) scale(${st.f})`; });
   }, { passive: false });
   const end = () => {
     if (!pinch) return;
-    const p = pinch; pinch = null;
+    const p = pinch; pinch = null; p.fn = null;
     box.style.transform = ''; box.classList.remove('pinch');
     if (Math.abs(p.f - 1) > 0.05) pdfZoom(p.f, p.cx, p.cy);
   };
