@@ -1,0 +1,178 @@
+{
+  "version": 1,
+  "created": "2026-12-19",
+  "questions": [
+    {
+      "id": "q01",
+      "type": "단일 사실",
+      "question": "토르데시야스 조약은 누구와 누구 사이에 맺어졌고 무엇을 나눴어?",
+      "history": [],
+      "gold": [],
+      "hint": "대항해시대 전시안내 / 대항해 패널원고"
+    },
+    {
+      "id": "q02",
+      "type": "단일 사실",
+      "question": "정화의 대원정은 몇 번이었고 어디까지 갔어?",
+      "history": [],
+      "gold": [],
+      "hint": "대항해 패널원고"
+    },
+    {
+      "id": "q03",
+      "type": "단일 사실",
+      "question": "법정에서 증인신문을 통역할 때 순차통역은 어떻게 해야 해?",
+      "history": [],
+      "gold": [],
+      "hint": "구술시험 참고자료 / 법정 통역인 편람"
+    },
+    {
+      "id": "q04",
+      "type": "단일 사실",
+      "question": "법정 통역인이 재판장에게 먼저 알려야 하는 경우는 언제야?",
+      "history": [],
+      "gold": [],
+      "hint": "법정 통역인 편람"
+    },
+    {
+      "id": "q05",
+      "type": "단일 사실",
+      "question": "IndyDCP3로 로봇을 관절 이동시키는 함수 이름이 뭐야?",
+      "history": [],
+      "gold": [],
+      "hint": "IndyDCP3 강의자료 (pptx)"
+    },
+    {
+      "id": "q06",
+      "type": "단일 사실",
+      "question": "PLC 목록에서 M1000은 무슨 신호로 쓰여?",
+      "history": [],
+      "gold": [],
+      "hint": "PLC 목록 엑셀 (xlsx)"
+    },
+    {
+      "id": "q07",
+      "type": "다르게 말하기",
+      "question": "옛날에 배로 지구를 한 바퀴 돈 사람 이야기 있어?",
+      "history": [],
+      "gold": [],
+      "hint": "마젤란 자료 / 김승진 요트 세계일주"
+    },
+    {
+      "id": "q08",
+      "type": "다르게 말하기",
+      "question": "재판에서 외국인 말을 옮겨 주는 사람이 지켜야 할 것",
+      "history": [],
+      "gold": [],
+      "hint": "법정 통역인 편람"
+    },
+    {
+      "id": "q09",
+      "type": "비교",
+      "question": "대항해시대 전시와 찬란한 도전 기획전은 어떻게 달라?",
+      "history": [],
+      "gold": [],
+      "hint": "대항해시대 전시안내 + 찬란한 도전 기획전 자료 (둘 다 정답)"
+    },
+    {
+      "id": "q10",
+      "type": "비교",
+      "question": "포르투갈과 스페인의 항로 개척은 어떤 차이가 있어?",
+      "history": [],
+      "gold": [],
+      "hint": "대항해 패널원고"
+    },
+    {
+      "id": "q11",
+      "type": "이어 묻기",
+      "question": "그 사람은 결국 어디서 죽었어?",
+      "history": [
+        {
+          "role": "user",
+          "content": "마젤란은 누구야?"
+        },
+        {
+          "role": "assistant",
+          "content": "마젤란은 최초의 세계 일주 항해를 이끈 포르투갈 출신 항해가야."
+        }
+      ],
+      "gold": [],
+      "hint": "마젤란 자료"
+    },
+    {
+      "id": "q12",
+      "type": "이어 묻기",
+      "question": "그럼 개막식에서는 누가 인사말을 했어?",
+      "history": [
+        {
+          "role": "user",
+          "content": "대항해시대 전시는 언제 열려?"
+        },
+        {
+          "role": "assistant",
+          "content": "전시안내 문서에 일정이 나와 있어."
+        }
+      ],
+      "gold": [],
+      "hint": "개막 인사말 문서"
+    },
+    {
+      "id": "q13",
+      "type": "코드 사용처",
+      "question": "langchain을 import한 코드들은 그걸 어디에 썼어?",
+      "history": [],
+      "gold": [],
+      "hint": "langchain을 import하는 볼트 안 코드 파일들"
+    },
+    {
+      "id": "q14",
+      "type": "코드",
+      "question": "Drive.kt의 get 함수는 무슨 일을 해?",
+      "history": [],
+      "gold": [],
+      "hint": "Drive.kt"
+    },
+    {
+      "id": "q15",
+      "type": "폴더·파일 이름",
+      "question": "The Korea Times 기사 중에 번역 공부에 쓸 만한 자료는 뭐가 있어?",
+      "history": [],
+      "gold": [],
+      "hint": "The Korea Times 폴더 안 문서들"
+    },
+    {
+      "id": "q16",
+      "type": "표 문서",
+      "question": "Flipped 번역 문장 중에 첫 장면을 옮긴 문장 보여 줘",
+      "history": [],
+      "gold": [],
+      "hint": "Flipped.xlsx"
+    },
+    {
+      "id": "q17",
+      "type": "표 문서",
+      "question": "Division by Zero 파일에는 무슨 내용이 들어 있어?",
+      "history": [],
+      "gold": [],
+      "hint": "Division by Zero.csv"
+    },
+    {
+      "id": "q18",
+      "type": "한글 문서",
+      "question": "(Dan이 채움: HWP 문서 하나를 골라 그 안 내용을 묻는 질문)",
+      "history": [],
+      "gold": [],
+      "hint": "볼트 안 HWP/HWPX 문서 하나"
+    }
+  ],
+  "no_answer": [
+    {
+      "id": "n01",
+      "question": "오늘 부산 날씨 어때?"
+    },
+    {
+      "id": "n02",
+      "question": "2027년 노벨 물리학상 수상자는 누구야?"
+    }
+  ]
+}
