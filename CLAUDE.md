@@ -275,6 +275,17 @@
 - 앱을 켤 때 뒤에서 `rag_engine.warm_up`(정확 검색 벡터 읽기 6만 조각 약 6초 + 키워드 색인 확인) — 첫 질문이 기다리지 않게.
 - 들이지 않은 것: LLM이 쓴 코드를 `exec`로 돌리는 표 분석(샌드박스가 아님), 위키백과 검색(질문이 밖으로 나간다), 1024토큰 조각(e5는 512까지만 읽는다).
 
+## LangGraph 판과 찾기 평가 (2026-12-22, 브랜치 `feat/langgraph-rag` — main은 그대로)
+- 설정 `engine`: classic(기본, `rag_engine.py`) | graph(`graph_rag/`, 패키지는 optional extra `graph`). `HybridRAGEngine.retrieve·query·stream_query` 맨 앞에서 갈라진다. 아이디어 발굴은 classic만.
+  LangGraph 전 상태 = 태그 `v-classic-before-graph`. 쓰는 법은 README '찾기 평가와 LangGraph 판'.
+- **점수·고르기 규칙은 rag_engine의 함수를 그대로 부른다**(두 벌로 두지 않게). 흐름(retrieve의 순서)만 두 벌 — 한쪽을 고치면 다른 쪽도 고치고 `tests/test_graph_parity.py`(결과·화면 안내·AI 호출 순서까지 견줌)를 돌린다.
+  classic과 다른 점 하나: AI가 빈 답을 보내면 흘려 받기에서도 노트 원문 요약으로 대신한다(classic은 빈 칸).
+- 설정·API 키·엔진은 그래프 상태가 아니라 `GraphContext`에(상태는 저장하거나 보일 수 있는 값만). LangSmith 추적은 `graph_rag/__init__.py`에서 끈다 — 켜지면 질문·노트가 밖으로 나간다.
+- 길게는 Hearth를 외주 요구에 맞춰 끼우는 기본 틀로(자료 소스·모델·도구·배포를 설정으로): 부품을 고르는 곳은 `graph.make_context()` 하나, 모양은 `state.Source`·`state.Judge`, 단계 바꾸기는 `build_graph(이름=함수)`.
+- 그냥 `uv sync`는 extra로 깐 패키지를 지운다 → `hearth_setup.graph_extra`·`run.sh`가 설정을 보고 `--extra graph`를 붙인다.
+- 평가 `eval/run_eval.py`(시험지 `eval/questions.json`, gold는 Dan이 채움) → CSV, `eval/compare.py` → 비교표. 찾을 수 없는 상태(색인 준비 전 등)는 0점이 아니라 멈춤, 실패한 AI 호출은 따로 센다.
+- 남은 것: gold 채우기 → classic 점수 → graph 점수·비교표(볼트가 있는 PC에서) → 그다음 웹 검색 갈림길(no_answer).
+
 ## 자료 소스 여러 개 (2026-10-29, 사용자 결정: 동기화가 아니라 '읽기 전용 저장소'를 늘린다)
 - 기본 볼트(`local_vault_path`)는 그대로 — 앱이 만든 노트·정리본·`(연결).md` 메모가 여기에. 경로에 접두사가 없어 예전 색인·대화·링크 기록이 그대로 맞는다.
 - 추가 자료 소스(`extra_sources`: [{name, path, enabled}]): 읽기만 해서 색인·검색·답변에 쓴다. 문서 경로는 **`@이름/폴더/파일`**, file_id `src:이름::…`.

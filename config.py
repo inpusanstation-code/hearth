@@ -59,6 +59,9 @@ class AppSettings(BaseModel):
     embed_gpu: str = "auto"                    # 한국어 검색 모델을 GPU(DirectML)로: auto(외장 GPU가 있으면) | on | off — 바꾸면 전체 재색인
     smart_search: bool = True                  # 비교·종합 질문은 나눠 찾고, 찾은 게 약하면 다르게 바꿔 한 번 더 찾기
 
+    # 찾기·답하기 엔진: classic(rag_engine.py) | graph(LangGraph 판 graph_rag/ — uv sync --extra graph가 필요)
+    engine: str = "classic"
+
     # 동기화 소스 설정: 'local_vault', 'gdrive', 'onedrive', 'multi'
     sync_provider: str = "local_vault"
     sync_interval_seconds: int = 60

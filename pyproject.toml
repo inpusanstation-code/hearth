@@ -38,6 +38,13 @@ dependencies = [
     "python-calamine>=0.9.1",   # 엑셀 색인 글 뽑기(Rust, 미리 빌드된 휠) — openpyxl보다 약 5배 빠름, 없거나 못 읽으면 openpyxl
 ]
 
+# LangGraph 판(graph_rag/, 설정 engine=graph)에만 필요 — 기본 설치에는 안 깔린다: uv sync --extra graph
+[project.optional-dependencies]
+graph = [
+    "langgraph>=1.0",
+    "langchain-core>=1.0",
+]
+
 [tool.uv]
 managed = true
 package = false

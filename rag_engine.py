@@ -1,4 +1,5 @@
 from typing import List, Dict, Any, Optional, Sequence
+import importlib.util
 import json
 import re
 import threading
@@ -30,6 +31,11 @@ llm.OLLAMA_SWITCHED = _remember_ollama_url
 
 def make_llm(settings: AppSettings) -> llm.LLM:
     return llm.LLM(settings.llm_config())
+
+
+def _graph_on(settings: AppSettings) -> bool:
+    """LangGraph 판(graph_rag/)으로 답할까 — 설정 engine=graph이고 패키지가 깔려 있을 때"""
+    return settings.engine == "graph" and importlib.util.find_spec("langgraph") is not None
 
 
 def provider_label(settings: AppSettings) -> str:
@@ -754,8 +760,14 @@ class HybridRAGEngine:
         질문에 맞는 노트 조각을 찾는다. AI 답이 필요 없으면(검색 모드·결과 없음·오류) answer까지 채워 돌려준다.
         AI 답이 필요하면 system/user 프롬프트와 top_items를 돌려준다(query·stream_query가 같이 쓴다)."""
         settings = settings or load_settings()
+        if _graph_on(settings):
+            import graph_rag
+            return graph_rag.retrieve(self, question, top_k, mode, tag_filter, settings, history=history, on_status=on_status)
         db_count = self.get_chunk_count()
         base = {"sources": [], "provider": provider_label(settings), "mode": mode, "llm_error": False}
+        if settings.engine == "graph":   # 조용히 classic으로 답하면 어느 판의 답인지 알 수 없다
+            return {**base, "llm_error": True, "answer": "⚠️ 설정이 LangGraph 판(engine=graph)인데 패키지가 없습니다. 앱을 끄고 `uv sync --extra graph`를 "
+                                                         "실행하거나, data/settings.json의 engine을 classic으로 바꿔 주세요."}
 
         need = model_setup.wanted(settings.embedding_provider)
         if need and not model_setup.model_ready(need):
@@ -1103,6 +1115,9 @@ class HybridRAGEngine:
         tag_filter: Optional[str] = None,
     ) -> Dict[str, Any]:
         settings = load_settings()
+        if _graph_on(settings):
+            import graph_rag
+            return graph_rag.query(self, question, top_k, mode, tag_filter, settings, history=history)
         r = self.retrieve(question, top_k, mode, tag_filter, settings, history=history)
         if "answer" in r:
             return r
@@ -1132,6 +1147,10 @@ class HybridRAGEngine:
         """답변을 조각으로 내보낸다: {"type": "meta"} → {"type": "chunk", "text"}… → {"type": "done"}.
         AI가 첫 조각도 못 보내고 실패하면 노트 원문 요약(폴백)을 {"type": "replace"}로 보낸다."""
         settings = load_settings()
+        if mode != "idea" and _graph_on(settings):   # 아이디어 발굴은 아직 classic만
+            import graph_rag
+            yield from graph_rag.stream(self, question, top_k, mode, tag_filter, settings, history=history, stop=stop)
+            return
         if mode == "idea":
             r = self.idea_retrieve(question, scope, settings)
             temp = max(0.2, min(1.5, float(temperature if temperature is not None else 1.0)))

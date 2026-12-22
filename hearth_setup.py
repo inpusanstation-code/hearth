@@ -7,6 +7,7 @@
     run.bat                → 준비 후 창으로 실행
     run.bat --server-only  → 준비 후 이 창에서 서버만 실행(창 없음)
 """
+import json
 import os
 import subprocess
 import sys
@@ -58,6 +59,15 @@ def fail(msg):
     sys.exit(1)
 
 
+def graph_extra():
+    """설정이 LangGraph 판(engine=graph)이면 그 패키지도 — 그냥 uv sync는 추가로 깐 패키지를 지운다"""
+    try:
+        cfg = json.loads((ROOT / "data" / "settings.json").read_text(encoding="utf-8"))
+        return ["--extra", "graph"] if cfg.get("engine") == "graph" else []
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
 def main():
     args = sys.argv[1:]
     server_only = "--server-only" in args
@@ -73,7 +83,7 @@ def main():
     t0 = time.time()
     step(1, "필요한 프로그램(파이썬 패키지) 설치",
          "처음엔 약 500MB를 내려받습니다. 아래에 진행 막대가 보입니다." if first_time else "바뀐 것이 있는지만 확인합니다.")
-    r = subprocess.run(["uv", "sync"], cwd=ROOT)   # 출력을 가로채지 않는다 — uv의 진행 막대가 그대로 보이게
+    r = subprocess.run(["uv", "sync", *graph_extra()], cwd=ROOT)   # 출력을 가로채지 않는다 — uv의 진행 막대가 그대로 보이게
     if r.returncode != 0:
         if (ROOT / ".venv" / "Scripts" / "python.exe").exists():
             done(t0, False, "이전에 설치된 것으로 계속합니다")

@@ -1,6 +1,7 @@
 """찾기 평가 — eval/questions.json의 문항을 HybridRAGEngine.retrieve(mode="rag")로 돌려 출처 순위로 채점한다.
 
     uv run python eval/run_eval.py                     # 지금 판(classic), 3회 평균
+    uv run --extra graph python eval/run_eval.py --engine graph
     uv run python eval/run_eval.py --check             # AI를 부르지 않고 gold가 색인의 문서와 맞는지만 본다
 
 - gold: 정답 문서 경로의 일부(여럿이면 하나만 맞아도 정답). 빈 문항은 건너뛴다. no_answer는 점수에 넣지 않는다.
@@ -106,7 +107,7 @@ def check_gold(paths: list, questions: list) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Hearth 찾기 평가")
-    ap.add_argument("--engine", choices=("classic",), default="classic")
+    ap.add_argument("--engine", choices=("classic", "graph"), default="classic")
     ap.add_argument("--runs", type=int, default=3, help="문항마다 몇 번(순위 다시 매기기가 매번 조금 다르다)")
     ap.add_argument("--top-k", type=int, default=4)
     ap.add_argument("--questions", type=Path, default=QUESTIONS)
