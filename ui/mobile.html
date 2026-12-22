@@ -1503,18 +1503,53 @@ function renderNotes() {
   const folderMode = noteView === 'folder' && !words.length && !tagQ && !noteTag;
   $('noteCrumb').classList.toggle('hidden', !folderMode);
   if (folderMode) return renderFolders(pins);
+  // 최근 순 = 열어 본 시각과 고친 시각 중 늦은 쪽(열어 본 문서가 위로 올라온다)
+  const opens = docOpens(), ms = v => !v ? 0 : v > 1e12 ? v : v * 1000, when = n => n._t != null ? n._t : Math.max(opens[n.rel_path] || 0, ms(n.mtime));
+  if (LOCAL && !noteTag && !tagQ) for (const t of tempOpens()) {   // 📥·☁ 보기만 한 문서(받아 둔 사본)
+    if (!words.every(w => (t.name + ' ' + t.prefix).toLowerCase().includes(w))) continue;
+    list.push({ _temp: t, _t: t.ts, rel_path: t.prefix + t.name, title: t.name, ext: '.' + extOf(t.name), mtime: t.ts });
+  }
+  list.sort((a, b) => when(b) - when(a));
   if (pins.length) list.sort((a, b) => (pins.includes(b.rel_path) ? 1 : 0) - (pins.includes(a.rel_path) ? 1 : 0));   // 고정한 문서를 위로
   const shown = list.slice(0, noteLimit);
   $('noteList').innerHTML = shown.length ? shown.map(n => {
     const folder = n.rel_path.includes('/') ? n.rel_path.slice(0, n.rel_path.lastIndexOf('/')) : '';
+    if (n._temp) return `<button class="row" data-tid="${esc(n._temp.id)}" onclick="reopenTemp(this.dataset.tid)">
+      <div class="t"><span class="badge">${esc(EXT_LABEL[extOf(n.title)] || 'FILE')}</span>${esc(n.title)}</div>
+      <div class="s">🕘 ${esc(ago(n._t / 1000))} 봄 · ${n._temp.drive ? '☁ 드라이브에서 연 문서' : '📥 다른 앱에서 연 문서'} · 보기만</div></button>`;
+    const seen = opens[n.rel_path] && opens[n.rel_path] >= ms(n.mtime) ? `🕘 ${esc(ago(opens[n.rel_path] / 1000))} 봄 · ` : '';
     return `<button class="row" data-doc="${esc(n.rel_path)}" onclick="openDoc(this.dataset.doc)">
       <div class="t">${pins.includes(n.rel_path) ? '📌 ' : ''}${n.ext && n.ext !== '.md' ? `<span class="badge">${esc(n.format || n.ext.slice(1).toUpperCase())}</span>` : ''}${esc(n.title)}${originChip(n.rel_path, n.origin)}</div>
-      <div class="s">${esc(n.modified_at || '')}${folder ? ' · ' + esc(folder) : ''}</div>
+      <div class="s">${seen}${esc(n.modified_at || '')}${folder ? ' · ' + esc(folder) : ''}</div>
     </button>`;
   }).join('') + (list.length > noteLimit ? `<button class="btn more" onclick="noteLimit += 100; renderNotes()">더 보기 (${list.length - noteLimit}개 남음)</button>` : '')
     : '<div class="empty">맞는 문서가 없습니다</div>';
 }
 
+// 🕘 최근 = 최근에 '열어 본' 문서가 위로(사용자: "열어 본 HWP가 최근에 안 올라온다" — 예전엔 수정한 날짜 순서뿐이라 열어도 그대로였다)
+const OPENS_KEY = () => (LOCAL ? 'hearth_l' : 'hearth_m') + '_opens';
+function docOpens() { try { return JSON.parse(ls.get(OPENS_KEY()) || '{}') || {}; } catch (e) { return {}; } }
+function markOpened(path) {
+  const o = docOpens(); o[path] = Date.now();
+  const keep = Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 300);
+  ls.set(OPENS_KEY(), JSON.stringify(Object.fromEntries(keep)));
+  try { if (notes.length && noteView === 'recent') renderNotes(); } catch (e) {}   // 문서를 닫고 돌아오면 바로 맨 위에
+}
+// 📥 다른 앱에서 'Hearth로 열기'·☁ 드라이브에서 열어 본 문서(보기만 — 폴더·색인에 없음)도 최근 목록에: 앱이 받아 둔 사본(하루 뒤 비움)을 다시 연다
+function tempOpens() { try { return (JSON.parse(ls.get('hearth_l_tempopens') || '[]') || []).filter(t => Date.now() - t.ts < 24 * 3600 * 1000); } catch (e) { return []; } }
+function tempRemember(info, prefix, drive, name) {
+  const list = tempOpens().filter(t => t.id !== info.id && !(t.name === name && t.prefix === prefix));
+  list.unshift({ id: info.id, name, mime: info.mime || '', size: info.size || 0, prefix, drive: drive || null, ts: Date.now() });
+  ls.set('hearth_l_tempopens', JSON.stringify(list.slice(0, 20)));
+  try { if (noteView === 'recent') renderNotes(); } catch (e) {}
+}
+async function reopenTemp(id) {
+  const t = tempOpens().find(x => x.id === id); if (!t) return;
+  let ok = false; try { ok = (await fetch('/file?u=' + encodeURIComponent('opened:' + id), { method: 'HEAD' })).ok; } catch (e) {}
+  if (!ok) { try { ok = (await fetch('/file?u=' + encodeURIComponent('opened:' + id))).ok; } catch (e) {} }
+  if (!ok) { ls.set('hearth_l_tempopens', JSON.stringify(tempOpens().filter(x => x.id !== id))); renderNotes(); return toast('받아 둔 사본이 지워졌어요 — 원래 앱에서 다시 열어 주세요', 3500); }
+  openTempFile({ id: t.id, name: t.name, mime: t.mime, size: t.size }, t.prefix, t.drive);
+}
 let docStack = [];
 async function openDoc(path, back) {
   tapClose(); docClose(); findClose();
@@ -1534,6 +1569,7 @@ async function openDoc(path, back) {
       else gf.liveErr = r.error === 'need_login' ? '다시 로그인해야 합니다' : r.error;
     }
     const d = await api('/api/notes/detail?path=' + encodeURIComponent(path));
+    if (!d.temp) markOpened(d.rel_path || path);
     $('docTitle').textContent = d.title || d.file_name;
     const isPdf = d.ext === '.pdf';
     const richKind = LOCAL && d.uri ? ({ '.html': 'html', '.htm': 'html', '.docx': 'docx', '.hwp': 'hwp', '.hwpx': 'hwp', '.epub': 'ebook', '.mobi': 'ebook', '.azw': 'ebook', '.azw3': 'ebook', '.fb2': 'ebook', '.xlsx': 'sheet', '.xlsm': 'sheet', '.pptx': 'slides', '.ppsx': 'slides' })[d.ext]
@@ -1915,6 +1951,7 @@ async function openTempFile(info, prefix, drive) {
   }
   if (!EXT_LABEL[ext] && MIME_EXT[info.mime]) { ext = MIME_EXT[info.mime]; name += '.' + ext; }
   else if (!EXT_LABEL[ext] && (info.mime || '').startsWith('text/')) { ext = 'txt'; name += '.txt'; }
+  if (EXT_LABEL[ext]) tempRemember(info, prefix, drive, name);
   if (!EXT_LABEL[ext]) return showBanner(`⚠ Hearth가 알아보지 못한 형식입니다 — 받은 이름 "${esc(info.name || '')}" · 형식 "${esc(info.mime || '없음')}" · ${(info.size || 0).toLocaleString()}바이트`, true);
   const f = { path: prefix + name, uri: 'opened:' + info.id, folder: '', size: info.size || 0, mtime: Date.now(), ext };
   $('docView').classList.remove('hidden');
