@@ -60,10 +60,10 @@ def fail(msg):
 
 
 def graph_extra():
-    """설정이 LangGraph 판(engine=graph)이면 그 패키지도 — 그냥 uv sync는 추가로 깐 패키지를 지운다"""
+    """설정이 LangGraph 판(engine=graph)이거나 에이전트·자동 실행(agent_on)을 켰으면 그 패키지도 — 그냥 uv sync는 추가로 깐 패키지를 지운다"""
     try:
         cfg = json.loads((ROOT / "data" / "settings.json").read_text(encoding="utf-8"))
-        return ["--extra", "graph"] if cfg.get("engine") == "graph" else []
+        return ["--extra", "graph"] if cfg.get("engine") == "graph" or cfg.get("agent_on") is True else []
     except (OSError, ValueError, AttributeError):
         return []
 

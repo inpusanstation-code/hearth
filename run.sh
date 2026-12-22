@@ -13,8 +13,8 @@ if ! command -v uv &> /dev/null; then
 fi
 
 echo "[1/2] uv 가상환경(.venv) 및 의존성 동기화 중..."
-EXTRA=""   # 설정이 LangGraph 판(engine=graph)이면 그 패키지도 — 그냥 uv sync는 추가로 깐 패키지를 지운다
-if grep -Eq '"engine": *"graph"' data/settings.json 2>/dev/null; then EXTRA="--extra graph"; fi
+EXTRA=""   # 설정이 LangGraph 판(engine=graph)이거나 에이전트·자동 실행(agent_on)을 켰으면 그 패키지도 — 그냥 uv sync는 추가로 깐 패키지를 지운다
+if grep -Eq '"engine": *"graph"|"agent_on": *true' data/settings.json 2>/dev/null; then EXTRA="--extra graph"; fi
 uv sync $EXTRA
 
 echo "[2/2] 실행 중... (서버 전용 모드는 ./run.sh --server-only --host 0.0.0.0)"

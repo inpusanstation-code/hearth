@@ -1,4 +1,5 @@
 import json
+import threading
 from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
@@ -61,6 +62,9 @@ class AppSettings(BaseModel):
 
     # 찾기·답하기 엔진: classic(rag_engine.py) | graph(LangGraph 판 graph_rag/ — uv sync --extra graph가 필요)
     engine: str = "classic"
+    # 🤖 에이전트(대화의 에이전트 모드)·⚡ 자동 실행(triggers.py) — 같은 LangGraph 패키지를 쓴다. 켜면 다음에 켤 때 run.bat이 깐다
+    agent_on: bool = False
+    agent_max_steps: int = 6                   # 한 질문에 도구를 몇 번까지(1~12)
 
     # 동기화 소스 설정: 'local_vault', 'gdrive', 'onedrive', 'multi'
     sync_provider: str = "local_vault"
@@ -233,6 +237,9 @@ def load_settings() -> AppSettings:
     return settings
 
 
+_save_lock = threading.Lock()
+
+
 def save_settings(settings: AppSettings) -> None:
     """키는 빼고 저장한다. 쓰다가 끊겨도 설정 파일이 깨지지 않게 임시 파일에 쓴 뒤 바꿔 끼운다."""
     data = settings.model_dump()
@@ -242,6 +249,7 @@ def save_settings(settings: AppSettings) -> None:
         if not v or v == keystore.get(name)[0]:
             data.pop(name, None)
     tmp = SETTINGS_FILE.with_suffix(".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    tmp.replace(SETTINGS_FILE)
+    with _save_lock:   # 두 요청이 같은 임시 파일을 동시에 쓰면 한쪽의 바꿔 끼우기가 실패한다(500)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        tmp.replace(SETTINGS_FILE)

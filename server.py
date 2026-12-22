@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
+import importlib.util
 import json
 import re
+import sys
 from pathlib import Path
 import threading
 import time
@@ -122,7 +124,59 @@ def _apply_events(events):
     _index_dirty["v"] = True
     stats = rag_engine.apply_sync_events(events)
     rag_engine.request_warm_up()   # 바뀐 색인으로 검색·문서 위주 그래프 준비를 미리
+    _feed_triggers(events)
     return stats
+
+
+# ---------- ⚡ 자동 실행(triggers.py) ----------
+triggers = None   # LangGraph 패키지가 있고 켤 때 불러온다(_start_triggers)
+
+
+def _feed_triggers(events, pending: int = 0, full: bool = False):
+    """색인한 문서를 자동 실행에 알린다. 한꺼번에 많이(전체 재색인·처음 색인) 하는 중이면 문서 조건은 건너뛴다"""
+    if not triggers:
+        return
+    docs = [ev.rel_path for ev in events if ev.action != "delete" and ev.rel_path]
+    if docs:
+        triggers.feed("doc", docs, bulk=full or len(docs) + pending > triggers.BULK)
+
+
+def _python_exe() -> str:
+    exe = sys.executable
+    cand = Path(exe).with_name("python.exe")
+    return str(cand) if exe.lower().endswith("pythonw.exe") and cand.exists() else exe
+
+
+def _trigger_agent(prompt: str, doc: str = "") -> Dict[str, Any]:
+    """문서 조건이면 그 문서를 먼저 읽고 시작한다(찾기부터 하면 다른 문서를 집을 수 있다)"""
+    from graph_rag import agent
+    return agent.run(rag_engine, sync_manager, prompt, load_settings(),
+                     first={"tool": "read", "args": {"path": doc}} if doc else None)
+
+
+def _trigger_save(rel_path: str, content: str) -> str:
+    events = sync_manager.save_local_note(rel_path, content, load_settings())
+    last_sync_summary.update(_apply_events(events))
+    return events[-1].rel_path
+
+
+def _trigger_file(rel_path: str) -> str:
+    try:
+        return str(sync_manager._resolve_safe_note_path(rel_path, get_active_local_vault_dir(load_settings())))
+    except Exception:
+        return ""
+
+
+def _start_triggers():
+    global triggers
+    if triggers or not graph_ready():
+        return
+    try:
+        import triggers as mod
+        mod.start(_trigger_agent, _trigger_save, _python_exe, lambda: get_active_local_vault_dir(load_settings()), _trigger_file)
+        triggers = mod
+    except Exception as e:
+        print(f"[Triggers] 자동 실행을 켜지 못했습니다: {e}")
 
 
 def _on_model_ready():
@@ -158,6 +212,7 @@ def scheduled_sync_job(force_full: bool = False):
             stats = rag_engine.apply_sync_events(events)
             last_sync_summary.update(stats)
             _index_dirty["v"] = True
+            _feed_triggers(events, getattr(sync_manager, "pending_local_count", 0), force_full)
         else:
             last_sync_summary["total_db_chunks"] = rag_engine.get_chunk_count()
         # 문서 수(화면이 목록을 다시 받을지 보는 값) — 색인 묶음마다 문서 목록 전체를 만들면(파일마다 stat·캐시 확인) 묶음 수 × 볼트 크기로 늘었다
@@ -174,6 +229,8 @@ def scheduled_sync_job(force_full: bool = False):
         # 색인이 다 끝나면 검색 준비(정확 검색 벡터 다시 읽기)를 미리 — 끝난 뒤 첫 질문이 몇 초 기다리지 않게
         if events and not getattr(sync_manager, "pending_local_count", 0):
             rag_engine.request_warm_up(0.5)
+            if triggers:
+                triggers.feed("index_done")
         # 색인이 다 끝났고 바뀐 게 있으면 모바일용 색인도 새로(설정에서 켰을 때)
         if (_index_dirty["v"] and not getattr(sync_manager, "pending_local_count", 0)
                 and load_settings().mobile_index_auto and EXPORT_STATE["state"] != "exporting"):
@@ -252,6 +309,7 @@ async def lifespan(_app: FastAPI):
         replace_existing=True,
     )
     scheduler.start()
+    _start_triggers()   # ⚡ 자동 실행(패키지가 있을 때만)
     try:
         mobile_link.apply(_app)   # 📱 휴대폰 연결을 켜 두었으면 휴대폰용 입구(0.0.0.0:8766)도 연다
     except Exception as e:
@@ -1720,6 +1778,83 @@ def chat_with_vault(req: ChatRequest):
     )
 
 
+GRAPH_HINT = ("설정 → 🤖 에이전트·자동 실행에서 켠 뒤 앱을 다시 켜면 설치됩니다"
+              "(직접 하려면 앱을 끄고 `uv sync --extra graph`).")
+
+
+def graph_ready() -> bool:
+    """LangGraph 패키지가 깔려 있나(에이전트·자동 실행이 쓴다)"""
+    return importlib.util.find_spec("langgraph") is not None
+
+
+def _agent_events(question: str, history, stop, tag_filter):
+    """🤖 에이전트 모드: AI가 도구를 골라 가며 찾고 읽은 뒤 답한다(graph_rag/agent.py)"""
+    if not graph_ready():
+        text = "⚠️ 에이전트에 필요한 패키지(LangGraph)가 아직 없습니다. " + GRAPH_HINT
+        yield {"type": "meta", "sources": [], "provider": "에이전트", "mode": "agent", "steps": []}
+        yield {"type": "replace", "text": text}
+        yield {"type": "done", "llm_error": True, "answer": text}
+        return
+    from graph_rag import agent
+    yield from agent.stream(rag_engine, sync_manager, question, load_settings(), history=history, stop=stop, tag_filter=tag_filter)
+
+
+class AgentConfig(BaseModel):
+    agent_on: Optional[bool] = None
+    agent_max_steps: Optional[int] = None
+
+
+@app.post("/api/agent/config")
+def agent_config(req: AgentConfig):
+    """🤖 에이전트·자동 실행 켜기/도구 횟수 — 설정 화면의 [저장]과 따로 이 두 칸만 바꾼다(이 PC에서만)"""
+    s = load_settings()
+    if req.agent_on is not None:
+        s.agent_on = bool(req.agent_on)
+    if req.agent_max_steps is not None:
+        s.agent_max_steps = max(1, min(12, int(req.agent_max_steps)))
+    save_settings(s)
+    if s.agent_on:
+        _start_triggers()
+    return triggers_status()
+
+
+@app.get("/api/triggers")
+def triggers_status():
+    """⚡ 자동 실행 목록·기록(이 PC에서만 — 휴대폰 허용 목록에 없다)"""
+    s = load_settings()
+    base = {"ready": bool(triggers), "installed": graph_ready(), "agent_on": bool(s.agent_on), "hint": GRAPH_HINT,
+            "agent_max_steps": s.agent_max_steps}
+    return {**base, **(triggers.status() if triggers else {"items": [], "log": [], "scripts": []})}
+
+
+@app.post("/api/triggers")
+def triggers_put(item: Dict[str, Any]):
+    if not triggers:
+        raise HTTPException(status_code=409, detail="자동 실행에 필요한 패키지(LangGraph)가 아직 없습니다. " + GRAPH_HINT)
+    fixed, err = triggers.put(item)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+    return {"ok": True, "item": fixed}
+
+
+@app.delete("/api/triggers/{tid}")
+def triggers_delete(tid: str):
+    if triggers:
+        triggers.remove(tid)
+    return {"ok": True}
+
+
+@app.post("/api/triggers/{tid}/test")
+def triggers_test(tid: str):
+    """지금 한 번 돌려 본다(에이전트면 AI를 부른다 — 오래 걸릴 수 있다)"""
+    if not triggers:
+        raise HTTPException(status_code=409, detail="자동 실행에 필요한 패키지(LangGraph)가 아직 없습니다. " + GRAPH_HINT)
+    rows = triggers.test(tid)
+    if rows is None:
+        raise HTTPException(status_code=404, detail="없는 자동 실행입니다.")
+    return {"ok": True, "rows": rows}
+
+
 class ChatStopRequest(BaseModel):
     id: str
 
@@ -1742,9 +1877,11 @@ def chat_stream(req: ChatRequest):
         yield json.dumps({"type": "id", "id": qid}) + "\n"
         sources, parts = [], []
         try:
-            for ev in rag_engine.stream_query(req.question, top_k=req.top_k, history=history,
+            events = (_agent_events(req.question, history, stop, req.tag_filter) if req.mode == "agent" else
+                      rag_engine.stream_query(req.question, top_k=req.top_k, history=history,
                                               mode=req.mode, tag_filter=req.tag_filter, stop=stop,
-                                              scope=req.scope, temperature=req.temperature):
+                                              scope=req.scope, temperature=req.temperature))
+            for ev in events:
                 if ev["type"] == "meta":
                     sources = ev.get("sources") or []
                 elif ev["type"] == "chunk":

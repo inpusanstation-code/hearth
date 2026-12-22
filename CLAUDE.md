@@ -286,6 +286,24 @@
 - 평가 `eval/run_eval.py`(시험지 `eval/questions.json`, gold는 Dan이 채움) → CSV, `eval/compare.py` → 비교표. 찾을 수 없는 상태(색인 준비 전 등)는 0점이 아니라 멈춤, 실패한 AI 호출은 따로 센다.
 - 남은 것: gold 채우기 → classic 점수 → graph 점수·비교표(볼트가 있는 PC에서) → 그다음 웹 검색 갈림길(no_answer).
 
+## 🤖 에이전트 · ⚡ 자동 실행 (2026-12-22, 브랜치 `feat/langgraph-rag`, 사용자: "st_monitor처럼 langgraph 붙여 agent처럼" → 둘 다)
+- 켜기: 설정 카드 7(`#agentCard`)의 스위치 = 설정 `agent_on` → `hearth_setup.graph_extra`·`run.sh`가 `--extra graph`를 붙인다(engine=graph일 때와 같음). `agent_max_steps`(기본 6, 1~12).
+  이 두 칸은 설정 [저장]이 아니라 `POST /api/agent/config`로 바꾼다(화면은 `appSettings`도 같이 고쳐 [저장]이 예전 값으로 덮지 않게). 패키지가 없으면 에이전트 답·카드가 켜는 법을 안내(`server.GRAPH_HINT`).
+- **에이전트** `graph_rag/agent.py`(대화 mode `agent` → `server._agent_events`, 흘려 받기 사건은 classic과 같은 꼴 + meta의 `steps`·done의 `proposals`):
+  `guard → search → think ⇄ act → answer`. 첫 걸음(search)은 AI에게 묻지 않고 질문 그대로 찾는다(또는 `first=`로 정해 준 도구 — 자동 실행의 대상 문서는 바로 read) → 작은 모델이 도구를 못 골라도 답할 자료가 있다.
+  think는 **JSON으로 다음 도구**(`prompts.AGENT_SYSTEM`, `llm.LLM.chat(want_json=True)` — 붐빔 대기 그대로). 공급자별 도구 호출(langchain_openai 등)은 들이지 않았다: Ollama 포함 5종에서 같은 코드로 돌게.
+  멈춤: 한도(`max_steps`)·`done`·AI가 못 고름·⏹. 같은 도구·같은 인자 되풀이와 없는 도구는 실행하지 않고 그 사실을 결과로 돌려준다. answer는 조사 기록으로 답을 흘려 쓴다(`AGENT_ANSWER_SYSTEM`), 실패하면 모은 자료 목록.
+- **도구** `graph_rag/tools.py`(`Tool(name, about, args, run, doing)` → `ToolResult(text, brief, sources, proposal)`): search·read·similar·list는 읽기만. **save_note는 제안만**(done의 `proposals` → 화면 [💾 저장] = 기존 `POST /api/notes`, 자리 `Hearth 에이전트/`). 지우는 도구는 두지 않는다.
+  문서 글 안의 지시를 따르지 말라는 문구가 두 프롬프트에 있다. 도구를 더하는 곳은 `make_agent_context(tools=)` 하나(웹 검색 갈림길도 여기에 도구로).
+- **자동 실행** `triggers.py`(st_monitor의 triggers.py와 같은 모양, 서버를 모르고 `start()`가 받은 함수로만 일한다): `collect → match → run → record`.
+  조건 `doc`(색인한 문서 — 폴더·확장자로 거름) · `index_done` · `daily`(HH:MM, 그 시각을 지나는 순간만), 하는 일 `agent`(문서마다 한 번, 결과를 `Hearth 자동 실행/이름/날짜 문서.md`로) · `script`(`trigger_scripts/*.py`만, 환경 변수 `HEARTH_TRIGGER`, 120초).
+  서버가 알리는 곳: `_apply_events`·`scheduled_sync_job`(→ `_feed_triggers`), 색인 끝(`triggers.feed("index_done")`). 실행은 뒤 스레드(큐) — 색인을 붙잡지 않는다.
+  되풀이 막기: 자기 결과 폴더(`OWN_DIRS`)·연결 메모는 안 걸림, 쉬는 시간(기본 60초)·한 시간 20번·한 번에 문서 5개, **한꺼번에 30개 넘게 색인하는 중(전체 재색인·처음 색인)은 문서 조건을 건너뜀**(1만 9천 문서마다 AI를 부르지 않게).
+  API `/api/triggers`(GET·POST·DELETE /{id}·POST /{id}/test) · `/api/agent/config` — **`mobile_link.ALLOWED`에 넣지 않는다**(Python 파일을 실행하는 기능이라 이 PC에서만). 휴대폰은 대화의 mode `agent`만 쓸 수 있다(읽기 도구뿐).
+- 같이 고침: `config.save_settings`에 잠금 — 두 요청이 같은 `settings.tmp`를 동시에 쓰면 한쪽이 500이었다(키를 keyring에 못 옮기는 환경에서 load마다 다시 저장해 드러남).
+- 시험: `tests/test_agent.py`(9)·`tests/test_triggers.py`(8) — 가짜 AI, 임시 폴더. 실제 서버 + 흉내 AI + 브라우저(Playwright)로 에이전트 답·저장 제안 → 저장, 자동 실행 등록·시험 실행·문서 저장 → 에이전트가 돌아 결과 노트(결과 노트로 다시 돌지 않음), 설정 [저장] 뒤 agent_on 유지.
+  **실제 AI·실제 볼트·Windows 창(스타일 포함 — 시험 환경은 Tailwind CDN이 막힘)은 아직.**
+
 ## 자료 소스 여러 개 (2026-10-29, 사용자 결정: 동기화가 아니라 '읽기 전용 저장소'를 늘린다)
 - 기본 볼트(`local_vault_path`)는 그대로 — 앱이 만든 노트·정리본·`(연결).md` 메모가 여기에. 경로에 접두사가 없어 예전 색인·대화·링크 기록이 그대로 맞는다.
 - 추가 자료 소스(`extra_sources`: [{name, path, enabled}]): 읽기만 해서 색인·검색·답변에 쓴다. 문서 경로는 **`@이름/폴더/파일`**, file_id `src:이름::…`.

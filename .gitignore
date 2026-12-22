@@ -10,3 +10,6 @@ __pycache__/
 *.keystore
 *.jks
 
+
+# 자동 실행 예시 스크립트가 남기는 기록
+trigger_scripts/example_log.txt

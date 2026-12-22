@@ -107,3 +107,38 @@ guard → rewrite → gather → library ┬→ plan → split_search → finali
   ```powershell
   uv run --extra graph python tests/test_graph_parity.py
   ```
+
+## 🤖 에이전트 · ⚡ 자동 실행 (브랜치 `feat/langgraph-rag`)
+
+둘 다 LangGraph 패키지를 씁니다. **설정 → 🤖 7. 에이전트 · 자동 실행**의 스위치를 켜고 앱을 다시 켜면 `run.bat`이 설치합니다
+(직접 하려면 앱을 끄고 `uv sync --extra graph`). 꺼 두면 평소 앱은 예전과 같습니다.
+
+### 에이전트 — AI가 스스로 여러 번 찾고 읽는다
+대화 화면의 모드에서 **🤖 에이전트**를 고르고 시킬 일을 적습니다.
+예: `법정 통역 자료를 모두 찾아 비교표로 정리하고 노트로 남겨 줘`
+
+- 보통 답(✨)은 한 번 찾아 답하지만, 에이전트는 **찾기 → 문서 읽기 → 다시 찾기…**를 스스로 이어 간 뒤 답합니다. 답 위의 "🤖 에이전트가 한 일"에 순서가 보입니다.
+- 도구: `search`(찾기) · `read`(문서 읽기) · `similar`(연관 문서) · `list`(폴더·태그·이름으로 목록) · `save_note`(노트 저장 **제안**).
+- **읽기만 합니다.** 노트 저장은 답 아래 제안의 [💾 저장]을 눌러야 되고(`Hearth 에이전트/제목.md`), 지우는 도구는 없습니다.
+- 한 질문에 도구를 몇 번까지 쓸지는 설정 카드에서(기본 6번). 많을수록 꼼꼼하지만 느리고 AI 호출이 늘어납니다(도구 한 번 = AI 한 번, 마지막 답 한 번).
+- 모든 AI 공급자(Ollama 포함)에서 돕니다 — AI가 JSON으로 다음 도구를 고르는 방식이라 공급자별 도구 호출 기능이 필요 없습니다. 작은 모델이 도구를 못 고르면 첫 찾기 결과만으로 답합니다.
+
+### 자동 실행 — 일이 생기면 정해 둔 일을 한다
+설정 카드의 **⚡ 자동 실행 → ＋ 새로 만들기**. 만든 뒤 목록의 체크 칸으로 켭니다([▶ 시험 실행]으로 먼저 돌려 볼 수 있습니다).
+
+| 언제 | 무엇을 |
+|---|---|
+| 문서가 새로 들어오거나 바뀔 때(폴더·형식으로 거르기) | 🤖 에이전트에게 시키기 — 결과를 `Hearth 자동 실행/이름/날짜 문서.md`로 저장 |
+| 매일 정한 시각에 | 🐍 `trigger_scripts/` 폴더의 Python 파일 실행 |
+| 색인이 다 끝났을 때 | |
+
+- 예: 폴더 `받은 문서`, 형식 `pdf`, 시킬 일 `이 문서를 다섯 줄로 요약하고 볼트에서 관련 문서를 찾아 알려 줘`.
+- Python 파일은 `trigger_scripts/example_log.py`를 복사해 씁니다. 걸린 이유·문서 경로를 환경 변수 `HEARTH_TRIGGER`(JSON)로 받고, `print`한 글이 실행 기록에 남습니다.
+- 지나치게 돌지 않게: 문서 조건은 한 번에 5개·한 시간에 20번까지, 한꺼번에 30개 넘게 색인하는 동안(처음 색인·전체 재색인)은 건너뜁니다. 자동 실행이 만든 노트는 다시 조건에 걸리지 않습니다.
+- 매일 시각은 앱이 켜져 있는 동안 그 시각을 지날 때만 돕니다(늦게 켠 날은 건너뜀).
+- 이 PC에서만 다룰 수 있습니다(휴대폰에서는 등록·실행 불가).
+
+### 구조와 시험
+- `graph_rag/agent.py`: `guard → search → think ⇄ act → answer`. 도구는 `graph_rag/tools.py`의 `Tool` — 웹 검색·사내 API 같은 도구를 더하려면 `Tool`을 만들어 `make_agent_context(tools=[…])`에 넣습니다.
+- `triggers.py`: `collect → match → run → record`. 등록은 `data/triggers.json`, 기록은 `data/trigger_log.jsonl`.
+- 시험(AI·볼트 없이): `uv run --extra graph python tests/test_agent.py` · `uv run --extra graph python tests/test_triggers.py`
