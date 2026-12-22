@@ -1516,7 +1516,7 @@ function renderNotes() {
     const folder = n.rel_path.includes('/') ? n.rel_path.slice(0, n.rel_path.lastIndexOf('/')) : '';
     if (n._temp) return `<button class="row" data-tid="${esc(n._temp.id)}" onclick="reopenTemp(this.dataset.tid)">
       <div class="t"><span class="badge">${esc(EXT_LABEL[extOf(n.title)] || 'FILE')}</span>${esc(n.title)}</div>
-      <div class="s">🕘 ${esc(ago(n._t / 1000))} 봄 · ${n._temp.drive ? '☁ 드라이브에서 연 문서' : '📥 다른 앱에서 연 문서'} · 보기만</div></button>`;
+      <div class="s">🕘 ${esc(ago(n._t / 1000))} 봄 · ${n._temp.drive ? '☁ 드라이브에서 연 문서' : '📥 다른 앱에서 연 문서'}</div></button>`;
     const seen = opens[n.rel_path] && opens[n.rel_path] >= ms(n.mtime) ? `🕘 ${esc(ago(opens[n.rel_path] / 1000))} 봄 · ` : '';
     return `<button class="row" data-doc="${esc(n.rel_path)}" onclick="openDoc(this.dataset.doc)">
       <div class="t">${pins.includes(n.rel_path) ? '📌 ' : ''}${n.ext && n.ext !== '.md' ? `<span class="badge">${esc(n.format || n.ext.slice(1).toUpperCase())}</span>` : ''}${esc(n.title)}${originChip(n.rel_path, n.origin)}</div>
@@ -1536,18 +1536,22 @@ function markOpened(path) {
   try { if (notes.length && noteView === 'recent') renderNotes(); } catch (e) {}   // 문서를 닫고 돌아오면 바로 맨 위에
 }
 // 📥 다른 앱에서 'Hearth로 열기'·☁ 드라이브에서 열어 본 문서(보기만 — 폴더·색인에 없음)도 최근 목록에: 앱이 받아 둔 사본(하루 뒤 비움)을 다시 연다
-function tempOpens() { try { return (JSON.parse(ls.get('hearth_l_tempopens') || '[]') || []).filter(t => Date.now() - t.ts < 24 * 3600 * 1000); } catch (e) { return []; } }
+// 앱 v1.27부터 받은 문서(id가 k로 시작)는 날짜로 지우지 않는다(최근 30개) — 사본 없이 원본 위치만 기억하는 경우도 있다. 예전 앱·드라이브에서 연 것은 하루(앱 캐시)
+const tempKept = t => String(t.id || '').startsWith('k') && !!(APP && APP.openedForget);
+function tempOpens() { try { return (JSON.parse(ls.get('hearth_l_tempopens') || '[]') || []).filter(t => tempKept(t) || Date.now() - t.ts < 24 * 3600 * 1000); } catch (e) { return []; } }
 function tempRemember(info, prefix, drive, name) {
   const list = tempOpens().filter(t => t.id !== info.id && !(t.name === name && t.prefix === prefix));
   list.unshift({ id: info.id, name, mime: info.mime || '', size: info.size || 0, prefix, drive: drive || null, ts: Date.now() });
-  ls.set('hearth_l_tempopens', JSON.stringify(list.slice(0, 20)));
+  for (const t of list.slice(30)) if (tempKept(t)) try { APP.openedForget(t.id); } catch (e) {}
+  ls.set('hearth_l_tempopens', JSON.stringify(list.slice(0, 30)));
   try { if (noteView === 'recent') renderNotes(); } catch (e) {}
 }
 async function reopenTemp(id) {
   const t = tempOpens().find(x => x.id === id); if (!t) return;
   let ok = false; try { ok = (await fetch('/file?u=' + encodeURIComponent('opened:' + id), { method: 'HEAD' })).ok; } catch (e) {}
   if (!ok) { try { ok = (await fetch('/file?u=' + encodeURIComponent('opened:' + id))).ok; } catch (e) {} }
-  if (!ok) { ls.set('hearth_l_tempopens', JSON.stringify(tempOpens().filter(x => x.id !== id))); renderNotes(); return toast('받아 둔 사본이 지워졌어요 — 원래 앱에서 다시 열어 주세요', 3500); }
+  if (!ok) { ls.set('hearth_l_tempopens', JSON.stringify(tempOpens().filter(x => x.id !== id))); renderNotes();
+    return toast(tempKept(t) ? '원본 파일을 찾지 못했어요(옮겼거나 지워짐) — 원래 앱에서 다시 열어 주세요' : '받아 둔 파일이 없어요 — 원래 앱에서 다시 열어 주세요(새 앱 v1.27부터는 계속 남습니다)', 4000); }
   openTempFile({ id: t.id, name: t.name, mime: t.mime, size: t.size }, t.prefix, t.drive);
 }
 let docStack = [];
@@ -1943,6 +1947,13 @@ window.hearthOpenPending = async () => {
 };
 // 앱 캐시(opened/<id>)에 받아 둔 파일을 보기만으로 연다 — 다른 앱에서 연 문서(📥)·☁ 드라이브에서 연 문서(drive = {openedId, name})
 async function openTempFile(info, prefix, drive) {
+  // 그 파일이 이미 Hearth에 등록한 폴더(예: Download) 안에 있으면 사본을 쓰지 않고 원본 문서를 그대로 연다(사용자: "받은 위치의 경로만 기억하면 되지 왜 사본을")
+  if (!drive && LOCAL && info.size > 0 && info.name) {
+    const hit = [...L.files.values()].find(f => !f.temp && !f.gdrive && f.size === info.size && f.path.split('/').pop() === info.name);
+    if (hit) { try { if (APP.openedForget) APP.openedForget(info.id); } catch (e) {}
+      ls.set('hearth_l_tempopens', JSON.stringify(tempOpens().filter(x => x.id !== info.id)));
+      docStack = []; return openDoc(hit.path); }
+  }
   let name = info.name || '받은 문서', ext = extOf(name);
   // 카톡 등은 이름에 확장자가 없거나 형식을 '일반 파일'(octet-stream)로 넘긴다 → 파일 첫 부분(서명)으로 알아본다
   if (!EXT_LABEL[ext] || ['hwp', 'hwpx', 'pdf', 'docx', 'xlsx', 'epub', 'ppt', 'pptx'].includes(ext)) {
